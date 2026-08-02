@@ -1,0 +1,117 @@
+syntax = "proto2";
+
+package dmLightbakerDDF;
+
+import "ddf/ddf_extensions.proto";
+
+option java_package = "com.defold.lightbaker.proto";
+option java_outer_classname = "LightmapDDF";
+
+// Source format for a .lightmap resource. The Bob builder introduced in
+// LB-021 consumes this descriptor; it is not runtime atlas metadata.
+
+enum AtlasSizingMode
+{
+    ATLAS_SIZING_MODE_FIXED = 0;
+    ATLAS_SIZING_MODE_TEXEL_DENSITY = 1;
+}
+
+enum UvGenerationMode
+{
+    // Every included primitive must already provide TEXCOORD_1.
+    UV_GENERATION_MODE_REQUIRE_EXISTING = 0;
+
+    // Generate UV1 only for included primitives that do not provide it.
+    UV_GENERATION_MODE_GENERATE_MISSING = 1;
+
+    // Ignore authored UV1 and generate a new UV set for every included mesh.
+    UV_GENERATION_MODE_REGENERATE_ALL = 2;
+}
+
+enum MaterialAlphaMode
+{
+    MATERIAL_ALPHA_MODE_OPAQUE = 0;
+    MATERIAL_ALPHA_MODE_MASK = 1;
+}
+
+message AtlasSettings
+{
+    optional AtlasSizingMode sizing_mode = 1
+        [default = ATLAS_SIZING_MODE_FIXED];
+
+    // Used by fixed sizing. Both dimensions must be non-zero.
+    optional uint32 width = 2 [default = 1024];
+    optional uint32 height = 3 [default = 1024];
+
+    // Used by texel-density sizing. One world-space unit receives this many
+    // texels along each axis before packing.
+    optional float texels_per_world_unit = 4 [default = 32.0];
+    optional uint32 max_width = 5 [default = 4096];
+    optional uint32 max_height = 6 [default = 4096];
+
+    optional uint32 padding_texels = 7 [default = 4];
+}
+
+message LightmapBakeSettings
+{
+    optional uint32 samples_per_texel = 1 [default = 64];
+    optional uint32 max_bounces = 2 [default = 2];
+    optional uint32 random_seed = 3 [default = 1];
+    optional uint32 denoise_iterations = 4 [default = 2];
+    optional float firefly_clamp = 5 [default = 32.0];
+}
+
+message EnvironmentSettings
+{
+    // Linear RGB. Omission means white; intensity defaults to zero so the
+    // environment contributes nothing unless explicitly enabled.
+    repeated float color = 1 [packed = true];
+    optional float intensity = 2 [default = 0.0];
+}
+
+message MaterialOverride
+{
+    // Canonical collection-relative model component path, for example
+    // /room/wall#model. The same * and ** path patterns as component filters
+    // are accepted.
+    required string component_path = 1;
+
+    // Defold model material slot or imported glTF material name. Omission
+    // applies the override to every material slot on matching components.
+    optional string material_slot = 2;
+
+    // Only present properties replace values extracted from the model.
+    // base_color is linear RGBA and emissive_color is linear RGB.
+    repeated float base_color = 3 [packed = true];
+    optional string base_color_texture = 4 [(resource) = true];
+    repeated float emissive_color = 5 [packed = true];
+    optional float emissive_strength = 6;
+    optional MaterialAlphaMode alpha_mode = 7;
+    optional float alpha_cutoff = 8;
+    optional bool double_sided = 9;
+}
+
+// A versioned, author-facing lightmap bake definition.
+//
+// Keep this root message after its repeated element message types for Defold's
+// native DDF C++ generator.
+message LightmapDesc
+{
+    required uint32 format_version = 1;
+
+    // Source collection traversed by the Bob builder.
+    required string collection = 2 [(resource) = true];
+
+    optional AtlasSettings atlas = 3;
+    optional LightmapBakeSettings bake = 4;
+    optional EnvironmentSettings environment = 5;
+    optional UvGenerationMode uv_generation = 6
+        [default = UV_GENERATION_MODE_REQUIRE_EXISTING];
+
+    // Canonical collection-relative model component paths. Empty includes mean
+    // all supported model components. Excludes always win.
+    repeated string include_component_paths = 7;
+    repeated string exclude_component_paths = 8;
+
+    repeated MaterialOverride material_overrides = 9;
+}

@@ -1,9 +1,14 @@
-# Lightbaker interchange schema
+# Lightbaker schemas
 
 `lightbaker_ddf.proto` is the versioned wire contract between the Bob pipeline
 plugin and the host-side `lightmap-bake` executable. It deliberately contains
 only backend-neutral bake input and does not expose a particular baking
 library's data structures.
+
+`lightmap_ddf.proto` defines the author-facing `.lightmap` source resource for
+LB-020. Its settings drive collection traversal and baking but are not shipped
+as runtime atlas metadata. See `LIGHTMAP_RESOURCE.md` for its path matching,
+atlas sizing, material override, and UV-generation semantics.
 
 ## Version 1 invariants
 
@@ -41,5 +46,5 @@ DYNAMO_HOME=/path/to/dynamo_home ./utils/validate_schema.sh
 
 The check resolves all Defold imports, generates temporary protobuf C++ and
 Java bindings, generates and compiles Defold's native DDF C++, and binary-round-
-trips `fixtures/schema/minimal_bake_scene.textproto`. Generated sources are
-build artifacts and are not committed.
+trips the bake-scene fixture plus both checked-in `.lightmap` resources.
+Generated sources are build artifacts and are not committed.

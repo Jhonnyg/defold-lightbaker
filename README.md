@@ -83,3 +83,12 @@ cut; First Cut light data is supplied through the command line.
 
 See `lightbaker/README.md` for the distributable extension layout and
 `lightbaker/commonsrc/README.md` for the V1 interchange invariants.
+
+## Cut 2 resource
+
+LB-020 defines the versioned `.lightmap` source resource in
+`lightbaker/commonsrc/lightmap_ddf.proto`. It selects a collection and describes
+atlas sizing, bake and environment settings, component filters, material
+overrides, and UV-generation policy. Checked-in examples are available for the
+minimal fixture and Sponza. The file becomes buildable when LB-021 adds the Bob
+pipeline plugin.

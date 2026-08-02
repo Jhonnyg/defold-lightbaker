@@ -4,8 +4,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
-SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
-FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
+BAKE_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
+LIGHTMAP_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightmap_ddf.proto"
+BAKE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
+LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
+STRESS_LIGHTMAP_FIXTURE="${REPO_ROOT}/main/main.lightmap"
 
 SDK_ROOT="${1:-${DYNAMO_HOME:-}}"
 if [[ -z "${SDK_ROOT}" ]]; then
@@ -56,11 +59,13 @@ PROTO_ARGS=(
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --descriptor_set_out="${VALIDATION_DIR}/lightbaker.desc" \
     --include_imports \
-    "${SCHEMA}"
+    "${BAKE_SCHEMA}" \
+    "${LIGHTMAP_SCHEMA}"
 
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --cpp_out="${VALIDATION_DIR}/cpp" \
     "lightbaker_ddf.proto" \
+    "lightmap_ddf.proto" \
     "gamesys/data_ddf.proto" \
     "ddf/ddf_struct.proto" \
     "ddf/ddf_extensions.proto"
@@ -70,7 +75,8 @@ PROTO_ARGS=(
 # creating duplicate Defold classes for the future plugin JAR.
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --java_out="${VALIDATION_DIR}/java" \
-    "lightbaker_ddf.proto"
+    "lightbaker_ddf.proto" \
+    "lightmap_ddf.proto"
 
 # Standard protoc accepts forward references that Defold's C++ DDF generator
 # cannot always compile. Generate the native extension representation too and,
@@ -86,40 +92,61 @@ if [[ ! -f "${DDFC_CXX}" ]]; then
 fi
 
 DDFC_PYTHONPATH="${SDK_ROOT}/ext/lib/python:${SDK_ROOT}/lib/python:${SDK_ROOT}/bin"
-PYTHONPATH="${DDFC_PYTHONPATH}${PYTHONPATH:+:${PYTHONPATH}}" \
-    "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
-    --plugin="protoc-gen-ddf=${DDFC_CXX}" \
-    --ddf_out="${VALIDATION_DIR}/ddf" \
-    "lightbaker_ddf.proto"
+for ddf_schema in lightbaker_ddf.proto lightmap_ddf.proto; do
+    # Defold invokes its DDF plugin once per source schema. The generator emits
+    # only the first file when protoc receives multiple input files at once.
+    PYTHONPATH="${DDFC_PYTHONPATH}${PYTHONPATH:+:${PYTHONPATH}}" \
+        "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
+        --plugin="protoc-gen-ddf=${DDFC_CXX}" \
+        --ddf_out="${VALIDATION_DIR}/ddf" \
+        "${ddf_schema}"
+done
 
 if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
     CXX_BIN="${CXX:-c++}"
-    "${CXX_BIN}" -std=c++11 -DDDF_EXPOSE_DESCRIPTORS \
-        -I"${VALIDATION_DIR}/ddf" \
-        -I"${SDK_ROOT}/include" \
-        -I"${SDK_ROOT}/sdk/include" \
-        -c "${VALIDATION_DIR}/ddf/lightbaker_ddf.cpp" \
-        -o "${VALIDATION_DIR}/ddf/lightbaker_ddf.o"
+    for generated_source in lightbaker_ddf lightmap_ddf; do
+        "${CXX_BIN}" -std=c++11 -DDDF_EXPOSE_DESCRIPTORS \
+            -I"${VALIDATION_DIR}/ddf" \
+            -I"${SDK_ROOT}/include" \
+            -I"${SDK_ROOT}/sdk/include" \
+            -c "${VALIDATION_DIR}/ddf/${generated_source}.cpp" \
+            -o "${VALIDATION_DIR}/ddf/${generated_source}.o"
+    done
 fi
 
-"${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
-    --encode=dmLightbakerDDF.BakeScene \
-    "${SCHEMA}" \
-    < "${FIXTURE}" \
-    > "${VALIDATION_DIR}/first.pb"
+round_trip() {
+    local message_type="$1"
+    local schema="$2"
+    local fixture="$3"
+    local output_stem="$4"
 
-"${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
-    --decode=dmLightbakerDDF.BakeScene \
-    "${SCHEMA}" \
-    < "${VALIDATION_DIR}/first.pb" \
-    > "${VALIDATION_DIR}/decoded.textproto"
+    "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
+        --encode="${message_type}" \
+        "${schema}" \
+        < "${fixture}" \
+        > "${VALIDATION_DIR}/${output_stem}-first.pb"
 
-"${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
-    --encode=dmLightbakerDDF.BakeScene \
-    "${SCHEMA}" \
-    < "${VALIDATION_DIR}/decoded.textproto" \
-    > "${VALIDATION_DIR}/second.pb"
+    "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
+        --decode="${message_type}" \
+        "${schema}" \
+        < "${VALIDATION_DIR}/${output_stem}-first.pb" \
+        > "${VALIDATION_DIR}/${output_stem}-decoded.textproto"
 
-cmp "${VALIDATION_DIR}/first.pb" "${VALIDATION_DIR}/second.pb"
+    "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
+        --encode="${message_type}" \
+        "${schema}" \
+        < "${VALIDATION_DIR}/${output_stem}-decoded.textproto" \
+        > "${VALIDATION_DIR}/${output_stem}-second.pb"
 
-echo "Validated protobuf and native DDF C++, generated Java bindings, and round-tripped fixture"
+    cmp "${VALIDATION_DIR}/${output_stem}-first.pb" \
+        "${VALIDATION_DIR}/${output_stem}-second.pb"
+}
+
+round_trip dmLightbakerDDF.BakeScene \
+    "${BAKE_SCHEMA}" "${BAKE_FIXTURE}" bake-scene
+round_trip dmLightbakerDDF.LightmapDesc \
+    "${LIGHTMAP_SCHEMA}" "${LIGHTMAP_FIXTURE}" minimal-lightmap
+round_trip dmLightbakerDDF.LightmapDesc \
+    "${LIGHTMAP_SCHEMA}" "${STRESS_LIGHTMAP_FIXTURE}" stress-lightmap
+
+echo "Validated protobuf and native DDF C++, generated Java bindings, and round-tripped bake/lightmap fixtures"

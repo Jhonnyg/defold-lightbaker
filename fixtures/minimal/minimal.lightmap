@@ -1,0 +1,38 @@
+format_version: 1
+collection: "/fixtures/minimal/minimal.collection"
+atlas {
+  sizing_mode: ATLAS_SIZING_MODE_FIXED
+  width: 256
+  height: 256
+  padding_texels: 4
+}
+bake {
+  samples_per_texel: 32
+  max_bounces: 2
+  random_seed: 1
+  denoise_iterations: 2
+  firefly_clamp: 32.0
+}
+environment {
+  color: 1.0
+  color: 1.0
+  color: 1.0
+  intensity: 0.03
+}
+uv_generation: UV_GENERATION_MODE_REQUIRE_EXISTING
+include_component_paths: "/fixture#model"
+exclude_component_paths: "/debug/**"
+material_overrides {
+  component_path: "/fixture#model"
+  material_slot: "FixtureMaterial"
+  base_color: 0.8
+  base_color: 0.8
+  base_color: 0.8
+  base_color: 1.0
+  emissive_color: 0.0
+  emissive_color: 0.0
+  emissive_color: 0.0
+  emissive_strength: 1.0
+  alpha_mode: MATERIAL_ALPHA_MODE_OPAQUE
+  double_sided: false
+}

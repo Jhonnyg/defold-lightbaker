@@ -5,6 +5,7 @@ the conventions used by the official Spine and Rive integrations:
 
 - `ext.manifest` and `src/` contain the runtime extension.
 - `commonsrc/lightbaker_ddf.proto` is the shared Bob-to-host bake-scene schema.
+- `commonsrc/lightmap_ddf.proto` is the author-facing `.lightmap` source schema.
 - `plugins/bin/<host-platform>/` receives the host-side baker executable and
   dependency licenses.
 - `plugins/share/` is reserved for the Bob pipeline plugin JAR.
@@ -43,3 +44,8 @@ The Bob plugin and editor UI are not part of this cut. Until those are added,
 the tool accepts a GLB plus explicit light arguments. The shared LB-003 schema
 already defines the eventual Bob-to-host handoff without duplicating Defold's
 light protobuf definitions.
+
+LB-020 begins Cut 2 with versioned `.lightmap` resources. The minimal and
+Sponza examples live at `fixtures/minimal/minimal.lightmap` and
+`main/main.lightmap`. LB-021 will register their Bob builder and compiled
+extension.
