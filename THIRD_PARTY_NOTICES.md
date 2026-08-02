@@ -1,13 +1,18 @@
 # Third-party dependencies
 
-LB-001 and LB-002 do not yet incorporate third-party source or binary code.
-
-The planned baker stack is tracked here before dependencies are introduced:
+LB-003 imports protobuf definitions supplied by the Defold SDK during
+validation, but does not copy or commit generated SDK code. The host tool uses
+the pinned dependencies below; none are linked into the Defold runtime
+extension. Their complete license texts are installed beside the host binary in
+`plugins/bin/<host-platform>/licenses`.
 
 | Dependency | Planned use | License | Status |
 | --- | --- | --- | --- |
-| xatlas | Lightmap UV generation and packing | MIT | Planned |
-| Intel Embree | CPU ray intersection | Apache-2.0 | Planned |
-| Intel Open Image Denoise | Optional denoising | Apache-2.0 | Optional |
+| xatlas f700c7790aaa030e794b52ba7791a05c085faf0c | Lightmap UV generation and packing | MIT | Integrated |
+| Intel Embree 4.4.1 | CPU ray intersection | Apache-2.0 | Integrated |
+| tinygltf 2.9.6 | glTF/GLB import and export | MIT | Integrated |
+| Built-in edge-aware filter | First Cut denoising and dilation | Project license | Integrated |
+| Intel Open Image Denoise | Potential higher-quality denoising | Apache-2.0 | Deferred |
 
-Every vendored dependency must include its upstream license and pinned version.
+Fetched source archives are checksum-verified by CMake. Distributed host-tool
+packages must retain the installed upstream license files.

@@ -2,8 +2,17 @@
 
 in vec4 var_position;
 in vec3 var_normal;
+in vec2 var_texcoord1;
 in mat4 var_view;
 out vec4 out_fragColor;
+
+uniform sampler2D lightmap;
+
+uniform lightmap_uniforms
+{
+    // x: 0 dynamic only, 1 baked only, 2 dynamic + baked
+    vec4 lightmap_params;
+};
 
 #define LIGHT_DIRECTIONAL 0
 #define LIGHT_POINT       1
@@ -106,5 +115,11 @@ void main()
     if (7 < count)
     total += calc_light(int(lights[7].params.x), lights[7].position, lights[7].color, lights[7].direction_range, lights[7].params, N, frag_pos);
 
-    out_fragColor = vec4(total, 1.0);
+    vec3 baked = texture(lightmap, var_texcoord1).rgb;
+    vec3 shaded = total;
+    if (lightmap_params.x > 1.5)
+        shaded += baked;
+    else if (lightmap_params.x > 0.5)
+        shaded = baked;
+    out_fragColor = vec4(shaded, 1.0);
 }

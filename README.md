@@ -1,16 +1,60 @@
 # Defold Lightbaker
 
-Experimental lightmap baking extension and integration project for Defold.
+Experimental host-side lightmap baker and Defold integration. The First Cut can
+import static GLB geometry, create or validate one `TEXCOORD_1` atlas, bake
+direct and indirect diffuse lighting on the CPU, and display the result in the
+sample Defold material.
+
+## Build and test
+
+The host tool fetches pinned tinygltf, xatlas, and Embree sources during its
+first CMake configure. The heavy libraries are linked only into the host tool,
+not the game runtime.
+
+```sh
+./utils/build_host_tool.sh
+./utils/test_first_cut.sh
+```
+
+The executable and dependency licenses are installed under
+`lightbaker/plugins/bin/<host-platform>/`. Set `SKIP_BUILD=1` to run the smoke
+test against an already-built executable.
+
+## Bake a GLB
+
+Generate and validate a lightmap UV set when the source lacks `TEXCOORD_1`:
+
+```sh
+TOOL=./lightbaker/plugins/bin/arm64-macos/lightmap-bake
+$TOOL --generate-uv input.glb build/input-lightmapped.glb --resolution 2048 --padding 4
+$TOOL --validate-uv build/input-lightmapped.glb --resolution 2048
+```
+
+Bake a linear Radiance HDR atlas and a tone-mapped PNG preview:
+
+```sh
+$TOOL --bake build/input-lightmapped.glb \
+    --output build/lightmap.hdr \
+    --preview build/lightmap.png \
+    --width 1024 --height 1024 \
+    --samples 32 --bounces 2 --padding 4 \
+    --ambient 1,1,1,0.03 \
+    --directional 0.4,-1,-0.2,1,0.95,0.9,1.5
+```
+
+Run `$TOOL --help` for point/spot light syntax and post-processing controls.
+Commands print a machine-readable JSON summary and return non-zero for invalid
+UVs or failed bakes.
 
 ## Test scenes
 
 - `/fixtures/minimal/minimal.collection` is the deterministic development
-  fixture. It contains an open room, a blocking box, one point light, and a
-  model with non-overlapping `TEXCOORD_1` charts.
+  fixture. It contains an open room, a blocking box, a point light, authored
+  `TEXCOORD_1`, and a checked-in First Cut lightmap.
 - `/main/main.collection` contains the larger Sponza integration scene. Its GLB
-  intentionally has no `TEXCOORD_1`, making it the UV-generation stress case.
+  intentionally lacks `TEXCOORD_1`, making it the UV-generation stress case.
 
-To run the minimal fixture, temporarily set the bootstrap collection in
+To view the baked minimal fixture, temporarily set the bootstrap collection in
 `game.project` to:
 
 ```ini
@@ -18,14 +62,24 @@ To run the minimal fixture, temporarily set the bootstrap collection in
 main_collection = /fixtures/minimal/minimal.collectionc
 ```
 
-## Extension
+The sample material defaults to baked-only mode. Its `lightmap_params.x` value
+selects dynamic-only (`0`), baked-only (`1`), or additive dynamic+baked (`2`).
 
-The extension root is `/lightbaker`. Build and package the dependency-free host
-tool scaffold with:
+## First Cut scope and limitations
 
-```sh
-./utils/build_host_tool.sh
-```
+Implemented work covers LB-001 through LB-013: fixtures and extension layout,
+the versioned bake-scene contract, pinned host dependencies, static GLB import,
+xatlas UV generation, validation, one atlas, a UV-space G-buffer, ambient plus
+directional/point/spot direct lighting, Embree visibility, diffuse bounces,
+denoise/firefly clamp/dilation, HDR+PNG output, and temporary shader sampling.
 
-See `/lightbaker/README.md` for the extension layout. Baking functionality and
-the Bob pipeline plugin will be added in subsequent LB work items.
+This cut intentionally supports static, indexed triangle primitives only. It
+does not yet bake skinned meshes, morph targets, alpha-tested/transmissive
+materials, emissive texture detail, multiple atlases, instanced reuse, or the
+full metallic-roughness material model. Texture image decoding is skipped and
+base-color factors provide the diffuse albedo. The Bob/editor orchestration
+that emits the LB-003 bake-scene and invokes this executable belongs to the next
+cut; First Cut light data is supplied through the command line.
+
+See `lightbaker/README.md` for the distributable extension layout and
+`lightbaker/commonsrc/README.md` for the V1 interchange invariants.

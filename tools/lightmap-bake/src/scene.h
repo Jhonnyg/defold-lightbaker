@@ -1,0 +1,140 @@
+#ifndef LIGHTBAKER_SCENE_H
+#define LIGHTBAKER_SCENE_H
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace lightbaker
+{
+    struct Vec2
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+    };
+
+    struct Vec3
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+    };
+
+    inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+    inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+    inline Vec3 operator-(const Vec3& v) { return {-v.x, -v.y, -v.z}; }
+    inline Vec3 operator*(const Vec3& a, const Vec3& b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
+    inline Vec3 operator*(const Vec3& v, float s) { return {v.x * s, v.y * s, v.z * s}; }
+    inline Vec3 operator*(float s, const Vec3& v) { return v * s; }
+    inline Vec3 operator/(const Vec3& v, float s) { return v * (1.0f / s); }
+    inline Vec3& operator+=(Vec3& a, const Vec3& b) { a = a + b; return a; }
+    inline float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    inline Vec3 Cross(const Vec3& a, const Vec3& b)
+    {
+        return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    }
+    inline float Length(const Vec3& v) { return std::sqrt(Dot(v, v)); }
+    inline Vec3 Normalize(const Vec3& v)
+    {
+        const float length = Length(v);
+        return length > 1.0e-20f ? v / length : Vec3{0.0f, 1.0f, 0.0f};
+    }
+    inline Vec3 Clamp(const Vec3& v, float low, float high)
+    {
+        return {
+            std::clamp(v.x, low, high),
+            std::clamp(v.y, low, high),
+            std::clamp(v.z, low, high)
+        };
+    }
+    inline float Luminance(const Vec3& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; }
+
+    struct Mat4
+    {
+        float m[16] = {
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1
+        };
+    };
+
+    Mat4 Multiply(const Mat4& a, const Mat4& b);
+    Mat4 NodeTransform(const std::vector<double>& matrix,
+                       const std::vector<double>& translation,
+                       const std::vector<double>& rotation,
+                       const std::vector<double>& scale);
+    Vec3 TransformPoint(const Mat4& matrix, const Vec3& point);
+    Vec3 TransformNormal(const Mat4& matrix, const Vec3& normal);
+
+    struct Material
+    {
+        Vec3 base_color = {1.0f, 1.0f, 1.0f};
+        Vec3 emissive = {0.0f, 0.0f, 0.0f};
+        bool double_sided = false;
+    };
+
+    struct Triangle
+    {
+        Vec3 position[3];
+        Vec3 normal[3];
+        Vec2 lightmap_uv[3];
+        uint32_t material = 0;
+        std::string source;
+    };
+
+    struct Scene
+    {
+        std::vector<Triangle> triangles;
+        std::vector<Material> materials;
+        Vec3 bounds_min = {0.0f, 0.0f, 0.0f};
+        Vec3 bounds_max = {0.0f, 0.0f, 0.0f};
+    };
+
+    enum class LightType
+    {
+        Ambient,
+        Directional,
+        Point,
+        Spot
+    };
+
+    struct Light
+    {
+        LightType type = LightType::Ambient;
+        Vec3 position = {0.0f, 0.0f, 0.0f};
+        Vec3 direction = {0.0f, 0.0f, -1.0f};
+        Vec3 color = {1.0f, 1.0f, 1.0f};
+        float intensity = 1.0f;
+        float range = 10.0f;
+        float inner_cone = 0.0f;
+        float outer_cone = 0.78539816339f;
+    };
+
+    struct BakeOptions
+    {
+        uint32_t width = 512;
+        uint32_t height = 512;
+        uint32_t samples = 16;
+        uint32_t bounces = 1;
+        uint32_t padding = 4;
+        uint32_t denoise_iterations = 2;
+        float firefly_clamp = 32.0f;
+        uint32_t seed = 1;
+    };
+
+    struct BakeResult
+    {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        std::vector<Vec3> irradiance;
+        std::vector<uint8_t> valid;
+        uint32_t covered_texels = 0;
+        uint32_t overlap_texels = 0;
+        uint64_t traced_rays = 0;
+    };
+}
+
+#endif

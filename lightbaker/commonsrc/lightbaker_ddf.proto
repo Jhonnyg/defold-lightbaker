@@ -1,0 +1,150 @@
+syntax = "proto2";
+
+package dmLightbakerDDF;
+
+import "gamesys/data_ddf.proto";
+
+option java_package = "com.defold.lightbaker.proto";
+option java_outer_classname = "LightbakerDDF";
+
+message BakeSettings
+{
+    optional uint32 lightmap_width = 1 [default = 1024];
+    optional uint32 lightmap_height = 2 [default = 1024];
+    optional uint32 samples_per_texel = 3 [default = 64];
+    optional uint32 max_bounces = 4 [default = 2];
+    optional uint32 padding_texels = 5 [default = 4];
+
+    // RGB multiplier applied when no baked or direct light reaches a surface.
+    // Exactly three linear-space values when present.
+    repeated float environment_color = 6 [packed = true];
+}
+
+enum TextureFormat
+{
+    TEXTURE_FORMAT_RGB8 = 0;
+    TEXTURE_FORMAT_RGBA8 = 1;
+}
+
+// Uncompressed, tightly packed, top-left-origin pixels. Keeping the interchange
+// format independent of Defold texture compression makes it usable by different
+// host-side baking libraries.
+message BakeTexture
+{
+    required string resource_path = 1;
+    required uint32 width = 2;
+    required uint32 height = 3;
+    required TextureFormat format = 4;
+    required bytes pixels = 5;
+}
+
+enum AlphaMode
+{
+    ALPHA_MODE_OPAQUE = 0;
+    ALPHA_MODE_MASK = 1;
+}
+
+message BakeMaterial
+{
+    // Stable identifier, normally the Defold material path plus model material
+    // slot. It is not interpreted by the baker.
+    required string id = 1;
+
+    // Exactly four linear RGBA values. Defaults to opaque white when omitted.
+    repeated float base_color = 2 [packed = true];
+
+    // Index into BakeScene.textures. UVs come from BakeMesh.texcoord_0.
+    optional uint32 base_color_texture = 3;
+
+    // Exactly three linear RGB values. Defaults to black when omitted.
+    repeated float emissive_color = 4 [packed = true];
+    optional float emissive_strength = 5 [default = 1.0];
+
+    optional AlphaMode alpha_mode = 6 [default = ALPHA_MODE_OPAQUE];
+    optional float alpha_cutoff = 7 [default = 0.5];
+    optional bool double_sided = 8 [default = false];
+}
+
+// A single indexed triangle primitive using one material. Splitting model
+// primitives here keeps each instance/material reference unambiguous for baker
+// backends that operate on flat triangle meshes.
+message BakeMesh
+{
+    required string id = 1;
+
+    // Attribute arrays are tightly packed by vertex:
+    //   positions:   xyz (required)
+    //   normals:     xyz (optional, but if present matches vertex count)
+    //   texcoord_0:  uv  (optional; used by base_color_texture)
+    //   lightmap_uv: uv  (required, non-overlapping UV charts)
+    repeated float positions = 2 [packed = true];
+    repeated float normals = 3 [packed = true];
+    repeated float texcoord_0 = 4 [packed = true];
+    repeated float lightmap_uv = 5 [packed = true];
+
+    // Counter-clockwise triangle indices. Count must be divisible by three.
+    repeated uint32 indices = 6 [packed = true];
+    required uint32 material_index = 7;
+}
+
+message BakeMeshInstance
+{
+    // Fully qualified collection/game object/component path for diagnostics and
+    // deterministic ordering.
+    required string component_path = 1;
+    required uint32 mesh_index = 2;
+
+    // Exactly 16 column-major floats. Geometry and transforms use Defold's
+    // right-handed coordinate system (+Y up, local forward along -Z).
+    repeated float world_transform = 3 [packed = true];
+
+    optional bool casts_shadows = 4 [default = true];
+    optional bool receives_lightmap = 5 [default = true];
+
+    // Optional atlas mapping (scale_u, scale_v, offset_u, offset_v) applied to
+    // BakeMesh.lightmap_uv. Omission means (1, 1, 0, 0). This allows separate
+    // instances of the same mesh to occupy unique regions of the V1 atlas.
+    repeated float lightmap_scale_offset = 6 [packed = true];
+}
+
+message BakeLightInstance
+{
+    // The light component instance, not merely the shared light resource path.
+    required string component_path = 1;
+
+    // Exactly 16 column-major floats. Point/spot position and directional/spot
+    // direction are derived from this using the same convention as the engine.
+    // Ambient lights ignore the transform.
+    repeated float world_transform = 2 [packed = true];
+
+    // The normalized Defold .lightc payload. Its tags identify point,
+    // directional, spot, or ambient light and its struct contains the existing
+    // engine light properties. Do not introduce a second light representation.
+    required dmGameSystemDDF.Data light = 3;
+}
+
+// Backend-neutral input to the lightmap baker.
+//
+// Keep this root message after its element messages. Defold's DDF C++
+// generator emits inline array accessors and therefore needs repeated message
+// element types to be complete before their container is declared.
+//
+// Producers must emit table entries in a stable order and rewrite all table
+// indices after sorting. V1 uses ascending UTF-8 resource/component paths,
+// followed by source-local primitive order, as its canonical ordering.
+message BakeScene
+{
+    // Increment when an incompatible wire or semantic change is made.
+    required uint32 format_version = 1;
+
+    // Source collection path. Used for diagnostics and cache provenance only.
+    optional string source_collection = 2;
+
+    optional BakeSettings settings = 3;
+
+    repeated BakeTexture textures = 4;
+    repeated BakeMaterial materials = 5;
+    repeated BakeMesh meshes = 6;
+    repeated BakeMeshInstance mesh_instances = 7;
+    repeated BakeLightInstance lights = 8;
+}

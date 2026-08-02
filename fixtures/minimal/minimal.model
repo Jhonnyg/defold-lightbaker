@@ -1,6 +1,10 @@
 mesh: "/fixtures/minimal/minimal.gltf"
-material: "/main/model.material"
-skeleton: ""
-animations: ""
-default_animation: ""
 name: "RoomAndBlock"
+materials {
+  name: "default"
+  material: "/main/model.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/fixtures/minimal/generated_lightmap.png"
+  }
+}

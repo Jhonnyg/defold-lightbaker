@@ -82,8 +82,8 @@ case "${PLATFORM}" in
 esac
 
 cmake "${CMAKE_ARGS[@]}"
-cmake --build "${BUILD_DIR}" --config "${CONFIG}"
-cmake --install "${BUILD_DIR}" --config "${CONFIG}" --prefix "${OUTPUT_DIR}"
+cmake --build "${BUILD_DIR}" --config "${CONFIG}" --parallel
+cmake --install "${BUILD_DIR}" --config "${CONFIG}" --component lightbaker_tool --prefix "${OUTPUT_DIR}"
 
 if [[ "${PLATFORM}" == "x86_64-win32" ]]; then
     TOOL_PATH="${OUTPUT_DIR}/lightmap-bake.exe"
