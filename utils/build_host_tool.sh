@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
+
+detect_platform() {
+    case "$(uname -s):$(uname -m)" in
+        Darwin:arm64)
+            echo "arm64-macos"
+            ;;
+        Darwin:x86_64)
+            echo "x86_64-macos"
+            ;;
+        Linux:x86_64)
+            echo "x86_64-linux"
+            ;;
+        Linux:aarch64|Linux:arm64)
+            echo "arm64-linux"
+            ;;
+        MINGW*:x86_64|MSYS*:x86_64|CYGWIN*:x86_64)
+            echo "x86_64-win32"
+            ;;
+        *)
+            echo "Unsupported host: $(uname -s) $(uname -m)" >&2
+            return 1
+            ;;
+    esac
+}
+
+PLATFORM="${1:-$(detect_platform)}"
+CONFIG="${CONFIG:-Release}"
+BUILD_DIR="${REPO_ROOT}/build/host-tool/${PLATFORM}"
+OUTPUT_DIR="${REPO_ROOT}/lightbaker/plugins/bin/${PLATFORM}"
+HOST_SYSTEM="$(uname -s)"
+
+case "${PLATFORM}" in
+    arm64-macos|x86_64-macos)
+        [[ "${HOST_SYSTEM}" == "Darwin" ]] || {
+            echo "${PLATFORM} must be built on macOS" >&2
+            exit 1
+        }
+        ;;
+    arm64-linux|x86_64-linux)
+        [[ "${HOST_SYSTEM}" == "Linux" ]] || {
+            echo "${PLATFORM} must be built on Linux" >&2
+            exit 1
+        }
+        ;;
+    x86_64-win32)
+        case "${HOST_SYSTEM}" in
+            MINGW*|MSYS*|CYGWIN*|Windows_NT)
+                ;;
+            *)
+                echo "${PLATFORM} must be built on Windows" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    *)
+        echo "Unsupported target platform: ${PLATFORM}" >&2
+        exit 1
+        ;;
+esac
+
+CMAKE_ARGS=(
+    -S "${REPO_ROOT}/tools/lightmap-bake"
+    -B "${BUILD_DIR}"
+    -DCMAKE_BUILD_TYPE="${CONFIG}"
+)
+
+case "${PLATFORM}" in
+    arm64-macos)
+        CMAKE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=arm64")
+        ;;
+    x86_64-macos)
+        CMAKE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=x86_64")
+        ;;
+    x86_64-linux|arm64-linux|x86_64-win32)
+        ;;
+esac
+
+cmake "${CMAKE_ARGS[@]}"
+cmake --build "${BUILD_DIR}" --config "${CONFIG}"
+cmake --install "${BUILD_DIR}" --config "${CONFIG}" --prefix "${OUTPUT_DIR}"
+
+if [[ "${PLATFORM}" == "x86_64-win32" ]]; then
+    TOOL_PATH="${OUTPUT_DIR}/lightmap-bake.exe"
+else
+    TOOL_PATH="${OUTPUT_DIR}/lightmap-bake"
+fi
+
+"${TOOL_PATH}" --self-test
+echo "Installed ${TOOL_PATH}"

@@ -1,0 +1,6 @@
+mesh: "/fixtures/minimal/minimal.gltf"
+material: "/main/model.material"
+skeleton: ""
+animations: ""
+default_animation: ""
+name: "RoomAndBlock"

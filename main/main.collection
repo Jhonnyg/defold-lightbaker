@@ -1,0 +1,372 @@
+name: "main"
+scale_along_z: 0
+embedded_instances {
+  id: "go"
+  children: "go1"
+  children: "go4"
+  children: "go5"
+  children: "go6"
+  data: ""
+  position {
+    y: 74.11947
+    z: -846.97314
+  }
+  rotation {
+    x: -0.47398946
+    y: -0.07117366
+    z: -0.068480276
+    w: 0.87497354
+  }
+  scale3 {
+    x: 3.84
+    y: 3.84
+    z: 3.84
+  }
+}
+embedded_instances {
+  id: "go2"
+  data: "embedded_components {\n"
+  "  id: \"camera\"\n"
+  "  type: \"camera\"\n"
+  "  data: \"aspect_ratio: 1.0\\n"
+  "fov: 1.0\\n"
+  "near_z: 0.1\\n"
+  "far_z: 1000.0\\n"
+  "auto_aspect_ratio: 1\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: 14.973984
+    y: 56.757893
+    z: -0.879682
+  }
+  rotation {
+    y: -0.72719795
+    w: 0.68642783
+  }
+}
+embedded_instances {
+  id: "go3"
+  data: "embedded_components {\n"
+  "  id: \"model\"\n"
+  "  type: \"model\"\n"
+  "  data: \"mesh: \\\"/main/sponza-avif-hi.glb\\\"\\n"
+  "name: \\\"{{NAME}}\\\"\\n"
+  "materials {\\n"
+  "  name: \\\"material_0\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_1\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_10\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_11\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_12\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_13\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_14\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_15\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_16\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_17\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_18\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_19\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_2\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_20\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_21\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_22\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_23\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_24\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_3\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_4\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_5\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_6\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_7\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_8\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "materials {\\n"
+  "  name: \\\"material_9\\\"\\n"
+  "  material: \\\"/main/model.material\\\"\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: -4.480662
+    y: 22.774338
+  }
+  scale3 {
+    x: 47.77604
+    y: 47.77604
+    z: 47.77604
+  }
+}
+embedded_instances {
+  id: "go1"
+  data: "embedded_components {\n"
+  "  id: \"ambient_light\"\n"
+  "  type: \"ambient_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value {\\n"
+  "        number: 0.2\\n"
+  "      }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: -8.06478
+    y: 34.891216
+    z: -23.008156
+  }
+}
+embedded_instances {
+  id: "go4"
+  data: "embedded_components {\n"
+  "  id: \"directional_light\"\n"
+  "  type: \"directional_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values {\\n"
+  "            number: 0.4000000059604645\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 0.20000000298023224\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 0.4000000059604645\\n"
+  "          }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value {\\n"
+  "        number: 0.35\\n"
+  "      }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: 1.297495
+    y: -5.613441
+    z: 3.701646
+  }
+}
+embedded_instances {
+  id: "go5"
+  data: "embedded_components {\n"
+  "  id: \"point_light\"\n"
+  "  type: \"point_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values {\\n"
+  "            number: 0.800000011920929\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 0.20000000298023224\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 0.20000000298023224\\n"
+  "          }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value {\\n"
+  "        number: 1.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"range\\\"\\n"
+  "      value {\\n"
+  "        number: 44.2\\n"
+  "      }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: 132.35
+    y: -170.65004
+    z: 118.328224
+  }
+  scale3 {
+    x: 2.296
+    y: 2.296
+    z: 2.296
+  }
+}
+embedded_instances {
+  id: "go6"
+  data: "embedded_components {\n"
+  "  id: \"spot_light\"\n"
+  "  type: \"spot_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"inner_cone_angle\\\"\\n"
+  "      value {\\n"
+  "        number: 0.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value {\\n"
+  "        number: 3.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"outer_cone_angle\\\"\\n"
+  "      value {\\n"
+  "        number: 45.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"range\\\"\\n"
+  "      value {\\n"
+  "        number: 10.0\\n"
+  "      }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
+  position {
+    x: 103.762115
+    y: -167.5116
+    z: 114.520065
+  }
+  rotation {
+    x: 0.17209573
+    y: 0.032876343
+    z: -0.010466672
+    w: 0.98447585
+  }
+  scale3 {
+    x: 4.082288
+    y: 4.082288
+    z: 4.082288
+  }
+}
+embedded_instances {
+  id: "go7"
+  data: ""
+}

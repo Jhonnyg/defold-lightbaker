@@ -1,0 +1,95 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "Defold Lightbaker minimal fixture"
+  },
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Minimal Bake Fixture",
+      "nodes": [0]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "RoomAndBlock",
+      "mesh": 0
+    }
+  ],
+  "meshes": [
+    {
+      "name": "RoomAndBlock",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "TEXCOORD_1": 3
+          },
+          "indices": 4,
+          "material": 0,
+          "mode": 4
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "name": "FixtureMaterial",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [0.8, 0.8, 0.8, 1.0],
+        "metallicFactor": 0.0,
+        "roughnessFactor": 1.0
+      }
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 1892,
+      "uri": "data:application/octet-stream;base64,AAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAQAAAAAAAAIDAAAAAwAAAAAAAAIDAAAAAwAAAQEAAAAAAAAAAwAAAQEAAAIDAAAAAQAAAQEAAAIDAAAAAQAAAQEAAAAAAAAAAwAAAAAAAAIDAAAAAQAAAAAAAAIDAAAAAQAAAQEAAAIDAAAAAwAAAQEAAAIDAAAAAwAAAAAAAAAAAAAAAwAAAAAAAAIDAAAAAwAAAQEAAAIDAAAAAwAAAQEAAAAAAAAAAQAAAAAAAAIDAAAAAQAAAAAAAAAAAAAAAQAAAQEAAAAAAAAAAQAAAQEAAAIDAmpkZv5qZmT8zM7O/mpkZP5qZmT8zM7O/mpkZP5qZmT9mZibAmpkZv5qZmT9mZibAmpkZvwAAAAAzM7O/mpkZvwAAAABmZibAmpkZPwAAAABmZibAmpkZPwAAAAAzM7O/mpkZvwAAAAAzM7O/mpkZPwAAAAAzM7O/mpkZP5qZmT8zM7O/mpkZv5qZmT8zM7O/mpkZPwAAAABmZibAmpkZvwAAAABmZibAmpkZv5qZmT9mZibAmpkZP5qZmT9mZibAmpkZvwAAAABmZibAmpkZvwAAAAAzM7O/mpkZv5qZmT8zM7O/mpkZv5qZmT9mZibAmpkZPwAAAAAzM7O/mpkZPwAAAABmZibAmpkZP5qZmT9mZibAmpkZP5qZmT8zM7O/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAgL8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AAAAAAAAAAAAAIC/AACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAIA/AACAPwAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAIA/AACAPwAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAIA/AACAPwAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAgD8AAIA/AAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAAAACAP4/CdTyPwnU816NwPo/CdTzXo3A+lvyiPo/CdTyW/KI+FK6HPo/CdTzsUfg+j8J1POxR+D6W/KI+FK6HPpb8oj4K1wM/j8J1PPYoPD+PwnU89ig8P5b8oj4K1wM/lvyiPgrXQz+PwnU89ih8P4/CdTz2KHw/lvyiPgrXQz+W/KI+j8J1PL9Ysj7Xo3A+v1iyPtejcD6g0yY/j8J1PKDTJj8Uroc+v1iyPuxR+D6/WLI+7FH4PqDTJj8Uroc+oNMmPwrXAz+/WLI+9ig8P79Ysj72KDw/oNMmPwrXAz+g0yY/CtdDP79Ysj72KHw/v1iyPvYofD+g0yY/CtdDP6DTJj+PwnU8tYEuP9ejcD61gS4/16NwPvYofD+PwnU89ih8PxSuhz61gS4/7FH4PrWBLj/sUfg+9ih8PxSuhz72KHw/CtcDP7WBLj/2KDw/tYEuP/YoPD/2KHw/CtcDP/YofD8AAAEAAgAAAAIAAwAEAAUABgAEAAYABwAIAAkACgAIAAoACwAMAA0ADgAMAA4ADwAQABEAEgAQABIAEwAUABUAFgAUABYAFwAYABkAGgAYABoAGwAcAB0AHgAcAB4AHwAgACEAIgAgACIAIwAkACUAJgAkACYAJwAoACkAKgAoACoAKwA="
+    }
+  ],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 528, "target": 34962},
+    {"buffer": 0, "byteOffset": 528, "byteLength": 528, "target": 34962},
+    {"buffer": 0, "byteOffset": 1056, "byteLength": 352, "target": 34962},
+    {"buffer": 0, "byteOffset": 1408, "byteLength": 352, "target": 34962},
+    {"buffer": 0, "byteOffset": 1760, "byteLength": 132, "target": 34963}
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 44,
+      "type": "VEC3",
+      "min": [-2.0, 0.0, -4.0],
+      "max": [2.0, 3.0, 0.0]
+    },
+    {"bufferView": 1, "componentType": 5126, "count": 44, "type": "VEC3"},
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 44,
+      "type": "VEC2",
+      "min": [0.0, 0.0],
+      "max": [1.0, 1.0]
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5126,
+      "count": 44,
+      "type": "VEC2",
+      "min": [0.015, 0.015],
+      "max": [0.985, 0.985]
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5123,
+      "count": 66,
+      "type": "SCALAR",
+      "min": [0],
+      "max": [43]
+    }
+  ]
+}
