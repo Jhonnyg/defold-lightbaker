@@ -146,13 +146,16 @@ public final class SceneDiscovery {
     public static final class Result {
         private final List<ModelReference> modelReferences;
         private final List<LightInstance> lights;
+        private final List<IResource> dependencies;
 
         private Result(
                 List<ModelReference> modelReferences,
-                List<LightInstance> lights) {
+                List<LightInstance> lights,
+                List<IResource> dependencies) {
             this.modelReferences = Collections.unmodifiableList(
                     new ArrayList<>(modelReferences));
             this.lights = Collections.unmodifiableList(new ArrayList<>(lights));
+            this.dependencies = Collections.unmodifiableList(new ArrayList<>(dependencies));
         }
 
         public List<ModelReference> getModelReferences() {
@@ -161,6 +164,11 @@ public final class SceneDiscovery {
 
         public List<LightInstance> getLights() {
             return lights;
+        }
+
+        /** Source resources read while traversing the collection hierarchy. */
+        public List<IResource> getDependencies() {
+            return dependencies;
         }
 
     }
@@ -193,6 +201,7 @@ public final class SceneDiscovery {
         private final List<Pattern> excludes;
         private final List<ModelReference> modelReferences = new ArrayList<>();
         private final List<LightInstance> lights = new ArrayList<>();
+        private final Map<String, IResource> dependencies = new LinkedHashMap<>();
         private final Set<String> componentPaths = new HashSet<>();
         private final Deque<String> collectionStack = new ArrayDeque<>();
 
@@ -221,7 +230,9 @@ public final class SceneDiscovery {
             Comparator<LightInstance> lightOrder = Comparator.comparing(LightInstance::getComponentPath);
             modelReferences.sort(modelOrder);
             lights.sort(lightOrder);
-            return new Result(modelReferences, lights);
+            List<IResource> sortedDependencies = new ArrayList<>(dependencies.values());
+            sortedDependencies.sort(Comparator.comparing(IResource::getPath));
+            return new Result(modelReferences, lights, sortedDependencies);
         }
 
         private void scanCollection(IResource resource, String pathPrefix, Matrix4d parentTransform)
@@ -488,6 +499,7 @@ public final class SceneDiscovery {
             if (!resource.exists()) {
                 throw error(String.format("Missing %s resource: '%s'", field, canonical));
             }
+            dependencies.put(canonicalResourcePath(resource.getPath()), resource);
             return resource;
         }
 

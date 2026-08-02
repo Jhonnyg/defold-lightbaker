@@ -98,5 +98,7 @@ the JAR and verify Bob discovery without invoking a remote engine build.
 LB-022 adds deterministic recursive collection traversal, model include/exclude
 filtering, and world-transform evaluation. LB-023 extracts point, directional,
 spot, and ambient light components using the engine's existing `Data` protobuf
-and normalization semantics. Model/material extraction and explicit Bob
-dependency tracking remain LB-024 and LB-025 respectively.
+and normalization semantics. LB-024 reuses Bob's compiled `Rig.MeshSet` output
+for geometry and imported PBR material factors, applying `.lightmap` overrides
+after import. LB-025 tracks every traversed source plus every compiled resource
+referenced by included model descriptors.

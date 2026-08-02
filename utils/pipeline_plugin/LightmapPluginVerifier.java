@@ -5,10 +5,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.dynamo.bob.Builder;
 import com.dynamo.bob.BuilderParams;
+import com.dynamo.bob.ClassLoaderResourceScanner;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.Task;
 import com.dynamo.bob.fs.DefaultFileSystem;
@@ -68,6 +71,10 @@ public final class LightmapPluginVerifier {
         return (String) target.getClass().getMethod(method).invoke(target);
     }
 
+    private static int invokeInt(Object target, String method) throws Exception {
+        return (Integer) target.getClass().getMethod(method).invoke(target);
+    }
+
     private static float[] invokeTransform(Object target) throws Exception {
         return (float[]) target.getClass().getMethod("getWorldTransform").invoke(target);
     }
@@ -78,6 +85,129 @@ public final class LightmapPluginVerifier {
             paths.add(invokeString(instance, "getComponentPath"));
         }
         return paths;
+    }
+
+    private static List<String> resourcePaths(List<IResource> resources) {
+        List<String> paths = new ArrayList<>();
+        for (IResource resource : resources) {
+            paths.add(resource.getPath());
+        }
+        return paths;
+    }
+
+    private static boolean containsPathEnding(List<String> paths, String suffix) {
+        for (String path : paths) {
+            if (path.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Task findProducer(Project project, IResource output) {
+        for (Task candidate : project.getTasks()) {
+            for (IResource candidateOutput : candidate.getOutputs()) {
+                if (candidateOutput.equals(output)) {
+                    return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void buildMeshSetDependencies(Project project, Task task) throws Exception {
+        Set<Task> built = new HashSet<>();
+        for (IResource input : task.getInputs()) {
+            if (!input.getPath().endsWith(".meshsetc")) {
+                continue;
+            }
+            Task producer = findProducer(project, input);
+            require(producer != null, "No producer for " + input.getPath());
+            if (built.add(producer)) {
+                producer.getBuilder().build(producer);
+            }
+        }
+    }
+
+    private static List<?> extractModels(
+            Project project,
+            ClassLoader pluginLoader,
+            IResource source,
+            Task task) throws Exception {
+        Object descriptor = parseLightmap(pluginLoader, source);
+        Object discovery = discover(project, pluginLoader, source.getPath()).get(0);
+        Class<?> extractorClass = Class.forName(
+                "com.defold.extension.pipeline.ModelExtractor",
+                true,
+                pluginLoader);
+        return (List<?>) extractorClass
+                .getMethod(
+                        "extract",
+                        Project.class,
+                        IResource.class,
+                        descriptor.getClass(),
+                        discovery.getClass(),
+                        Task.class)
+                .invoke(null, project, source, descriptor, discovery, task);
+    }
+
+    private static void verifyModelExtraction(
+            Project project,
+            ClassLoader pluginLoader,
+            IResource source,
+            Task task) throws Exception {
+        List<?> models = extractModels(project, pluginLoader, source, task);
+        require(models.size() == 1, "Expected one extracted minimal model");
+        Object model = models.get(0);
+        require("/fixture#model".equals(invokeString(model, "getComponentPath")),
+                "Unexpected extracted model component path");
+        require("/fixtures/minimal/minimal.gltf".equals(
+                        invokeString(model, "getMeshResourcePath")),
+                "Unexpected extracted mesh resource");
+
+        Object meshSet = model.getClass().getMethod("getMeshSet").invoke(model);
+        require(((Integer) meshSet.getClass().getMethod("getModelsCount").invoke(meshSet)) > 0,
+                "Compiled MeshSet contains no models");
+        List<?> materials = invokeList(model, "getMaterials");
+        require(materials.size() == 1, "Expected one extracted fixture material");
+        Object material = materials.get(0);
+        require("FixtureMaterial".equals(invokeString(material, "getSlot")),
+                "Imported material slot was not retained");
+        Object bakeMaterial = material.getClass().getMethod("getBakeMaterial").invoke(material);
+        @SuppressWarnings("unchecked")
+        List<Float> baseColor = (List<Float>) bakeMaterial.getClass()
+                .getMethod("getBaseColorList")
+                .invoke(bakeMaterial);
+        require(baseColor.equals(Arrays.asList(0.8f, 0.8f, 0.8f, 1.0f)),
+                "Material override/base color extraction mismatch: " + baseColor);
+    }
+
+    private static void verifySponzaMaterialExtraction(
+            Project project,
+            Class<? extends Builder> builderClass) throws Exception {
+        IResource source = project.getResource("main/main.lightmap");
+        Builder builder = builderClass.getDeclaredConstructor().newInstance();
+        builder.setProject(project);
+        Task task = builder.create(source);
+        require(containsPathEnding(resourcePaths(task.getInputs()), "main/sponza-avif-hi.meshsetc"),
+                "Sponza MeshSet is not a direct lightmap dependency");
+        buildMeshSetDependencies(project, task);
+
+        List<?> models = extractModels(project, builderClass.getClassLoader(), source, task);
+        require(models.size() == 1, "Expected one extracted Sponza model");
+        List<?> materials = invokeList(models.get(0), "getMaterials");
+        require(materials.size() == 25,
+                "Expected all 25 imported Sponza materials, got " + materials.size());
+        boolean foundBaseColorTexture = false;
+        for (Object material : materials) {
+            if (invokeInt(material, "getSourceBaseColorTextureIndex") >= 0) {
+                foundBaseColorTexture = true;
+                break;
+            }
+        }
+        require(foundBaseColorTexture,
+                "Imported Sponza base-color texture indices were not retained");
+        builder.build(task);
     }
 
     private static void requireTranslation(
@@ -148,6 +278,24 @@ public final class LightmapPluginVerifier {
         require("/fixtures/traversal/test.point_light".equals(
                         invokeString(traversalLights.get(1), "getResourcePath")),
                 "Referenced light did not retain its Defold resource path");
+        @SuppressWarnings("unchecked")
+        List<String> traversalDependencies = resourcePaths((List<IResource>) traversal
+                .getClass()
+                .getMethod("getDependencies")
+                .invoke(traversal));
+        require(containsPathEnding(traversalDependencies, "fixtures/traversal/root.collection")
+                        && containsPathEnding(
+                                traversalDependencies,
+                                "fixtures/traversal/child.collection")
+                        && containsPathEnding(traversalDependencies, "fixtures/traversal/model.go")
+                        && containsPathEnding(traversalDependencies, "fixtures/traversal/light.go")
+                        && containsPathEnding(
+                                traversalDependencies,
+                                "fixtures/traversal/test.point_light")
+                        && containsPathEnding(
+                                traversalDependencies,
+                                "fixtures/minimal/minimal.model"),
+                "Traversal source dependencies are incomplete: " + traversalDependencies);
 
         Class<?> discoveryClass = Class.forName(
                 "com.defold.extension.pipeline.SceneDiscovery",
@@ -219,6 +367,7 @@ public final class LightmapPluginVerifier {
                 root,
                 "build/lb021-verifier")) {
             project.loadProjectFile();
+            project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
 
             IResource source = project.getResource("fixtures/minimal/minimal.lightmap");
@@ -236,11 +385,19 @@ public final class LightmapPluginVerifier {
 
             Builder builder = builderClass.getDeclaredConstructor().newInstance();
             builder.setProject(project);
-            Task task = Task.newBuilder(builder)
-                    .setName(params.name())
-                    .addInput(source)
-                    .addOutput(source.changeExt(params.outExt()))
-                    .build();
+            Task task = builder.create(source);
+            List<String> taskInputs = resourcePaths(task.getInputs());
+            require(containsPathEnding(taskInputs, "fixtures/minimal/minimal.collection")
+                            && containsPathEnding(taskInputs, "fixtures/minimal/minimal.model")
+                            && containsPathEnding(taskInputs, "fixtures/minimal/minimal.meshsetc")
+                            && containsPathEnding(taskInputs, "main/model.materialc")
+                            && containsPathEnding(
+                                    taskInputs,
+                                    "fixtures/minimal/generated_lightmap.texturec"),
+                    "LB-025 task dependencies are incomplete: " + taskInputs);
+
+            buildMeshSetDependencies(project, task);
+            verifyModelExtraction(project, builderClass.getClassLoader(), source, task);
             builder.build(task);
 
             byte[] output = task.output(0).getContent();
@@ -264,10 +421,11 @@ public final class LightmapPluginVerifier {
                     "Compiled collection reference was not rewritten to .collectionc");
 
             verifyDiscovery(project, pluginLoader);
+            verifySponzaMaterialExtraction(project, builderClass);
 
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
-            System.out.println("Verified nested traversal, filters, transforms and Defold lights");
+            System.out.println("Verified traversal, lights, compiled model materials and dependencies");
         }
     }
 }

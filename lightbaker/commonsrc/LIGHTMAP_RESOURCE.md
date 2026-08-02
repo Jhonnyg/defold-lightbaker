@@ -25,9 +25,11 @@ transforms. Collection and hierarchy cycles are reported as build errors.
 LB-023 extracts point, directional, spot, and ambient light components from the
 traversed scene. Lights retain the existing engine `Data` payload with the same
 normalization and tags as `LightBuilder`; no parallel light representation is
-introduced. Filtered model entries remain lightweight component references for
-the LB-024 model-extraction work. Results are sorted by canonical component
-path. Explicit Bob dependency tracking remains LB-025 work.
+introduced. LB-024 resolves filtered models through Bob's compiled
+`Rig.MeshSet`, preserving mesh/material indices and mapping PBR material factors
+into `BakeMaterial`; source texture indices remain deferred to LB-050. LB-025
+records every traversed source and compiled model dependency. Results are sorted
+by canonical component path.
 
 ## Atlas sizing
 
@@ -42,7 +44,10 @@ Material overrides select a component path and optionally one material slot.
 Omitted override properties inherit values extracted from the model. Colors are
 linear; base color has four components and emissive color has three. A builder
 must reject malformed vector lengths and multiple overrides that target the
-same component and slot.
+same component and slot. Imported opaque and masked materials map directly to
+the V1 bake schema. Blended materials require an override to opaque or masked.
+Texture indices and external paths are retained, but texture pixel extraction
+remains LB-050 work.
 
 ## UV generation
 

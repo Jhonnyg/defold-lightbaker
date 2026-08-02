@@ -54,13 +54,13 @@ to `.collectionc`.
 
 LB-022 recursively traverses referenced and embedded game objects and nested
 collections, evaluates hierarchy/component world transforms, and applies the
-segment-aware include/exclude filters, producing lightweight model-component
-references for the later model-extraction work. LB-023 extracts point,
-directional, spot, and ambient light component instances using the engine's
-existing `Data` format and normalization rules. Traversed
-collections and prototypes are read through Bob's existing resource APIs.
-Model descriptor/geometry/material extraction remains LB-024 work, and explicit
-Bob dependency tracking remains LB-025 work.
+segment-aware include/exclude filters. LB-023 extracts point, directional,
+spot, and ambient light component instances using the engine's existing `Data`
+format and normalization rules. LB-024 parses Bob's compiled `Rig.MeshSet`
+outputs and maps imported PBR factors, emissive properties, alpha settings and
+double-sided state into the bake interchange material. Source texture indices
+are retained for LB-050. LB-025 adds all traversed source resources and all
+compiled model-descriptor dependencies to the cacheable lightmap task.
 
 Build and verify the pipeline plugin with:
 
