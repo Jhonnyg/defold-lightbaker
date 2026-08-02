@@ -94,3 +94,9 @@ minimal fixture and Sponza. LB-021 makes these resources buildable through the
 packaged Bob pipeline plugin and emits a provisional `.lightmapc` descriptor.
 Run `DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh` to rebuild
 the JAR and verify Bob discovery without invoking a remote engine build.
+
+LB-022 adds deterministic recursive collection traversal, model include/exclude
+filtering, and world-transform evaluation. LB-023 extracts point, directional,
+spot, and ambient light components using the engine's existing `Data` protobuf
+and normalization semantics. Model/material extraction and explicit Bob
+dependency tracking remain LB-024 and LB-025 respectively.

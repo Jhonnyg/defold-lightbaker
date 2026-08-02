@@ -41,4 +41,4 @@ jar --list \
     --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
     | grep -q 'com/defold/extension/pipeline/LightmapBuilder.class'
 
-echo "Verified LB-021 Bob discovery and .lightmap -> .lightmapc compilation"
+echo "Verified LB-021 through LB-023 Bob pipeline behavior"

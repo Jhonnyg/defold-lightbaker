@@ -15,9 +15,10 @@ import com.dynamo.bob.fs.ResourceUtil;
 /**
  * Compiles an author-facing .lightmap descriptor.
  *
- * This is the Cut 2 pipeline entry point. Later builders extend this step with
- * collection traversal and bake outputs; for LB-021 the compiled resource is a
- * validated binary LightmapDesc with references rewritten to compiled paths.
+ * This is the Cut 2 pipeline entry point. The current step validates LB-022
+ * traversal and LB-023 light extraction; later items add model extraction and
+ * bake outputs. The compiled resource remains a provisional binary LightmapDesc
+ * with references rewritten to compiled paths.
  */
 @ProtoParams(srcClass = LightmapDesc.class, messageClass = LightmapDesc.class)
 @BuilderParams(
@@ -52,6 +53,10 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                             "Lightmap collection must reference a .collection resource: '%s'",
                             collection));
         }
+
+        // Run traversal and light extraction during the build so standalone
+        // Bob and Editor builds get the same hierarchy/filter diagnostics.
+        SceneDiscovery.scan(project, resource, builder.build());
 
         builder.setCollection(ResourceUtil.replaceExt(
                 collection,

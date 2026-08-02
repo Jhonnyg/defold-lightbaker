@@ -50,7 +50,17 @@ Sponza examples live at `fixtures/minimal/minimal.lightmap` and
 `main/main.lightmap`. LB-021 registers a cacheable Bob builder and emits the
 provisional binary `.lightmapc` descriptor. The builder tracks protobuf fields
 marked as resources through Bob and rewrites the source collection reference
-to `.collectionc`. LB-022 will add collection traversal and filtering.
+to `.collectionc`.
+
+LB-022 recursively traverses referenced and embedded game objects and nested
+collections, evaluates hierarchy/component world transforms, and applies the
+segment-aware include/exclude filters, producing lightweight model-component
+references for the later model-extraction work. LB-023 extracts point,
+directional, spot, and ambient light component instances using the engine's
+existing `Data` format and normalization rules. Traversed
+collections and prototypes are read through Bob's existing resource APIs.
+Model descriptor/geometry/material extraction remains LB-024 work, and explicit
+Bob dependency tracking remains LB-025 work.
 
 Build and verify the pipeline plugin with:
 

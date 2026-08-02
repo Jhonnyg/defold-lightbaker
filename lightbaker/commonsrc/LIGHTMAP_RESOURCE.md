@@ -18,7 +18,16 @@ Filters support exact paths plus two segment-aware wildcards:
 
 An empty include list includes every supported model component. Exclusions are
 applied after inclusions and always win. LB-022 implements traversal and these
-matching rules.
+matching rules. Traversal covers referenced and embedded game objects, nested
+collection instances, parent/child game-object transforms, and component-local
+transforms. Collection and hierarchy cycles are reported as build errors.
+
+LB-023 extracts point, directional, spot, and ambient light components from the
+traversed scene. Lights retain the existing engine `Data` payload with the same
+normalization and tags as `LightBuilder`; no parallel light representation is
+introduced. Filtered model entries remain lightweight component references for
+the LB-024 model-extraction work. Results are sorted by canonical component
+path. Explicit Bob dependency tracking remains LB-025 work.
 
 ## Atlas sizing
 

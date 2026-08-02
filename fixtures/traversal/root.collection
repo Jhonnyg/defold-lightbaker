@@ -1,0 +1,9 @@
+name: "lightbaker_traversal_root"
+scale_along_z: 0
+collection_instances {
+  id: "nested"
+  collection: "/fixtures/traversal/child.collection"
+  position {
+    x: 10.0
+  }
+}
