@@ -18,6 +18,9 @@ message BakeSettings
     // RGB multiplier applied when no baked or direct light reaches a surface.
     // Exactly three linear-space values when present.
     repeated float environment_color = 6 [packed = true];
+    optional uint32 random_seed = 7 [default = 1];
+    optional uint32 denoise_iterations = 8 [default = 2];
+    optional float firefly_clamp = 9 [default = 32.0];
 }
 
 enum TextureFormat

@@ -1,9 +1,13 @@
 # Bob pipeline plugins
 
-`pluginLightbakerExt.jar` contains the LB-021 Bob pipeline plugin. Bob extracts
+`pluginLightbakerExt.jar` contains the Cut 2 Bob pipeline plugin. Bob extracts
 it from the extension and discovers
 `com.defold.extension.pipeline.LightmapBuilder`, which registers the
 `.lightmap` to `.lightmapc` resource mapping.
+
+The builder traverses the collection, reads Bob's compiled model data, invokes
+the packaged host baker, compiles its HDR atlas with Defold's texture pipeline,
+and emits runtime metadata plus `<name>_lightmap.texturec`.
 
 Rebuild and verify the plugin from the repository root:
 

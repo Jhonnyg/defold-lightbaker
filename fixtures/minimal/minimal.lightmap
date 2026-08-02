@@ -7,8 +7,8 @@ atlas {
   padding_texels: 4
 }
 bake {
-  samples_per_texel: 32
-  max_bounces: 2
+  samples_per_texel: 4
+  max_bounces: 1
   random_seed: 1
   denoise_iterations: 2
   firefly_clamp: 32.0

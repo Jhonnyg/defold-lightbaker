@@ -4,6 +4,68 @@ project(lightmap_bake VERSION 0.1.0 LANGUAGES CXX)
 
 include(FetchContent)
 
+set(DEFOLD_SDK_ROOT "$ENV{DYNAMO_HOME}" CACHE PATH "Defold SDK used for protobuf")
+if(NOT DEFOLD_SDK_ROOT)
+    message(FATAL_ERROR "DEFOLD_SDK_ROOT or DYNAMO_HOME is required")
+endif()
+
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+    set(DEFOLD_HOST_PAIR arm64-macos)
+elseif(APPLE)
+    set(DEFOLD_HOST_PAIR x86_64-macos)
+elseif(WIN32)
+    set(DEFOLD_HOST_PAIR x86_64-win32)
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(DEFOLD_HOST_PAIR arm64-linux)
+else()
+    set(DEFOLD_HOST_PAIR x86_64-linux)
+endif()
+
+if(WIN32)
+    set(PROTOC_EXECUTABLE "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc.exe")
+    set(PROTOBUF_LIBRARY "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.lib")
+else()
+    set(PROTOC_EXECUTABLE "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc")
+    set(PROTOBUF_LIBRARY "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.a")
+endif()
+if(NOT EXISTS "${PROTOC_EXECUTABLE}" OR NOT EXISTS "${PROTOBUF_LIBRARY}")
+    message(FATAL_ERROR "Defold protobuf tools are missing for ${DEFOLD_HOST_PAIR}")
+endif()
+
+set(PROTO_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-proto")
+set(LIGHTBAKER_SCHEMA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../lightbaker/commonsrc")
+set(DEFOLD_PROTO_DIR "${DEFOLD_SDK_ROOT}/share/proto")
+set(PROTO_SOURCES
+    "${PROTO_GEN_DIR}/lightbaker_ddf.pb.cc"
+    "${PROTO_GEN_DIR}/gamesys/data_ddf.pb.cc"
+    "${PROTO_GEN_DIR}/ddf/ddf_struct.pb.cc"
+    "${PROTO_GEN_DIR}/ddf/ddf_extensions.pb.cc"
+)
+add_custom_command(
+    OUTPUT ${PROTO_SOURCES}
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROTO_GEN_DIR}"
+    COMMAND "${PROTOC_EXECUTABLE}"
+        "--proto_path=${LIGHTBAKER_SCHEMA_DIR}"
+        "--proto_path=${DEFOLD_PROTO_DIR}"
+        "--proto_path=${DEFOLD_SDK_ROOT}/ext/include"
+        "--cpp_out=${PROTO_GEN_DIR}"
+        lightbaker_ddf.proto gamesys/data_ddf.proto ddf/ddf_struct.proto ddf/ddf_extensions.proto
+    DEPENDS
+        "${LIGHTBAKER_SCHEMA_DIR}/lightbaker_ddf.proto"
+        "${DEFOLD_PROTO_DIR}/gamesys/data_ddf.proto"
+        "${DEFOLD_PROTO_DIR}/ddf/ddf_struct.proto"
+        "${DEFOLD_PROTO_DIR}/ddf/ddf_extensions.proto"
+    VERBATIM
+)
+add_library(lightbaker_proto STATIC ${PROTO_SOURCES})
+target_compile_features(lightbaker_proto PRIVATE cxx_std_17)
+target_include_directories(lightbaker_proto PUBLIC
+    "${PROTO_GEN_DIR}"
+)
+target_include_directories(lightbaker_proto SYSTEM PUBLIC
+    "${DEFOLD_SDK_ROOT}/ext/include"
+)
+
 set(FETCHCONTENT_QUIET OFF)
 set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(TINYGLTF_HEADER_ONLY ON CACHE BOOL "" FORCE)
@@ -62,6 +124,7 @@ add_executable(lightmap-bake
     src/baker.cpp
     src/gltf_scene.cpp
     src/main.cpp
+    src/proto_scene.cpp
     src/uv_atlas.cpp
 )
 
@@ -76,6 +139,8 @@ target_include_directories(lightmap-bake SYSTEM PRIVATE
 target_link_libraries(lightmap-bake PRIVATE
     embree
     lightbaker_xatlas
+    lightbaker_proto
+    "${PROTOBUF_LIBRARY}"
 )
 
 if(MSVC)

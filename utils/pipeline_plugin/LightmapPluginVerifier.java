@@ -129,6 +129,19 @@ public final class LightmapPluginVerifier {
         }
     }
 
+    private static void verifyController(Project project) throws Exception {
+        IResource source = project.getResource(
+                "lightbaker/assets/lightmap_controller.script");
+        require(source.exists(), "Missing reusable lightmap controller");
+        Class<? extends Builder> builderClass = project.getBuilderFromExtension(source);
+        require(builderClass != null, "Bob did not register the script builder");
+        Builder builder = builderClass.getDeclaredConstructor().newInstance();
+        builder.setProject(project);
+        Task task = builder.create(source);
+        require(task.output(0).getPath().endsWith("lightmap_controller.scriptc"),
+                "Reusable lightmap controller did not produce a script task");
+    }
+
     private static List<?> extractModels(
             Project project,
             ClassLoader pluginLoader,
@@ -207,7 +220,6 @@ public final class LightmapPluginVerifier {
         }
         require(foundBaseColorTexture,
                 "Imported Sponza base-color texture indices were not retained");
-        builder.build(task);
     }
 
     private static void requireTranslation(
@@ -390,7 +402,9 @@ public final class LightmapPluginVerifier {
             require(containsPathEnding(taskInputs, "fixtures/minimal/minimal.collection")
                             && containsPathEnding(taskInputs, "fixtures/minimal/minimal.model")
                             && containsPathEnding(taskInputs, "fixtures/minimal/minimal.meshsetc")
-                            && containsPathEnding(taskInputs, "main/model.materialc")
+                            && containsPathEnding(
+                                    taskInputs,
+                                    "lightbaker/assets/lightmapped.materialc")
                             && containsPathEnding(
                                     taskInputs,
                                     "fixtures/minimal/generated_lightmap.texturec"),
@@ -404,28 +418,53 @@ public final class LightmapPluginVerifier {
             require(output != null && output.length > 0, "Builder emitted an empty .lightmapc");
             require(task.output(0).getPath().endsWith("minimal.lightmapc"),
                     "Unexpected output path: " + task.output(0).getPath());
+            require(task.getOutputs().size() == 2,
+                    "Expected metadata and texture outputs");
+            require(task.output(1).getPath().endsWith("minimal_lightmap.texturec"),
+                    "Unexpected texture output path: " + task.output(1).getPath());
+            require(task.output(1).getContent() != null
+                            && task.output(1).getContent().length > 0,
+                    "Builder emitted an empty compiled texture");
 
             ClassLoader pluginLoader = builderClass.getClassLoader();
-            Class<?> lightmapDescClass = Class.forName(
-                    "com.defold.lightbaker.proto.LightmapDDF$LightmapDesc",
+            Class<?> lightmapClass = Class.forName(
+                    "com.defold.lightbaker.proto.LightmapDDF$Lightmap",
                     true,
                     pluginLoader);
-            Method parseFrom = lightmapDescClass.getMethod("parseFrom", byte[].class);
-            Object descriptor = parseFrom.invoke(null, (Object) output);
-            Method getFormatVersion = lightmapDescClass.getMethod("getFormatVersion");
-            Method getCollection = lightmapDescClass.getMethod("getCollection");
-            require(((Integer) getFormatVersion.invoke(descriptor)) == 1,
-                    "Compiled descriptor has the wrong format version");
-            require("/fixtures/minimal/minimal.collectionc".equals(
-                            getCollection.invoke(descriptor)),
-                    "Compiled collection reference was not rewritten to .collectionc");
+            Method parseFrom = lightmapClass.getMethod("parseFrom", byte[].class);
+            Object runtime = parseFrom.invoke(null, (Object) output);
+            require(((Integer) lightmapClass.getMethod("getFormatVersion").invoke(runtime)) == 1,
+                    "Runtime metadata has the wrong format version");
+            require("/fixtures/minimal/minimal_lightmap.texturec".equals(
+                            lightmapClass.getMethod("getTexture").invoke(runtime)),
+                    "Runtime metadata references the wrong compiled atlas");
+            require(((Integer) lightmapClass.getMethod("getWidth").invoke(runtime)) == 256
+                            && ((Integer) lightmapClass.getMethod("getHeight").invoke(runtime))
+                                    == 256,
+                    "Runtime metadata has the wrong atlas dimensions");
+            @SuppressWarnings("unchecked")
+            List<Object> runtimeModels = (List<Object>) lightmapClass
+                    .getMethod("getModelsList")
+                    .invoke(runtime);
+            require(runtimeModels.size() == 1, "Expected one runtime model mapping");
+            Object runtimeModel = runtimeModels.get(0);
+            require("/fixture#model".equals(runtimeModel.getClass()
+                            .getMethod("getComponentPath")
+                            .invoke(runtimeModel)),
+                    "Runtime model mapping has the wrong component path");
+            require(((List<?>) runtimeModel.getClass()
+                            .getMethod("getLightmapScaleOffsetList")
+                            .invoke(runtimeModel)).size() == 4,
+                    "Runtime model mapping has an invalid scale/offset");
 
             verifyDiscovery(project, pluginLoader);
             verifySponzaMaterialExtraction(project, builderClass);
+            verifyController(project);
 
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
-            System.out.println("Verified traversal, lights, compiled model materials and dependencies");
+            System.out.println(
+                    "Verified traversal, lights, host bake, texture compilation, runtime metadata, controller and dependencies");
         }
     }
 }

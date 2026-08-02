@@ -1,6 +1,6 @@
 # Defold Lightbaker
 
-Experimental host-side lightmap baker and Defold integration. The First Cut can
+Experimental host-side lightmap baker and Defold integration. The host baker can
 import static GLB geometry, create or validate one `TEXCOORD_1` atlas, bake
 direct and indirect diffuse lighting on the CPU, and display the result in the
 sample Defold material.
@@ -84,14 +84,14 @@ cut; First Cut light data is supplied through the command line.
 See `lightbaker/README.md` for the distributable extension layout and
 `lightbaker/commonsrc/README.md` for the V1 interchange invariants.
 
-## Cut 2 resource
+## Cut 2 integration
 
 LB-020 defines the versioned `.lightmap` source resource in
 `lightbaker/commonsrc/lightmap_ddf.proto`. It selects a collection and describes
 atlas sizing, bake and environment settings, component filters, material
 overrides, and UV-generation policy. Checked-in examples are available for the
 minimal fixture and Sponza. LB-021 makes these resources buildable through the
-packaged Bob pipeline plugin and emits a provisional `.lightmapc` descriptor.
+packaged Bob pipeline plugin.
 Run `DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh` to rebuild
 the JAR and verify Bob discovery without invoking a remote engine build.
 
@@ -102,3 +102,29 @@ and normalization semantics. LB-024 reuses Bob's compiled `Rig.MeshSet` output
 for geometry and imported PBR material factors, applying `.lightmap` overrides
 after import. LB-025 tracks every traversed source plus every compiled resource
 referenced by included model descriptors.
+
+LB-026 through LB-032 complete the Cut 2 path: Bob emits the existing
+`BakeScene` interchange, invokes the packaged host executable, compiles the HDR
+atlas with Defold's texture pipeline, writes runtime model mappings, and ships a
+native `.lightmapc` resource, Lua controller, reusable lightmapped material,
+and host-artifact packaging script.
+
+Build and verify the complete Bob bake path with:
+
+```sh
+DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
+```
+
+For a normal Bob application build, add each `.lightmap` as a build input until
+LB-043 provides typed editor references:
+
+```sh
+java -jar "$DYNAMO_HOME/share/java/bob.jar" \
+  --build-input game.project \
+  --build-input fixtures/minimal/minimal.lightmap build
+```
+
+The minimal fixture uses `lightbaker/assets/lightmapped.material`. Add the
+reusable controller script to a game object, set its `lightmap` property to
+`hash("/fixtures/minimal/minimal.lightmapc")`, and it will assign the compiled
+atlas plus each model's UV scale/offset at runtime.

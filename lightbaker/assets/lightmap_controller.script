@@ -1,0 +1,19 @@
+go.property("lightmap", hash(""))
+
+local function component_url(component_path)
+    local game_object, component = string.match(component_path, "^(.+)#([^#]+)$")
+    assert(game_object and component, "Invalid lightmap component path: " .. component_path)
+    return msg.url(nil, game_object, component)
+end
+
+function init(self)
+    if self.lightmap == hash("") then
+        return
+    end
+    local data = lightbaker.get(self.lightmap)
+    for _, model in ipairs(data.models) do
+        local url = component_url(model.component_path)
+        go.set(url, "texture0", data.texture)
+        go.set(url, "lightmap_scale_offset", model.scale_offset)
+    end
+end

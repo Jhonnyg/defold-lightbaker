@@ -1,5 +1,6 @@
 #include "baker.h"
 #include "gltf_scene.h"
+#include "proto_scene.h"
 #include "uv_atlas.h"
 
 #include <cmath>
@@ -27,6 +28,7 @@ namespace
             << "  " << TOOL_NAME << " --generate-uv <input.glb> <output.glb> [--resolution N] [--padding N]\n"
             << "  " << TOOL_NAME << " --validate-uv <scene.glb> [--resolution N]\n"
             << "  " << TOOL_NAME << " --bake <scene.glb> --output <atlas.hdr> --preview <atlas.png> [options]\n"
+            << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
             << "\nBake options:\n"
             << "  --width N --height N --samples N --bounces N --padding N --seed N\n"
             << "  --denoise-iterations N --firefly-clamp F\n"
@@ -321,6 +323,61 @@ namespace
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
         return 0;
     }
+
+    int BakeProtoScene(int argc, char** argv)
+    {
+        if (argc != 7)
+        {
+            PrintUsage(std::cerr);
+            return 2;
+        }
+        std::string output_path;
+        std::string preview_path;
+        for (int index = 3; index < argc; index += 2)
+        {
+            const std::string option(argv[index]);
+            const std::string value(argv[index + 1]);
+            if (option == "--output")
+                output_path = value;
+            else if (option == "--preview")
+                preview_path = value;
+            else
+            {
+                std::cerr << "unknown bake-scene option: " << option << "\n";
+                return 2;
+            }
+        }
+        if (output_path.empty() || preview_path.empty())
+        {
+            std::cerr << "--output and --preview are required\n";
+            return 2;
+        }
+
+        lightbaker::Scene scene;
+        std::vector<lightbaker::Light> lights;
+        lightbaker::BakeOptions options;
+        std::string error;
+        if (!lightbaker::LoadBakeScene(argv[2], &scene, &lights, &options, &error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        lightbaker::BakeResult result;
+        if (!lightbaker::Bake(scene, lights, options, &result, &error) ||
+            !lightbaker::WriteHdr(output_path, result, &error) ||
+            !lightbaker::WritePreviewPng(preview_path, result, &error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        std::cout
+            << "{\"status\":\"ok\",\"triangles\":" << scene.triangles.size()
+            << ",\"covered_texels\":" << result.covered_texels
+            << ",\"overlap_texels\":" << result.overlap_texels
+            << ",\"traced_rays\":" << result.traced_rays
+            << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
+        return 0;
+    }
 }
 
 int main(int argc, char** argv)
@@ -358,6 +415,8 @@ int main(int argc, char** argv)
         return ValidateUvs(argc, argv);
     if (command == "--bake")
         return BakeScene(argc, argv);
+    if (command == "--bake-scene")
+        return BakeProtoScene(argc, argv);
 
     std::cerr << "unknown command: " << command << "\n";
     PrintUsage(std::cerr);

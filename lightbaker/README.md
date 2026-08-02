@@ -10,9 +10,10 @@ the conventions used by the official Spine and Rive integrations:
   dependency licenses.
 - `plugins/share/pluginLightbakerExt.jar` contains the Bob pipeline plugin.
 
-The runtime extension remains intentionally minimal. Baking is a host build
-operation and tinygltf, xatlas, and Embree are linked only into the packaged
-host executable, never into the game runtime.
+The runtime extension registers the compact `.lightmapc` metadata resource and
+exposes `lightbaker.get()`. Baking is a host build operation and tinygltf,
+xatlas, and Embree are linked only into the packaged host executable, never
+into the game runtime.
 
 Build the current host tool from the project root:
 
@@ -37,20 +38,12 @@ The First Cut host executable provides these stages:
 - `--bake` rasterizes a UV-space G-buffer, traces direct and indirect diffuse
   visibility through Embree, post-processes the atlas, and writes HDR and PNG.
 
-`utils/test_first_cut.sh` exercises the complete pipeline on the minimal
+`utils/test_first_cut.sh` exercises the complete host pipeline on the minimal
 fixture and verifies that two identical bakes are byte-for-byte deterministic.
-
-The editor UI is not part of this cut. Until collection traversal and host-tool
-orchestration are added, the host tool accepts a GLB plus explicit light
-arguments. The shared LB-003 schema already defines the eventual Bob-to-host
-handoff without duplicating Defold's light protobuf definitions.
 
 LB-020 begins Cut 2 with versioned `.lightmap` resources. The minimal and
 Sponza examples live at `fixtures/minimal/minimal.lightmap` and
-`main/main.lightmap`. LB-021 registers a cacheable Bob builder and emits the
-provisional binary `.lightmapc` descriptor. The builder tracks protobuf fields
-marked as resources through Bob and rewrites the source collection reference
-to `.collectionc`.
+`main/main.lightmap`. LB-021 registers a cacheable Bob builder.
 
 LB-022 recursively traverses referenced and embedded game objects and nested
 collections, evaluates hierarchy/component world transforms, and applies the
@@ -61,6 +54,42 @@ outputs and maps imported PBR factors, emissive properties, alpha settings and
 double-sided state into the bake interchange material. Source texture indices
 are retained for LB-050. LB-025 adds all traversed source resources and all
 compiled model-descriptor dependencies to the cacheable lightmap task.
+
+LB-026 through LB-028 flatten that data into the existing `BakeScene` protobuf,
+invoke the host's `--bake-scene` mode, compile its HDR through Defold's texture
+generator, and emit `.lightmapc` metadata plus `_lightmap.texturec`. LB-029
+registers the native metadata resource and retains its texture dependency.
+LB-030 adds `lightbaker.get()` and a reusable controller script; LB-031 provides
+the reusable lightmapped model material; LB-032 validates and packages each
+host executable together with its dependency licenses.
+
+Build a lightmap explicitly with Bob:
+
+```sh
+java -jar "$DYNAMO_HOME/share/java/bob.jar" \
+  --build-input fixtures/minimal/minimal.lightmap build
+```
+
+For an application build, specify both `game.project` and every `.lightmap`
+root until LB-043 adds typed editor resource references:
+
+```sh
+java -jar "$DYNAMO_HOME/share/java/bob.jar" \
+  --build-input game.project \
+  --build-input fixtures/minimal/minimal.lightmap build
+```
+
+Attach `lightbaker/assets/lightmap_controller.script`, set its `lightmap` hash
+to the compiled path (for example
+`/fixtures/minimal/minimal.lightmapc`), and use
+`lightbaker/assets/lightmapped.material` on included models. The controller
+sets `texture0` and `lightmap_scale_offset` for every metadata mapping.
+
+Package the current host after building it:
+
+```sh
+./utils/package_host_artifact.sh
+```
 
 Build and verify the pipeline plugin with:
 

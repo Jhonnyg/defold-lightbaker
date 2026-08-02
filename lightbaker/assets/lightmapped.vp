@@ -1,0 +1,32 @@
+#version 140
+
+in highp vec4 position;
+in mediump vec2 texcoord0;
+in mediump vec2 texcoord1;
+in mediump vec3 normal;
+
+out highp vec4 var_position;
+out mediump vec3 var_normal;
+out mediump vec2 var_texcoord0;
+out mediump vec2 var_texcoord1;
+out mediump mat4 var_view;
+
+uniform vs_uniforms
+{
+    mediump mat4 mtx_worldview;
+    mediump mat4 mtx_view;
+    mediump mat4 mtx_proj;
+    mediump mat4 mtx_normal;
+    mediump vec4 lightmap_scale_offset;
+};
+
+void main()
+{
+    vec4 p = mtx_worldview * vec4(position.xyz, 1.0);
+    var_position = p;
+    var_texcoord0 = texcoord0;
+    var_texcoord1 = texcoord1 * lightmap_scale_offset.xy + lightmap_scale_offset.zw;
+    var_normal = normalize((mtx_normal * vec4(normal, 0.0)).xyz);
+    var_view = mtx_view;
+    gl_Position = mtx_proj * p;
+}

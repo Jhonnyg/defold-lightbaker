@@ -112,6 +112,19 @@ if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
             -c "${VALIDATION_DIR}/ddf/${generated_source}.cpp" \
             -o "${VALIDATION_DIR}/ddf/${generated_source}.o"
     done
+
+    # Compile the runtime sources against the same generated DDF headers. This
+    # catches SDK API and generated-layout drift without requiring Extender.
+    for extension_source in \
+        "${REPO_ROOT}/lightbaker/src/res_lightmap.cpp" \
+        "${REPO_ROOT}/lightbaker/src/extension.cpp"; do
+        "${CXX_BIN}" -std=c++11 -fsyntax-only \
+            -I"${VALIDATION_DIR}/ddf" \
+            -I"${SDK_ROOT}/include" \
+            -I"${SDK_ROOT}/sdk/include" \
+            -I"${REPO_ROOT}/lightbaker/src" \
+            "${extension_source}"
+    done
 fi
 
 round_trip() {
@@ -149,4 +162,4 @@ round_trip dmLightbakerDDF.LightmapDesc \
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${STRESS_LIGHTMAP_FIXTURE}" stress-lightmap
 
-echo "Validated protobuf and native DDF C++, generated Java bindings, and round-tripped bake/lightmap fixtures"
+echo "Validated protobuf/DDF bindings, native runtime sources, generated Java bindings, and bake/lightmap fixtures"

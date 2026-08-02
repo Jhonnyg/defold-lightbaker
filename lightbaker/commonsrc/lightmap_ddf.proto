@@ -7,8 +7,8 @@ import "ddf/ddf_extensions.proto";
 option java_package = "com.defold.lightbaker.proto";
 option java_outer_classname = "LightmapDDF";
 
-// Source format for a .lightmap resource. The Bob builder introduced in
-// LB-021 consumes this descriptor; it is not runtime atlas metadata.
+// Authoring and compiled runtime messages for the .lightmap pipeline. The Bob
+// builder consumes LightmapDesc and emits Lightmap.
 
 enum AtlasSizingMode
 {
@@ -114,4 +114,23 @@ message LightmapDesc
     repeated string exclude_component_paths = 8;
 
     repeated MaterialOverride material_overrides = 9;
+}
+
+// Runtime mapping for one model component. The controller applies the atlas
+// transform to the reusable lightmapped material on this component.
+message LightmapModel
+{
+    required string component_path = 1;
+    repeated float lightmap_scale_offset = 2 [packed = true];
+}
+
+// Compiled runtime representation emitted by LB-028. Authoring/bake settings
+// remain in LightmapDesc and are not shipped in the game archive.
+message Lightmap
+{
+    required uint32 format_version = 1;
+    required string texture = 2 [(resource) = true];
+    required uint32 width = 3;
+    required uint32 height = 4;
+    repeated LightmapModel models = 5;
 }

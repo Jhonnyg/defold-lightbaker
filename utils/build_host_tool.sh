@@ -70,6 +70,13 @@ CMAKE_ARGS=(
     -DCMAKE_BUILD_TYPE="${CONFIG}"
 )
 
+SDK_ROOT="${DYNAMO_HOME:-}"
+if [[ -z "${SDK_ROOT}" ]]; then
+    echo "DYNAMO_HOME must point at a Defold SDK containing protoc and libprotobuf" >&2
+    exit 2
+fi
+CMAKE_ARGS+=("-DDEFOLD_SDK_ROOT=${SDK_ROOT}")
+
 case "${PLATFORM}" in
     arm64-macos)
         CMAKE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=arm64")

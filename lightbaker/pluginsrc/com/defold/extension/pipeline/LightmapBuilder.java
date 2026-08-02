@@ -1,10 +1,12 @@
 package com.defold.extension.pipeline;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
+import com.defold.lightbaker.proto.LightmapDDF.Lightmap;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.dynamo.bob.BuilderParams;
 import com.dynamo.bob.CompileExceptionError;
@@ -13,6 +15,9 @@ import com.dynamo.bob.ProtoParams;
 import com.dynamo.bob.Task;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.bob.fs.ResourceUtil;
+import com.dynamo.bob.pipeline.TextureGenerator;
+import com.dynamo.bob.pipeline.TextureGeneratorException;
+import com.dynamo.bob.util.TextureUtil;
 import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
 
 /**
@@ -22,7 +27,7 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
  * Rig.MeshSet data and LB-025 makes every source read during traversal, plus
  * every ModelDesc resource output, an explicit task dependency.
  */
-@ProtoParams(srcClass = LightmapDesc.class, messageClass = LightmapDesc.class)
+@ProtoParams(srcClass = LightmapDesc.class, messageClass = Lightmap.class)
 @BuilderParams(
         name = "Lightmap",
         inExts = { ".lightmap" },
@@ -39,7 +44,8 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
         Task.TaskBuilder taskBuilder = Task.newBuilder(this)
                 .setName(params.name())
                 .addInput(input)
-                .addOutput(input.changeExt(params.outExt()));
+                .addOutput(input.changeExt(params.outExt()))
+                .addOutput(input.changeExt("_lightmap.texturec"));
 
         // Preserve ProtoBuilder behavior for collection and material-override
         // resources, then add the source files that traversal itself reads.
@@ -61,10 +67,41 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
     }
 
     @Override
-    protected LightmapDesc.Builder transform(
-            Task task,
-            IResource resource,
-            LightmapDesc.Builder builder) throws IOException, CompileExceptionError {
+    public void build(Task task) throws IOException, CompileExceptionError {
+        IResource resource = task.firstInput();
+        LightmapDesc descriptor = getSrcBuilder(resource).build();
+        validate(resource, descriptor);
+
+        SceneDiscovery.Result discovery = SceneDiscovery.scan(project, resource, descriptor);
+        List<ModelExtractor.ModelData> models = ModelExtractor.extract(
+                project, resource, descriptor, discovery, task);
+        BakeSceneAssembler.Result assembled = BakeSceneAssembler.assemble(
+                resource, descriptor, discovery, models);
+        byte[] hdr = HostBaker.bake(project, resource, assembled.getScene());
+        try {
+            TextureGenerator.GenerateResult texture = TextureGenerator.generate(hdr, null, false);
+            TextureUtil.writeGenerateResultToResource(texture, task.output(1));
+        } catch (TextureGeneratorException exception) {
+            throw new CompileExceptionError(resource, 0,
+                    "Unable to compile baked HDR atlas: " + exception.getMessage(), exception);
+        }
+
+        String texturePath = ResourceUtil.replaceExt(
+                descriptorPath(resource.getPath()),
+                ".lightmap",
+                "_lightmap.texturec");
+        Lightmap runtime = Lightmap.newBuilder()
+                .setFormatVersion(SUPPORTED_FORMAT_VERSION)
+                .setTexture(texturePath)
+                .setWidth(assembled.getWidth())
+                .setHeight(assembled.getHeight())
+                .addAllModels(assembled.getRuntimeModels())
+                .build();
+        task.output(0).setContent(runtime.toByteArray());
+    }
+
+    private static void validate(IResource resource, LightmapDesc builder)
+            throws CompileExceptionError {
         if (builder.getFormatVersion() != SUPPORTED_FORMAT_VERSION) {
             throw new CompileExceptionError(
                     resource,
@@ -85,15 +122,9 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                             collection));
         }
 
-        // Run traversal and light extraction during the build so standalone
-        // Bob and Editor builds get the same hierarchy/filter diagnostics.
-        SceneDiscovery.Result discovery = SceneDiscovery.scan(project, resource, builder.build());
-        ModelExtractor.extract(project, resource, builder.build(), discovery, task);
+    }
 
-        builder.setCollection(ResourceUtil.replaceExt(
-                collection,
-                ".collection",
-                ".collectionc"));
-        return builder;
+    private static String descriptorPath(String path) {
+        return path.startsWith("/") ? path : "/" + path;
     }
 }

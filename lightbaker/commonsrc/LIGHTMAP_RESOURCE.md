@@ -1,9 +1,9 @@
 # `.lightmap` source resource
 
-`lightmap_ddf.proto` defines the author-facing resource consumed by the Cut 2
-Bob pipeline. It is intentionally separate from `lightbaker_ddf.proto`, which
-is the flattened Bob-to-baker interchange. Runtime atlas metadata will be a
-separate compiled representation introduced by LB-028.
+`lightmap_ddf.proto` defines both the author-facing resource consumed by the
+Cut 2 Bob pipeline and the compact runtime metadata emitted by LB-028. It is
+intentionally separate from `lightbaker_ddf.proto`, which is the flattened
+Bob-to-baker interchange.
 
 ## Paths and filtering
 
@@ -57,6 +57,24 @@ remains LB-050 work.
 
 Generated UV geometry is written to generated build outputs. Source GLBs are
 never overwritten.
+
+Cut 2 currently implements `REQUIRE_EXISTING`. If an included model lacks
+`TEXCOORD_1`, run the packaged baker's `--generate-uv` command and point the
+model at that generated GLB. Automatic descriptor-driven generation is part of
+LB-042.
+
+## Compiled outputs
+
+Building `scene.lightmap` emits:
+
+- `scene.lightmapc`, containing the atlas path, dimensions, canonical model
+  component paths, and per-model UV scale/offset values.
+- `scene_lightmap.texturec`, compiled from the baker's linear HDR output using
+  Defold's normal texture pipeline.
+
+The native `lightmapc` resource preloads and retains the compiled texture. The
+Lua `lightbaker.get(path_or_hash)` API returns a copied metadata table suitable
+for `lightbaker/assets/lightmap_controller.script`.
 
 See `fixtures/minimal/minimal.lightmap` for a fixed-atlas example and
 `main/main.lightmap` for a texel-density Sponza configuration.

@@ -2,7 +2,7 @@ mesh: "/fixtures/minimal/minimal.gltf"
 name: "RoomAndBlock"
 materials {
   name: "FixtureMaterial"
-  material: "/main/model.material"
+  material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
     texture: "/fixtures/minimal/generated_lightmap.png"
