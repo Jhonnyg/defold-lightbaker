@@ -1,7 +1,7 @@
 mesh: "/fixtures/minimal/minimal.gltf"
 name: "RoomAndBlock"
 materials {
-  name: "default"
+  name: "FixtureMaterial"
   material: "/main/model.material"
   textures {
     sampler: "lightmap"

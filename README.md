@@ -90,5 +90,7 @@ LB-020 defines the versioned `.lightmap` source resource in
 `lightbaker/commonsrc/lightmap_ddf.proto`. It selects a collection and describes
 atlas sizing, bake and environment settings, component filters, material
 overrides, and UV-generation policy. Checked-in examples are available for the
-minimal fixture and Sponza. The file becomes buildable when LB-021 adds the Bob
-pipeline plugin.
+minimal fixture and Sponza. LB-021 makes these resources buildable through the
+packaged Bob pipeline plugin and emits a provisional `.lightmapc` descriptor.
+Run `DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh` to rebuild
+the JAR and verify Bob discovery without invoking a remote engine build.

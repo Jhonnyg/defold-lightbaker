@@ -8,7 +8,7 @@ the conventions used by the official Spine and Rive integrations:
 - `commonsrc/lightmap_ddf.proto` is the author-facing `.lightmap` source schema.
 - `plugins/bin/<host-platform>/` receives the host-side baker executable and
   dependency licenses.
-- `plugins/share/` is reserved for the Bob pipeline plugin JAR.
+- `plugins/share/pluginLightbakerExt.jar` contains the Bob pipeline plugin.
 
 The runtime extension remains intentionally minimal. Baking is a host build
 operation and tinygltf, xatlas, and Embree are linked only into the packaged
@@ -40,12 +40,20 @@ The First Cut host executable provides these stages:
 `utils/test_first_cut.sh` exercises the complete pipeline on the minimal
 fixture and verifies that two identical bakes are byte-for-byte deterministic.
 
-The Bob plugin and editor UI are not part of this cut. Until those are added,
-the tool accepts a GLB plus explicit light arguments. The shared LB-003 schema
-already defines the eventual Bob-to-host handoff without duplicating Defold's
-light protobuf definitions.
+The editor UI is not part of this cut. Until collection traversal and host-tool
+orchestration are added, the host tool accepts a GLB plus explicit light
+arguments. The shared LB-003 schema already defines the eventual Bob-to-host
+handoff without duplicating Defold's light protobuf definitions.
 
 LB-020 begins Cut 2 with versioned `.lightmap` resources. The minimal and
 Sponza examples live at `fixtures/minimal/minimal.lightmap` and
-`main/main.lightmap`. LB-021 will register their Bob builder and compiled
-extension.
+`main/main.lightmap`. LB-021 registers a cacheable Bob builder and emits the
+provisional binary `.lightmapc` descriptor. The builder tracks protobuf fields
+marked as resources through Bob and rewrites the source collection reference
+to `.collectionc`. LB-022 will add collection traversal and filtering.
+
+Build and verify the pipeline plugin with:
+
+```sh
+DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
+```
