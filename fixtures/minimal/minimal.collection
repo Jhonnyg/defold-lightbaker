@@ -51,13 +51,13 @@ embedded_instances {
   "      value {\\n"
   "        list {\\n"
   "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
   "            number: 0.7019608020782471\\n"
-  "          }\\n"
-  "          values {\\n"
-  "            number: 0.10196078568696976\\n"
-  "          }\\n"
-  "          values {\\n"
-  "            number: 0.10196078568696976\\n"
   "          }\\n"
   "        }\\n"
   "      }\\n"
@@ -65,7 +65,7 @@ embedded_instances {
   "    fields {\\n"
   "      key: \\\"intensity\\\"\\n"
   "      value {\\n"
-  "        number: 2.0\\n"
+  "        number: 4.0\\n"
   "      }\\n"
   "    }\\n"
   "    fields {\\n"
@@ -80,12 +80,39 @@ embedded_instances {
   "}\n"
   ""
   position {
-    x: -1.381103
+    x: -0.069322
     y: 2.5
-    z: -1.42076
+    z: -1.346473
   }
 }
 embedded_instances {
   id: "go"
   data: ""
+}
+embedded_instances {
+  id: "ambient_light"
+  data: "embedded_components {\n"
+  "  id: \"light\"\n"
+  "  type: \"ambient_light\"\n"
+  "  data: \"data {\\n"
+  "  struct {\\n"
+  "    fields {\\n"
+  "      key: \\\"color\\\"\\n"
+  "      value {\\n"
+  "        list {\\n"
+  "          values { number: 1.0 }\\n"
+  "          values { number: 1.0 }\\n"
+  "          values { number: 1.0 }\\n"
+  "        }\\n"
+  "      }\\n"
+  "    }\\n"
+  "    fields {\\n"
+  "      key: \\\"intensity\\\"\\n"
+  "      value { number: 0.03 }\\n"
+  "    }\\n"
+  "  }\\n"
+  "}\\n"
+  "\"\n"
+  "}\n"
+  ""
 }

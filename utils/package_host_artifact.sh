@@ -33,14 +33,22 @@ if [[ ! -x "${EXECUTABLE}" && ! ( "${PLATFORM}" == *-win32 && -f "${EXECUTABLE}"
     exit 2
 fi
 
-for license in Embree-LICENSE.txt tinygltf-LICENSE.txt xatlas-LICENSE.txt; do
+LICENSES=(Embree-LICENSE.txt tinygltf-LICENSE.txt xatlas-LICENSE.txt)
+if [[ "${PLATFORM}" != "arm64-linux" ]]; then
+    LICENSES+=(OIDN-LICENSE.txt OIDN-third-party-programs.txt)
+fi
+for license in "${LICENSES[@]}"; do
     if [[ ! -s "${ARTIFACT_DIR}/licenses/${license}" ]]; then
         echo "Missing dependency license: ${ARTIFACT_DIR}/licenses/${license}" >&2
         exit 2
     fi
 done
 
-"${EXECUTABLE}" --self-test >/dev/null
+SELF_TEST_OUTPUT="$("${EXECUTABLE}" --self-test)"
+if [[ "${PLATFORM}" != "arm64-linux" && "${SELF_TEST_OUTPUT}" != *'"denoiser":"oidn-rtlightmap"'* ]]; then
+    echo "Packaged host did not initialize OIDN: ${SELF_TEST_OUTPUT}" >&2
+    exit 2
+fi
 mkdir -p "${OUTPUT_DIR}"
 ARCHIVE="${OUTPUT_DIR}/lightbaker-host-${PLATFORM}.zip"
 rm -f "${ARCHIVE}"

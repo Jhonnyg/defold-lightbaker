@@ -15,9 +15,10 @@ message BakeSettings
     optional uint32 max_bounces = 4 [default = 2];
     optional uint32 padding_texels = 5 [default = 4];
 
-    // RGB multiplier applied when no baked or direct light reaches a surface.
-    // Exactly three linear-space values when present.
-    repeated float environment_color = 6 [packed = true];
+    // Ambient illumination is represented by BakeLightInstance entries using
+    // Defold's existing ambient_light payload.
+    reserved 6;
+    reserved "environment_color";
     optional uint32 random_seed = 7 [default = 1];
     optional uint32 denoise_iterations = 8 [default = 2];
     optional float firefly_clamp = 9 [default = 32.0];
@@ -39,6 +40,29 @@ message BakeTexture
     required uint32 height = 3;
     required TextureFormat format = 4;
     required bytes pixels = 5;
+
+    // Base-color and emissive images are authored in sRGB. Alpha is always
+    // sampled linearly. The host converts RGB to linear before lighting.
+    optional bool srgb = 6 [default = true];
+}
+
+enum TextureWrapMode
+{
+    TEXTURE_WRAP_MODE_REPEAT = 0;
+    TEXTURE_WRAP_MODE_CLAMP_TO_EDGE = 1;
+    TEXTURE_WRAP_MODE_MIRRORED_REPEAT = 2;
+}
+
+message BakeTextureBinding
+{
+    required uint32 texture = 1;
+    optional TextureWrapMode wrap_u = 2 [default = TEXTURE_WRAP_MODE_REPEAT];
+    optional TextureWrapMode wrap_v = 3 [default = TEXTURE_WRAP_MODE_REPEAT];
+
+    // Optional row-major 2x3 UV matrix:
+    //   u' = m0*u + m1*v + m2
+    //   v' = m3*u + m4*v + m5
+    repeated float uv_transform = 4 [packed = true];
 }
 
 enum AlphaMode
@@ -66,6 +90,11 @@ message BakeMaterial
     optional AlphaMode alpha_mode = 6 [default = ALPHA_MODE_OPAQUE];
     optional float alpha_cutoff = 7 [default = 0.5];
     optional bool double_sided = 8 [default = false];
+
+    // Binding metadata added by LB-050. base_color_texture remains populated
+    // for older consumers; new consumers should prefer this binding.
+    optional BakeTextureBinding base_color_binding = 9;
+    optional BakeTextureBinding emissive_binding = 10;
 }
 
 // A single indexed triangle primitive using one material. Splitting model

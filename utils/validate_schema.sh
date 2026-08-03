@@ -8,6 +8,8 @@ BAKE_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
 LIGHTMAP_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightmap_ddf.proto"
 BAKE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
 LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
+OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_oidn.lightmap"
+NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_no_denoise.lightmap"
 STRESS_LIGHTMAP_FIXTURE="${REPO_ROOT}/main/main.lightmap"
 
 SDK_ROOT="${1:-${DYNAMO_HOME:-}}"
@@ -159,6 +161,10 @@ round_trip dmLightbakerDDF.BakeScene \
     "${BAKE_SCHEMA}" "${BAKE_FIXTURE}" bake-scene
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${LIGHTMAP_FIXTURE}" minimal-lightmap
+round_trip dmLightbakerDDF.LightmapDesc \
+    "${LIGHTMAP_SCHEMA}" "${OIDN_LIGHTMAP_FIXTURE}" minimal-oidn-lightmap
+round_trip dmLightbakerDDF.LightmapDesc \
+    "${LIGHTMAP_SCHEMA}" "${NO_DENOISE_LIGHTMAP_FIXTURE}" minimal-no-denoise-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${STRESS_LIGHTMAP_FIXTURE}" stress-lightmap
 

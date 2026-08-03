@@ -90,6 +90,7 @@ esac
 
 cmake "${CMAKE_ARGS[@]}"
 cmake --build "${BUILD_DIR}" --config "${CONFIG}" --parallel
+cmake -E remove_directory "${OUTPUT_DIR}"
 cmake --install "${BUILD_DIR}" --config "${CONFIG}" --component lightbaker_tool --prefix "${OUTPUT_DIR}"
 
 if [[ "${PLATFORM}" == "x86_64-win32" ]]; then

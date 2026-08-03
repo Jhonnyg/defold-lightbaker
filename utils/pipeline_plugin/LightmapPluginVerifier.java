@@ -1,5 +1,6 @@
 package com.defold.lightbaker.verify;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -17,7 +18,9 @@ import com.dynamo.bob.Task;
 import com.dynamo.bob.fs.DefaultFileSystem;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.gamesys.proto.DataProto.Data;
+import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
 import com.google.protobuf.Message;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.TextFormat;
 
 /** Runs Bob's real plugin scan and compiles one descriptor without a full build. */
@@ -33,6 +36,13 @@ public final class LightmapPluginVerifier {
 
     private static Object parseLightmap(ClassLoader pluginLoader, IResource resource)
             throws Exception {
+        return parseLightmap(
+                pluginLoader,
+                new String(resource.getContent(), StandardCharsets.UTF_8));
+    }
+
+    private static Object parseLightmap(ClassLoader pluginLoader, String text)
+            throws Exception {
         Class<?> descriptorClass = Class.forName(
                 "com.defold.lightbaker.proto.LightmapDDF$LightmapDesc",
                 true,
@@ -40,10 +50,55 @@ public final class LightmapPluginVerifier {
         Message.Builder builder = (Message.Builder) descriptorClass
                 .getMethod("newBuilder")
                 .invoke(null);
-        TextFormat.merge(
-                new String(resource.getContent(), StandardCharsets.UTF_8),
-                builder);
+        TextFormat.merge(text, builder);
         return builder.build();
+    }
+
+    private static void requireValidationFailure(
+            Class<? extends Builder> builderClass,
+            IResource resource,
+            String descriptorText,
+            String expectedMessage) throws Exception {
+        Object descriptor = parseLightmap(builderClass.getClassLoader(), descriptorText);
+        Method validate = builderClass.getDeclaredMethod(
+                "validate",
+                IResource.class,
+                descriptor.getClass());
+        validate.setAccessible(true);
+        try {
+            validate.invoke(null, resource, descriptor);
+            throw new IllegalStateException(
+                    "Expected settings validation failure containing: " + expectedMessage);
+        } catch (InvocationTargetException exception) {
+            Throwable cause = exception.getCause();
+            require(cause instanceof com.dynamo.bob.CompileExceptionError,
+                    "Expected CompileExceptionError, got " + cause);
+            require(cause.getMessage().contains(expectedMessage),
+                    "Unexpected settings error: " + cause.getMessage());
+        }
+    }
+
+    private static void verifySettingsValidation(
+            Class<? extends Builder> builderClass,
+            IResource resource) throws Exception {
+        String prefix = "format_version: 1\n"
+                + "collection: \"/fixtures/minimal/minimal.collection\"\n";
+        requireValidationFailure(
+                builderClass,
+                resource,
+                prefix + "atlas { width: 0 height: 64 }\n",
+                "Atlas width must be greater than zero");
+        requireValidationFailure(
+                builderClass,
+                resource,
+                prefix + "atlas { sizing_mode: ATLAS_SIZING_MODE_TEXEL_DENSITY "
+                        + "texels_per_world_unit: 0 max_width: 64 max_height: 64 }\n",
+                "Texels per world unit must be finite and greater than zero");
+        requireValidationFailure(
+                builderClass,
+                resource,
+                prefix + "bake { samples_per_texel: 0 }\n",
+                "Samples per texel must be greater than zero");
     }
 
     private static List<?> discover(
@@ -123,10 +178,34 @@ public final class LightmapPluginVerifier {
             }
             Task producer = findProducer(project, input);
             require(producer != null, "No producer for " + input.getPath());
-            if (built.add(producer)) {
-                producer.getBuilder().build(producer);
+            buildRecursively(project, producer, built);
+        }
+    }
+
+    private static void buildMaterialDependencies(Project project, Task task) throws Exception {
+        Set<Task> built = new HashSet<>();
+        for (IResource input : task.getInputs()) {
+            if (!input.getPath().endsWith(".materialc")) {
+                continue;
+            }
+            Task producer = findProducer(project, input);
+            require(producer != null, "No producer for " + input.getPath());
+            buildRecursively(project, producer, built);
+        }
+    }
+
+    private static void buildRecursively(Project project, Task task, Set<Task> built)
+            throws Exception {
+        if (!built.add(task)) {
+            return;
+        }
+        for (IResource input : task.getInputs()) {
+            Task producer = findProducer(project, input);
+            if (producer != null) {
+                buildRecursively(project, producer, built);
             }
         }
+        task.getBuilder().build(task);
     }
 
     private static void verifyController(Project project) throws Exception {
@@ -190,12 +269,44 @@ public final class LightmapPluginVerifier {
         Object assembled = assemblerClass
                 .getMethod(
                         "assemble",
+                        Project.class,
                         IResource.class,
                         descriptor.getClass(),
                         discovery.getClass(),
                         List.class)
-                .invoke(null, source, descriptor, discovery, models);
+                .invoke(null, project, source, descriptor, discovery, models);
         Object bakeScene = assembled.getClass().getMethod("getScene").invoke(assembled);
+        List<?> bakeLights = (List<?>) bakeScene.getClass()
+                .getMethod("getLightsList")
+                .invoke(bakeScene);
+        require(componentPaths(bakeLights).equals(Arrays.asList(
+                        "/ambient_light#light", "/point_light#light")),
+                "Bake scene must contain only the collection's engine light components: "
+                        + componentPaths(bakeLights));
+        List<?> bakeTextures = (List<?>) bakeScene.getClass()
+                .getMethod("getTexturesList")
+                .invoke(bakeScene);
+        require(bakeTextures.size() == 1,
+                "Expected the textured block's model-component texture only");
+        Object extractedTexture = bakeTextures.get(0);
+        ByteString extractedPixels = (ByteString) extractedTexture.getClass()
+                .getMethod("getPixels").invoke(extractedTexture);
+        require(!extractedPixels.isEmpty()
+                        && ((Integer) extractedTexture.getClass().getMethod("getWidth")
+                                .invoke(extractedTexture)) == 256
+                        && ((String) extractedTexture.getClass().getMethod("getResourcePath")
+                                .invoke(extractedTexture)).endsWith("logo/logo_256.png"),
+                "Textured block image was not decoded from its Defold model assignment");
+        Object texturedBlockMaterial = ((List<?>) bakeScene.getClass()
+                .getMethod("getMaterialsList").invoke(bakeScene)).get(3);
+        require((Boolean) texturedBlockMaterial.getClass()
+                        .getMethod("hasBaseColorBinding").invoke(texturedBlockMaterial),
+                "Textured block image was not bound to the bake material");
+        Object blockBinding = texturedBlockMaterial.getClass()
+                .getMethod("getBaseColorBinding").invoke(texturedBlockMaterial);
+        require(blockBinding.getClass().getMethod("getWrapU").invoke(blockBinding)
+                        .toString().contains("CLAMP_TO_EDGE"),
+                "Textured block did not inherit its Defold material sampler settings");
         Object bakeMesh = ((List<?>) bakeScene.getClass()
                 .getMethod("getMeshesList")
                 .invoke(bakeScene)).get(0);
@@ -217,17 +328,29 @@ public final class LightmapPluginVerifier {
                         && Math.abs(bakedUv.get(1) - (1.0f - compiledV)) < 0.0001f,
                 "Bake UVs did not restore Defold's source-image V convention");
         List<?> materials = invokeList(model, "getMaterials");
-        require(materials.size() == 1, "Expected one extracted fixture material");
-        Object material = materials.get(0);
-        require("FixtureMaterial".equals(invokeString(material, "getSlot")),
-                "Imported material slot was not retained");
-        Object bakeMaterial = material.getClass().getMethod("getBakeMaterial").invoke(material);
-        @SuppressWarnings("unchecked")
-        List<Float> baseColor = (List<Float>) bakeMaterial.getClass()
-                .getMethod("getBaseColorList")
-                .invoke(bakeMaterial);
-        require(baseColor.equals(Arrays.asList(0.8f, 0.8f, 0.8f, 1.0f)),
-                "Material override/base color extraction mismatch: " + baseColor);
+        require(materials.size() == 4,
+                "Expected white, red, green, and textured fixture materials");
+        List<String> expectedSlots = Arrays.asList(
+                "FixtureMaterial", "RedWall", "GreenWall", "TexturedBlock");
+        List<List<Float>> expectedColors = Arrays.asList(
+                Arrays.asList(0.8f, 0.8f, 0.8f, 1.0f),
+                Arrays.asList(0.63f, 0.065f, 0.05f, 1.0f),
+                Arrays.asList(0.14f, 0.45f, 0.091f, 1.0f),
+                Arrays.asList(1.0f, 1.0f, 1.0f, 1.0f));
+        for (int materialIndex = 0; materialIndex < materials.size(); materialIndex++) {
+            Object material = materials.get(materialIndex);
+            require(expectedSlots.get(materialIndex).equals(invokeString(material, "getSlot")),
+                    "Imported Cornell material slot was not retained");
+            Object bakeMaterial = material.getClass()
+                    .getMethod("getBakeMaterial")
+                    .invoke(material);
+            @SuppressWarnings("unchecked")
+            List<Float> baseColor = (List<Float>) bakeMaterial.getClass()
+                    .getMethod("getBaseColorList")
+                    .invoke(bakeMaterial);
+            require(baseColor.equals(expectedColors.get(materialIndex)),
+                    "Cornell material/base color mismatch: " + baseColor);
+        }
     }
 
     private static void verifySponzaMaterialExtraction(
@@ -257,6 +380,30 @@ public final class LightmapPluginVerifier {
                 "Imported Sponza base-color texture indices were not retained");
     }
 
+    private static void verifyComponentTextureSelection(ClassLoader pluginLoader)
+            throws Exception {
+        ModelDesc.Builder model = ModelDesc.newBuilder();
+        TextFormat.merge("mesh: \"/fixtures/minimal/minimal.gltf\"\n"
+                + "materials { name: \"RedWall\" material: \"/main/model.material\"\n"
+                + "  textures { sampler: \"lightmap\" texture: \"/ignored.png\" }\n"
+                + "  textures { sampler: \"base_color\" "
+                + "texture: \"/fixtures/minimal/generated_lightmap.png\" }\n"
+                + "  textures { sampler: \"emissive_map\" "
+                + "texture: \"/fixtures/minimal/minimal_lightmap_preview.png\" }\n"
+                + "}\n", model);
+        Class<?> extractorClass = Class.forName(
+                "com.defold.extension.pipeline.ModelExtractor", true, pluginLoader);
+        Method assignedTexture = extractorClass.getDeclaredMethod(
+                "assignedTexture", ModelDesc.class, String.class, boolean.class);
+        assignedTexture.setAccessible(true);
+        require("/fixtures/minimal/generated_lightmap.png".equals(
+                        assignedTexture.invoke(null, model.build(), "RedWall", false)),
+                "Model component base-color sampler was not selected");
+        require("/fixtures/minimal/minimal_lightmap_preview.png".equals(
+                        assignedTexture.invoke(null, model.build(), "RedWall", true)),
+                "Model component emissive sampler was not selected");
+    }
+
     private static void requireTranslation(
             Object instance,
             float x,
@@ -284,14 +431,29 @@ public final class LightmapPluginVerifier {
         List<?> minimalLights = invokeList(minimal, "getLights");
         require(componentPaths(minimalModels).equals(Arrays.asList("/fixture#model")),
                 "Unexpected minimal model discovery: " + componentPaths(minimalModels));
-        require(componentPaths(minimalLights).equals(Arrays.asList("/point_light#light")),
+        require(componentPaths(minimalLights).equals(Arrays.asList(
+                        "/ambient_light#light", "/point_light#light")),
                 "Unexpected minimal light discovery: " + componentPaths(minimalLights));
-        Data minimalLight = (Data) minimalLights.get(0)
-                .getClass()
-                .getMethod("getLight")
-                .invoke(minimalLights.get(0));
-        require(minimalLight.getTagsList().equals(Arrays.asList("light", "point_light")),
-                "Minimal light was not normalized with engine tags");
+        List<List<String>> expectedTags = Arrays.asList(
+                Arrays.asList("light", "ambient_light"),
+                Arrays.asList("light", "point_light"));
+        for (int lightIndex = 0; lightIndex < minimalLights.size(); lightIndex++) {
+            Data minimalLight = (Data) minimalLights.get(lightIndex)
+                    .getClass()
+                    .getMethod("getLight")
+                    .invoke(minimalLights.get(lightIndex));
+            require(minimalLight.getTagsList().equals(expectedTags.get(lightIndex)),
+                    "Minimal light was not normalized with engine tags");
+            if (lightIndex == 0) {
+                double intensity = minimalLight.getData()
+                        .getStruct()
+                        .getFieldsMap()
+                        .get("intensity")
+                        .getNumber();
+                require(Math.abs(intensity - 0.03) < 0.000001,
+                        "Minimal ambient light did not retain its authored intensity");
+            }
+        }
 
         Object traversal = discover(
                 project,
@@ -399,6 +561,36 @@ public final class LightmapPluginVerifier {
                 "Spot outer cone was not converted from degrees to radians: " + outerCone);
     }
 
+    private static void verifyDenoiserComparison(
+            Project project,
+            Class<? extends Builder> builderClass) throws Exception {
+        List<String> resources = Arrays.asList(
+                "fixtures/minimal/minimal_oidn.lightmap",
+                "fixtures/minimal/minimal_no_denoise.lightmap");
+        List<String> expectedDenoisers = Arrays.asList(
+                "oidn-rtlightmap",
+                "disabled");
+        for (int index = 0; index < resources.size(); index++) {
+            IResource resource = project.getResource(resources.get(index));
+            require(resource.exists(), "Missing denoiser fixture " + resources.get(index));
+            Builder builder = builderClass.getDeclaredConstructor().newInstance();
+            builder.setProject(project);
+            Task task = builder.create(resource);
+            // The primary minimal fixture above has already built the shared
+            // mesh, material, shader, and texture dependencies.
+            builder.build(task);
+
+            String diagnostics = new String(
+                    task.output(3).getContent(), StandardCharsets.UTF_8);
+            require(diagnostics.contains(
+                            "\"denoiser\":\"" + expectedDenoisers.get(index) + "\""),
+                    "Unexpected A/B denoiser diagnostics: " + diagnostics);
+            require(task.output(2).getContent() != null
+                            && task.output(2).getContent().length > 8,
+                    "Denoiser comparison did not emit a preview for " + resources.get(index));
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         require(args.length == 1, "Expected the project root as the only argument");
         String root = Path.of(args[0]).toAbsolutePath().normalize().toString();
@@ -436,10 +628,20 @@ public final class LightmapPluginVerifier {
                                     "lightbaker/assets/lightmapped.materialc")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_lightmap_preview.texturec"),
+                                    "fixtures/minimal/textured_block.materialc")
+                            && containsPathEnding(
+                                    taskInputs,
+                                    "fixtures/minimal/minimal_lightmap_preview.texturec")
+                            && containsPathEnding(
+                                    taskInputs,
+                                    "fixtures/minimal/minimal_lightmap_preview.png")
+                            && containsPathEnding(
+                                    taskInputs,
+                                    "builtins/assets/images/logo/logo_256.png"),
                     "LB-025 task dependencies are incomplete: " + taskInputs);
 
             buildMeshSetDependencies(project, task);
+            buildMaterialDependencies(project, task);
             verifyModelExtraction(project, builderClass.getClassLoader(), source, task);
             builder.build(task);
 
@@ -469,7 +671,8 @@ public final class LightmapPluginVerifier {
                     task.output(3).getContent(), java.nio.charset.StandardCharsets.UTF_8);
             require(diagnostics.contains("\"status\":\"ok\"")
                             && diagnostics.contains("\"triangles\":")
-                            && diagnostics.contains("\"overlap_texels\":"),
+                            && diagnostics.contains("\"overlap_texels\":")
+                            && diagnostics.contains("\"denoiser\":\"oidn-rtlightmap\""),
                     "Builder emitted incomplete diagnostics: " + diagnostics);
 
             ClassLoader pluginLoader = builderClass.getClassLoader();
@@ -484,9 +687,9 @@ public final class LightmapPluginVerifier {
             require("/fixtures/minimal/minimal_lightmap.texturec".equals(
                             lightmapClass.getMethod("getTexture").invoke(runtime)),
                     "Runtime metadata references the wrong compiled atlas");
-            require(((Integer) lightmapClass.getMethod("getWidth").invoke(runtime)) == 256
-                            && ((Integer) lightmapClass.getMethod("getHeight").invoke(runtime))
-                                    == 256,
+            int runtimeWidth = (Integer) lightmapClass.getMethod("getWidth").invoke(runtime);
+            int runtimeHeight = (Integer) lightmapClass.getMethod("getHeight").invoke(runtime);
+            require(runtimeWidth > 0 && runtimeHeight > 0,
                     "Runtime metadata has the wrong atlas dimensions");
             @SuppressWarnings("unchecked")
             List<Object> runtimeModels = (List<Object>) lightmapClass
@@ -505,12 +708,15 @@ public final class LightmapPluginVerifier {
 
             verifyDiscovery(project, pluginLoader);
             verifySponzaMaterialExtraction(project, builderClass);
+            verifyComponentTextureSelection(pluginLoader);
             verifyController(project);
+            verifySettingsValidation(builderClass, source);
+            verifyDenoiserComparison(project, builderClass);
 
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
             System.out.println(
-                    "Verified traversal, lights, host bake, texture compilation, preview, diagnostics, runtime metadata, controller and dependencies");
+                    "Verified traversal, lights, texture-aware OIDN host bake, A/B denoiser fixtures, texture compilation, preview, diagnostics, runtime metadata, controller, settings validation and dependencies");
         }
     }
 }

@@ -12,6 +12,7 @@ uniform lightmap_uniforms
 {
     // x: 0 dynamic only, 1 baked only, 2 dynamic + baked
     vec4 lightmap_params;
+    vec4 base_color;
 };
 
 #define MAX_LIGHT_COUNT 8
@@ -28,5 +29,5 @@ void main()
         shaded += baked;
     else if (lightmap_params.x > 0.5)
         shaded = baked;
-    out_fragColor = vec4(shaded, 1.0);
+    out_fragColor = vec4(shaded * base_color.rgb, base_color.a);
 }

@@ -7,9 +7,9 @@ sample Defold material.
 
 ## Build and test
 
-The host tool fetches pinned tinygltf, xatlas, and Embree sources during its
-first CMake configure. The heavy libraries are linked only into the host tool,
-not the game runtime.
+The host tool fetches pinned tinygltf, xatlas, and Embree sources plus the
+official OIDN 2.4.1 host package during its first CMake configure. These
+dependencies are used only by the host tool, never by the game runtime.
 
 ```sh
 ./utils/build_host_tool.sh
@@ -49,8 +49,11 @@ UVs or failed bakes.
 ## Test scenes
 
 - `/fixtures/minimal/minimal.collection` is the deterministic development
-  fixture. It contains an open room, a blocking box, a point light, authored
-  `TEXCOORD_1`, and a checked-in First Cut lightmap.
+  fixture. It contains an open room, a blocking box, point and ambient lights,
+  authored `TEXCOORD_1`, and a checked-in First Cut lightmap. Its smaller block
+  assigns Defold's built-in logo to the `base_color` sampler in the model component,
+  demonstrating that the runtime shader and LB-050 baker use the same explicit
+  Defold texture assignment instead of an image embedded in the glTF.
 - `/main/main.collection` contains the larger Sponza integration scene. Its GLB
   intentionally lacks `TEXCOORD_1`, making it the UV-generation stress case.
 
@@ -64,6 +67,12 @@ main_collection = /fixtures/minimal/minimal.collectionc
 
 The sample material defaults to baked-only mode. Its `lightmap_params.x` value
 selects dynamic-only (`0`), baked-only (`1`), or additive dynamic+baked (`2`).
+Rebake `fixtures/minimal/minimal.lightmap` to compare the logo-colored block and
+its texture-driven indirect color bleeding against the red and green walls.
+For an intentionally noisy OIDN A/B test, bake both
+`fixtures/minimal/minimal_oidn.lightmap` and
+`fixtures/minimal/minimal_no_denoise.lightmap`. They use the same 256×256
+atlas, seed, one sample per texel, and three bounces; only denoising differs.
 
 ## First Cut scope and limitations
 
@@ -72,12 +81,15 @@ the versioned bake-scene contract, pinned host dependencies, static GLB import,
 xatlas UV generation, validation, one atlas, a UV-space G-buffer, ambient plus
 directional/point/spot direct lighting, Embree visibility, diffuse bounces,
 denoise/firefly clamp/dilation, HDR+PNG output, and temporary shader sampling.
+LB-051 replaces the primary denoise stage with OIDN's HDR `RTLightmap` filter;
+the original UV-aware bilateral pass remains as a reported fallback.
 
-This cut intentionally supports static, indexed triangle primitives only. It
-does not yet bake skinned meshes, morph targets, alpha-tested/transmissive
-materials, emissive texture detail, multiple atlases, instanced reuse, or the
-full metallic-roughness material model. Texture image decoding is skipped and
-base-color factors provide the diffuse albedo. The Bob/editor orchestration
+This cut intentionally supports static, indexed triangle primitives only. Its
+standalone `--bake` path still uses material factors; the Bob `BakeScene` path
+added in LB-050 also supports PNG/JPEG base-color and emissive textures plus
+masked alpha from Defold model-component assignments. Skinned meshes, morph
+targets, blended/transmissive materials, multiple atlases, instanced reuse, and
+the full metallic-roughness material model remain outside this pass. The Bob/editor orchestration
 that emits the LB-003 bake-scene and invokes this executable belongs to the next
 cut; First Cut light data is supplied through the command line.
 
@@ -88,10 +100,11 @@ See `lightbaker/README.md` for the distributable extension layout and
 
 LB-020 defines the versioned `.lightmap` source resource in
 `lightbaker/commonsrc/lightmap_ddf.proto`. It selects a collection and describes
-atlas sizing, bake and environment settings, component filters, material
-overrides, and UV-generation policy. Checked-in examples are available for the
-minimal fixture and Sponza. LB-021 makes these resources buildable through the
-packaged Bob pipeline plugin.
+atlas sizing, bake settings, component filters, material overrides, and
+UV-generation policy. Ambient illumination comes from Defold Ambient Light
+components in the selected collection, just like the other engine light types.
+Checked-in examples are available for the minimal fixture and Sponza. LB-021
+makes these resources buildable through the packaged Bob pipeline plugin.
 Run `DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh` to rebuild
 the JAR and verify Bob discovery without invoking a remote engine build.
 
@@ -134,9 +147,11 @@ atlas plus each model's UV scale/offset at runtime.
 
 LB-040 through LB-044 provide the first complete Editor workflow:
 
-- Open a `.lightmap` to edit its collection, atlas, bake, environment, and UV
-  settings in a typed form. The text view remains available for component
-  filters and material overrides.
+- Open a `.lightmap` to edit its collection, atlas, bake, and UV
+  settings in a typed form. Atlas fields follow the selected fixed-size or
+  texel-density mode, numeric constraints are validated before baking, and
+  optional values can be reset to their protobuf defaults. The text view
+  remains available for component filters and material overrides.
 - Select one or more `.lightmap` resources and choose **Bake Lightmaps**.
 - Select one or more source `.glb` resources and choose **Generate Lightmap
   UVs**. This writes sibling `_lightmapped.glb` files without overwriting the

@@ -5,6 +5,34 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/fixtures/minimal/minimal_lightmap_preview.png"
+    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+  }
+}
+materials {
+  name: "RedWall"
+  material: "/fixtures/minimal/red_wall.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+  }
+}
+materials {
+  name: "GreenWall"
+  material: "/fixtures/minimal/green_wall.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+  }
+}
+materials {
+  name: "TexturedBlock"
+  material: "/fixtures/minimal/textured_block.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+  }
+  textures {
+    sampler: "base_color"
+    texture: "/builtins/assets/images/logo/logo_256.png"
   }
 }

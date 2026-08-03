@@ -22,6 +22,14 @@ namespace lightbaker
         float z = 0.0f;
     };
 
+    struct Vec4
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        float z = 0.0f;
+        float w = 0.0f;
+    };
+
     inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
     inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
     inline Vec3 operator-(const Vec3& v) { return {-v.x, -v.y, -v.z}; }
@@ -69,10 +77,45 @@ namespace lightbaker
     Vec3 TransformPoint(const Mat4& matrix, const Vec3& point);
     Vec3 TransformNormal(const Mat4& matrix, const Vec3& normal);
 
+    enum class TextureWrap
+    {
+        Repeat,
+        ClampToEdge,
+        MirroredRepeat
+    };
+
+    struct Texture
+    {
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t channels = 4;
+        bool srgb = true;
+        std::vector<uint8_t> pixels;
+        std::string source;
+    };
+
+    struct TextureBinding
+    {
+        int32_t texture = -1;
+        TextureWrap wrap_u = TextureWrap::Repeat;
+        TextureWrap wrap_v = TextureWrap::Repeat;
+        float transform[6] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    };
+
+    enum class AlphaMode
+    {
+        Opaque,
+        Mask
+    };
+
     struct Material
     {
-        Vec3 base_color = {1.0f, 1.0f, 1.0f};
+        Vec4 base_color = {1.0f, 1.0f, 1.0f, 1.0f};
         Vec3 emissive = {0.0f, 0.0f, 0.0f};
+        TextureBinding base_color_texture;
+        TextureBinding emissive_texture;
+        AlphaMode alpha_mode = AlphaMode::Opaque;
+        float alpha_cutoff = 0.5f;
         bool double_sided = false;
     };
 
@@ -80,6 +123,7 @@ namespace lightbaker
     {
         Vec3 position[3];
         Vec3 normal[3];
+        Vec2 texcoord[3];
         Vec2 lightmap_uv[3];
         uint32_t material = 0;
         std::string source;
@@ -89,6 +133,7 @@ namespace lightbaker
     {
         std::vector<Triangle> triangles;
         std::vector<Material> materials;
+        std::vector<Texture> textures;
         Vec3 bounds_min = {0.0f, 0.0f, 0.0f};
         Vec3 bounds_max = {0.0f, 0.0f, 0.0f};
     };
@@ -134,6 +179,7 @@ namespace lightbaker
         uint32_t covered_texels = 0;
         uint32_t overlap_texels = 0;
         uint64_t traced_rays = 0;
+        std::string denoiser = "disabled";
     };
 }
 

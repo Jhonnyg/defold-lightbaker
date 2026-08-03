@@ -111,7 +111,44 @@ FetchContent_Declare(
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 
+# OIDN's official release archives contain the trained RTLightmap weights and
+# host runtime dependencies. Source archives require Git LFS plus ISPC/TBB at
+# build time, so consume the pinned host package instead.
+set(LIGHTBAKER_OIDN_VERSION 2.4.1)
+set(LIGHTBAKER_OIDN_SUPPORTED TRUE)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+    set(LIGHTBAKER_OIDN_ARCHIVE "oidn-${LIGHTBAKER_OIDN_VERSION}.arm64.macos.tar.gz")
+    set(LIGHTBAKER_OIDN_SHA256 "f1d7370bc09242bbd72d405b424ba240fd4d64103f3e607cdfeeaa2f2718cfb8")
+elseif(APPLE)
+    set(LIGHTBAKER_OIDN_ARCHIVE "oidn-${LIGHTBAKER_OIDN_VERSION}.x86_64.macos.tar.gz")
+    set(LIGHTBAKER_OIDN_SHA256 "b9addf2855ee36d7768fd02d4d540e64612096487bad302e608d04e639ae1584")
+elseif(WIN32)
+    set(LIGHTBAKER_OIDN_ARCHIVE "oidn-${LIGHTBAKER_OIDN_VERSION}.x64.windows.zip")
+    set(LIGHTBAKER_OIDN_SHA256 "682d94ba57525ed177d73412e0ed903f576867bd048f830a5c6f63c56b25e8b8")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+    set(LIGHTBAKER_OIDN_ARCHIVE "oidn-${LIGHTBAKER_OIDN_VERSION}.x86_64.linux.tar.gz")
+    set(LIGHTBAKER_OIDN_SHA256 "b69ca2443a226ef692ca46bdc4f89995b1e99091f2665b906cbe07e9673e48cc")
+else()
+    set(LIGHTBAKER_OIDN_SUPPORTED FALSE)
+    message(WARNING "OIDN ${LIGHTBAKER_OIDN_VERSION} has no official package for ${DEFOLD_HOST_PAIR}; using the bilateral fallback")
+endif()
+if(LIGHTBAKER_OIDN_SUPPORTED)
+    FetchContent_Declare(
+        oidn
+        URL "https://github.com/RenderKit/oidn/releases/download/v${LIGHTBAKER_OIDN_VERSION}/${LIGHTBAKER_OIDN_ARCHIVE}"
+        URL_HASH "SHA256=${LIGHTBAKER_OIDN_SHA256}"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+endif()
+
 FetchContent_MakeAvailable(tinygltf xatlas embree)
+if(LIGHTBAKER_OIDN_SUPPORTED)
+    FetchContent_MakeAvailable(oidn)
+    find_package(OpenImageDenoise ${LIGHTBAKER_OIDN_VERSION} CONFIG REQUIRED
+        PATHS "${oidn_SOURCE_DIR}/lib/cmake/OpenImageDenoise-${LIGHTBAKER_OIDN_VERSION}"
+        NO_DEFAULT_PATH
+    )
+endif()
 
 add_library(lightbaker_xatlas STATIC
     "${xatlas_SOURCE_DIR}/source/xatlas/xatlas.cpp"
@@ -122,6 +159,7 @@ target_include_directories(lightbaker_xatlas PUBLIC
 
 add_executable(lightmap-bake
     src/baker.cpp
+    src/denoiser.cpp
     src/gltf_scene.cpp
     src/main.cpp
     src/proto_scene.cpp
@@ -131,6 +169,7 @@ add_executable(lightmap-bake
 target_compile_features(lightmap-bake PRIVATE cxx_std_17)
 target_compile_definitions(lightmap-bake PRIVATE
     LIGHTMAP_BAKE_VERSION="${PROJECT_VERSION}"
+    LIGHTBAKER_HAS_OIDN=$<BOOL:${LIGHTBAKER_OIDN_SUPPORTED}>
     TINYGLTF_NOEXCEPTION
 )
 target_include_directories(lightmap-bake SYSTEM PRIVATE
@@ -142,6 +181,20 @@ target_link_libraries(lightmap-bake PRIVATE
     lightbaker_proto
     "${PROTOBUF_LIBRARY}"
 )
+if(LIGHTBAKER_OIDN_SUPPORTED)
+    target_link_libraries(lightmap-bake PRIVATE OpenImageDenoise)
+    if(APPLE)
+        set_target_properties(lightmap-bake PROPERTIES
+            BUILD_RPATH "${oidn_SOURCE_DIR}/lib"
+            INSTALL_RPATH "@loader_path"
+        )
+    elseif(UNIX)
+        set_target_properties(lightmap-bake PROPERTIES
+            BUILD_RPATH "${oidn_SOURCE_DIR}/lib"
+            INSTALL_RPATH "$ORIGIN"
+        )
+    endif()
+endif()
 
 if(MSVC)
     target_compile_options(lightmap-bake PRIVATE /W4 /WX)
@@ -168,3 +221,49 @@ install(FILES "${xatlas_SOURCE_DIR}/LICENSE"
     DESTINATION licenses
     RENAME xatlas-LICENSE.txt
 )
+if(LIGHTBAKER_OIDN_SUPPORTED)
+    if(WIN32)
+        install(DIRECTORY "${oidn_SOURCE_DIR}/bin/"
+            COMPONENT lightbaker_tool
+            DESTINATION .
+            FILES_MATCHING
+            PATTERN "OpenImageDenoise*.dll"
+            PATTERN "tbb*.dll"
+            PATTERN "*device_sycl*" EXCLUDE
+            PATTERN "*device_cuda*" EXCLUDE
+            PATTERN "*device_hip*" EXCLUDE
+        )
+    elseif(APPLE)
+        install(FILES
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise.2.dylib"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise.${LIGHTBAKER_OIDN_VERSION}.dylib"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise_core.${LIGHTBAKER_OIDN_VERSION}.dylib"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise_device_cpu.${LIGHTBAKER_OIDN_VERSION}.dylib"
+            "${oidn_SOURCE_DIR}/lib/libtbb.12.dylib"
+            "${oidn_SOURCE_DIR}/lib/libtbb.12.17.dylib"
+            COMPONENT lightbaker_tool
+            DESTINATION .
+        )
+    else()
+        install(FILES
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise.so.2"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise.so.${LIGHTBAKER_OIDN_VERSION}"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise_core.so.${LIGHTBAKER_OIDN_VERSION}"
+            "${oidn_SOURCE_DIR}/lib/libOpenImageDenoise_device_cpu.so.${LIGHTBAKER_OIDN_VERSION}"
+            "${oidn_SOURCE_DIR}/lib/libtbb.so.12"
+            "${oidn_SOURCE_DIR}/lib/libtbb.so.12.17"
+            COMPONENT lightbaker_tool
+            DESTINATION .
+        )
+    endif()
+    install(FILES "${oidn_SOURCE_DIR}/doc/LICENSE.txt"
+        COMPONENT lightbaker_tool
+        DESTINATION licenses
+        RENAME OIDN-LICENSE.txt
+    )
+    install(FILES "${oidn_SOURCE_DIR}/doc/third-party-programs.txt"
+        COMPONENT lightbaker_tool
+        DESTINATION licenses
+        RENAME OIDN-third-party-programs.txt
+    )
+endif()

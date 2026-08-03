@@ -58,6 +58,45 @@ namespace lightbaker
             return false;
         }
 
+        TextureWrap ConvertWrap(dmLightbakerDDF::TextureWrapMode value)
+        {
+            switch (value)
+            {
+                case dmLightbakerDDF::TEXTURE_WRAP_MODE_CLAMP_TO_EDGE:
+                    return TextureWrap::ClampToEdge;
+                case dmLightbakerDDF::TEXTURE_WRAP_MODE_MIRRORED_REPEAT:
+                    return TextureWrap::MirroredRepeat;
+                default:
+                    return TextureWrap::Repeat;
+            }
+        }
+
+        bool ReadBinding(const dmLightbakerDDF::BakeTextureBinding& source,
+                         size_t texture_count,
+                         TextureBinding* binding,
+                         std::string* error)
+        {
+            if (source.texture() >= texture_count)
+            {
+                *error = "Bake material references an invalid texture";
+                return false;
+            }
+            if (source.uv_transform_size() != 0 && source.uv_transform_size() != 6)
+            {
+                *error = "Bake texture UV transform must contain six values";
+                return false;
+            }
+            binding->texture = static_cast<int32_t>(source.texture());
+            binding->wrap_u = ConvertWrap(source.wrap_u());
+            binding->wrap_v = ConvertWrap(source.wrap_v());
+            if (source.uv_transform_size() == 6)
+            {
+                for (int index = 0; index < 6; ++index)
+                    binding->transform[index] = source.uv_transform(index);
+            }
+            return true;
+        }
+
         bool ConvertLight(const dmLightbakerDDF::BakeLightInstance& source,
                           Light* light,
                           std::string* error)
@@ -131,6 +170,29 @@ namespace lightbaker
         options->denoise_iterations = settings.denoise_iterations();
         options->firefly_clamp = settings.firefly_clamp();
 
+        scene->textures.clear();
+        for (const dmLightbakerDDF::BakeTexture& source_texture : source.textures())
+        {
+            const uint32_t channels = source_texture.format() ==
+                dmLightbakerDDF::TEXTURE_FORMAT_RGB8 ? 3u : 4u;
+            const uint64_t expected = static_cast<uint64_t>(source_texture.width()) *
+                source_texture.height() * channels;
+            if (source_texture.width() == 0 || source_texture.height() == 0 ||
+                expected != source_texture.pixels().size())
+            {
+                *error = "Malformed BakeTexture: " + source_texture.resource_path();
+                return false;
+            }
+            Texture texture;
+            texture.width = source_texture.width();
+            texture.height = source_texture.height();
+            texture.channels = channels;
+            texture.srgb = source_texture.srgb();
+            texture.source = source_texture.resource_path();
+            texture.pixels.assign(source_texture.pixels().begin(), source_texture.pixels().end());
+            scene->textures.push_back(std::move(texture));
+        }
+
         scene->materials.clear();
         for (const dmLightbakerDDF::BakeMaterial& source_material : source.materials())
         {
@@ -140,7 +202,9 @@ namespace lightbaker
                 material.base_color = {
                     source_material.base_color(0),
                     source_material.base_color(1),
-                    source_material.base_color(2)
+                    source_material.base_color(2),
+                    source_material.base_color_size() >= 4
+                        ? source_material.base_color(3) : 1.0f
                 };
             }
             if (source_material.emissive_color_size() >= 3)
@@ -152,6 +216,29 @@ namespace lightbaker
                     source_material.emissive_color(2) * strength
                 };
             }
+            if (source_material.has_base_color_binding())
+            {
+                if (!ReadBinding(source_material.base_color_binding(), scene->textures.size(),
+                                 &material.base_color_texture, error))
+                    return false;
+            }
+            else if (source_material.has_base_color_texture())
+            {
+                if (source_material.base_color_texture() >= scene->textures.size())
+                {
+                    *error = "Bake material references an invalid base-color texture";
+                    return false;
+                }
+                material.base_color_texture.texture =
+                    static_cast<int32_t>(source_material.base_color_texture());
+            }
+            if (source_material.has_emissive_binding() &&
+                !ReadBinding(source_material.emissive_binding(), scene->textures.size(),
+                             &material.emissive_texture, error))
+                return false;
+            material.alpha_mode = source_material.alpha_mode() ==
+                dmLightbakerDDF::ALPHA_MODE_MASK ? AlphaMode::Mask : AlphaMode::Opaque;
+            material.alpha_cutoff = source_material.alpha_cutoff();
             material.double_sided = source_material.double_sided();
             scene->materials.push_back(material);
         }
@@ -172,6 +259,17 @@ namespace lightbaker
             {
                 *error = "Malformed BakeMesh: " + mesh.id();
                 return false;
+            }
+            if (mesh.material_index() < static_cast<uint32_t>(scene->materials.size()))
+            {
+                const Material& material = scene->materials[mesh.material_index()];
+                const bool needs_uv = material.base_color_texture.texture >= 0 ||
+                    material.emissive_texture.texture >= 0;
+                if (needs_uv && mesh.texcoord_0_size() / 2 < mesh.positions_size() / 3)
+                {
+                    *error = "Textured BakeMesh is missing TEXCOORD_0: " + mesh.id();
+                    return false;
+                }
             }
             const Mat4 transform = ReadMatrix(instance.world_transform());
             const float scale_u = instance.lightmap_scale_offset_size() == 4
@@ -216,6 +314,13 @@ namespace lightbaker
                     }
                     triangle.position[corner] = TransformPoint(transform, position);
                     triangle.normal[corner] = Normalize(TransformNormal(transform, normal));
+                    if (vertex * 2 + 1 < static_cast<uint32_t>(mesh.texcoord_0_size()))
+                    {
+                        triangle.texcoord[corner] = {
+                            mesh.texcoord_0(vertex * 2),
+                            mesh.texcoord_0(vertex * 2 + 1)
+                        };
+                    }
                     triangle.lightmap_uv[corner] = {
                         mesh.lightmap_uv(vertex * 2) * scale_u + offset_u,
                         mesh.lightmap_uv(vertex * 2 + 1) * scale_v + offset_v
@@ -254,18 +359,6 @@ namespace lightbaker
         }
 
         lights->clear();
-        if (settings.environment_color_size() == 3)
-        {
-            Light environment;
-            environment.type = LightType::Ambient;
-            environment.color = {
-                settings.environment_color(0),
-                settings.environment_color(1),
-                settings.environment_color(2)
-            };
-            environment.intensity = 1.0f;
-            lights->push_back(environment);
-        }
         for (const dmLightbakerDDF::BakeLightInstance& source_light : source.lights())
         {
             Light light;

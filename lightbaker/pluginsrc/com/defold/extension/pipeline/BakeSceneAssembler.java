@@ -16,12 +16,14 @@ import com.defold.lightbaker.proto.LightbakerDDF.BakeMesh;
 import com.defold.lightbaker.proto.LightbakerDDF.BakeMeshInstance;
 import com.defold.lightbaker.proto.LightbakerDDF.BakeScene;
 import com.defold.lightbaker.proto.LightbakerDDF.BakeSettings;
+import com.defold.lightbaker.proto.LightbakerDDF.BakeTextureBinding;
 import com.defold.lightbaker.proto.LightmapDDF.AtlasSettings;
 import com.defold.lightbaker.proto.LightmapDDF.AtlasSizingMode;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapModel;
 import com.defold.lightbaker.proto.LightmapDDF.UvGenerationMode;
 import com.dynamo.bob.CompileExceptionError;
+import com.dynamo.bob.Project;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.proto.DdfMath.Quat;
 import com.dynamo.proto.DdfMath.Transform;
@@ -69,6 +71,7 @@ public final class BakeSceneAssembler {
     }
 
     public static Result assemble(
+            Project project,
             IResource owner,
             LightmapDesc descriptor,
             SceneDiscovery.Result discovery,
@@ -78,6 +81,7 @@ public final class BakeSceneAssembler {
                 .setFormatVersion(1)
                 .setSourceCollection(descriptor.getCollection())
                 .setSettings(bakeSettings(descriptor, dimensions[0], dimensions[1]));
+        TextureExtractor.Table textures = new TextureExtractor.Table(project, owner);
 
         for (SceneDiscovery.LightInstance light : discovery.getLights()) {
             scene.addLights(BakeLightInstance.newBuilder()
@@ -105,9 +109,19 @@ public final class BakeSceneAssembler {
             int materialBase = scene.getMaterialsCount();
             for (ModelExtractor.MaterialData material : model.getMaterials()) {
                 BakeMaterial source = material.getBakeMaterial();
-                scene.addMaterials(source.toBuilder()
-                        .setId(source.getId())
-                        .build());
+                BakeMaterial.Builder output = source.toBuilder().setId(source.getId());
+                BakeTextureBinding baseColor = textures.add(
+                        model, material.getBaseColorTexture());
+                if (baseColor != null) {
+                    output.setBaseColorTexture(baseColor.getTexture());
+                    output.setBaseColorBinding(baseColor);
+                }
+                BakeTextureBinding emissive = textures.add(
+                        model, material.getEmissiveTexture());
+                if (emissive != null) {
+                    output.setEmissiveBinding(emissive);
+                }
+                scene.addMaterials(output.build());
             }
 
             Matrix4d componentTransform = matrix(model.getWorldTransform());
@@ -136,6 +150,7 @@ public final class BakeSceneAssembler {
                 }
             }
         }
+        scene.addAllTextures(textures.getTextures());
         return new Result(scene.build(), runtimeModels, dimensions[0], dimensions[1]);
     }
 
@@ -174,7 +189,10 @@ public final class BakeSceneAssembler {
         for (int vertex = 0; vertex < vertexCount; vertex++) {
             if (source.getTexcoord0Count() >= (vertex + 1) * uv0Components) {
                 mesh.addTexcoord0(source.getTexcoord0(vertex * uv0Components));
-                mesh.addTexcoord0(source.getTexcoord0(vertex * uv0Components + 1));
+                // Defold flips glTF V on import; decoded BakeTexture rows remain
+                // in source-image (top-left) order.
+                mesh.addTexcoord0(1.0f
+                        - source.getTexcoord0(vertex * uv0Components + 1));
             }
             mesh.addLightmapUv(source.getTexcoord1(vertex * uv1Components));
             // Defold's glTF importer flips texture V before writing Rig.MeshSet.
@@ -228,12 +246,6 @@ public final class BakeSceneAssembler {
                 .setRandomSeed(descriptor.getBake().getRandomSeed())
                 .setDenoiseIterations(descriptor.getBake().getDenoiseIterations())
                 .setFireflyClamp(descriptor.getBake().getFireflyClamp());
-        if (descriptor.hasEnvironment() && descriptor.getEnvironment().getColorCount() == 3) {
-            float intensity = descriptor.getEnvironment().getIntensity();
-            for (float color : descriptor.getEnvironment().getColorList()) {
-                settings.addEnvironmentColor(color * intensity);
-            }
-        }
         return settings.build();
     }
 

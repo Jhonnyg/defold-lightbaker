@@ -6,8 +6,11 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
+import com.defold.lightbaker.proto.LightmapDDF.AtlasSettings;
 import com.defold.lightbaker.proto.LightmapDDF.Lightmap;
+import com.defold.lightbaker.proto.LightmapDDF.LightmapBakeSettings;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
+import com.defold.lightbaker.proto.LightmapDDF.MaterialOverride;
 import com.dynamo.bob.BuilderParams;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.ProtoBuilder;
@@ -35,6 +38,9 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         isCacheble = true)
 public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
     private static final int SUPPORTED_FORMAT_VERSION = 1;
+    // Bob does not include extension builder bytecode in task signatures.
+    // Bump this whenever bake-scene assembly or output semantics change.
+    private static final String PIPELINE_REVISION = "6-oidn-rtlightmap";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -43,6 +49,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
 
         Task.TaskBuilder taskBuilder = Task.newBuilder(this)
                 .setName(params.name())
+                .addExtraCacheKey("lightbaker:" + PIPELINE_REVISION)
                 .addInput(input)
                 .addOutput(input.changeExt(params.outExt()))
                 .addOutput(input.changeExt("_lightmap.texturec"))
@@ -57,6 +64,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
         }
 
         Set<String> compiledDependencies = new HashSet<>();
+        Set<String> sourceTextureDependencies = new HashSet<>();
         for (SceneDiscovery.ModelReference reference : discovery.getModelReferences()) {
             ModelDesc model = ModelExtractor.loadDescriptor(project, input, reference);
             for (String path : ModelExtractor.dependencyPaths(model)) {
@@ -64,8 +72,41 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                     createSubTask(path, "model dependency", taskBuilder);
                 }
             }
+            for (String texture : model.getTexturesList()) {
+                addSourceTextureInput(taskBuilder, sourceTextureDependencies, texture);
+            }
+            if (!model.getMaterial().isEmpty()) {
+                addSourceTextureInput(
+                        taskBuilder, sourceTextureDependencies, model.getMaterial());
+            }
+            for (com.dynamo.gamesys.proto.ModelProto.Material material
+                    : model.getMaterialsList()) {
+                addSourceTextureInput(
+                        taskBuilder, sourceTextureDependencies, material.getMaterial());
+                for (com.dynamo.gamesys.proto.ModelProto.Texture texture
+                        : material.getTexturesList()) {
+                    addSourceTextureInput(
+                            taskBuilder, sourceTextureDependencies, texture.getTexture());
+                }
+            }
+        }
+        for (MaterialOverride override : descriptor.getMaterialOverridesList()) {
+            if (override.hasBaseColorTexture()) {
+                addSourceTextureInput(taskBuilder, sourceTextureDependencies,
+                        override.getBaseColorTexture());
+            }
         }
         return taskBuilder.build();
+    }
+
+    private void addSourceTextureInput(
+            Task.TaskBuilder taskBuilder,
+            Set<String> paths,
+            String path) {
+        IResource dependency = project.getResource(path);
+        if (dependency != null && paths.add(dependency.getPath())) {
+            taskBuilder.addInput(dependency);
+        }
     }
 
     @Override
@@ -78,7 +119,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
         List<ModelExtractor.ModelData> models = ModelExtractor.extract(
                 project, resource, descriptor, discovery, task);
         BakeSceneAssembler.Result assembled = BakeSceneAssembler.assemble(
-                resource, descriptor, discovery, models);
+                project, resource, descriptor, discovery, models);
         HostBaker.Result bake = HostBaker.bake(project, resource, assembled.getScene());
         try {
             TextureGenerator.GenerateResult texture = TextureGenerator.generate(
@@ -127,6 +168,53 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                             collection));
         }
 
+        AtlasSettings atlas = builder.getAtlas();
+        switch (atlas.getSizingMode()) {
+            case ATLAS_SIZING_MODE_FIXED:
+                requirePositive(resource, "Atlas width", atlas.getWidth());
+                requirePositive(resource, "Atlas height", atlas.getHeight());
+                break;
+            case ATLAS_SIZING_MODE_TEXEL_DENSITY:
+                requirePositiveFinite(
+                        resource,
+                        "Texels per world unit",
+                        atlas.getTexelsPerWorldUnit());
+                requirePositive(resource, "Maximum atlas width", atlas.getMaxWidth());
+                requirePositive(resource, "Maximum atlas height", atlas.getMaxHeight());
+                break;
+            default:
+                throw error(resource, "Unsupported atlas sizing mode: " + atlas.getSizingMode());
+        }
+
+        LightmapBakeSettings bake = builder.getBake();
+        requirePositive(resource, "Samples per texel", bake.getSamplesPerTexel());
+        requireNonNegativeFinite(resource, "Firefly clamp", bake.getFireflyClamp());
+
+    }
+
+    private static void requirePositive(IResource resource, String name, int value)
+            throws CompileExceptionError {
+        if (value == 0) {
+            throw error(resource, name + " must be greater than zero");
+        }
+    }
+
+    private static void requirePositiveFinite(IResource resource, String name, float value)
+            throws CompileExceptionError {
+        if (!Float.isFinite(value) || value <= 0.0f) {
+            throw error(resource, name + " must be finite and greater than zero");
+        }
+    }
+
+    private static void requireNonNegativeFinite(IResource resource, String name, float value)
+            throws CompileExceptionError {
+        if (!Float.isFinite(value) || value < 0.0f) {
+            throw error(resource, name + " must be finite and cannot be negative");
+        }
+    }
+
+    private static CompileExceptionError error(IResource resource, String message) {
+        return new CompileExceptionError(resource, 0, message);
     }
 
     private static String descriptorPath(String path) {

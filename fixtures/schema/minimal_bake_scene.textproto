@@ -6,9 +6,6 @@ settings {
   samples_per_texel: 4
   max_bounces: 1
   padding_texels: 2
-  environment_color: 0.02
-  environment_color: 0.02
-  environment_color: 0.02
 }
 materials {
   id: "/main/model.material#Room"
@@ -115,6 +112,47 @@ lights {
         fields {
           key: "range"
           value { number: 8.0 }
+        }
+      }
+    }
+  }
+}
+lights {
+  component_path: "/ambient_light#light"
+  world_transform: 1.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 1.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 1.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 0.0
+  world_transform: 1.0
+  light {
+    tags: "light"
+    tags: "ambient_light"
+    data {
+      struct {
+        fields {
+          key: "color"
+          value {
+            list {
+              values { number: 1.0 }
+              values { number: 1.0 }
+              values { number: 1.0 }
+            }
+          }
+        }
+        fields {
+          key: "intensity"
+          value { number: 0.03 }
         }
       }
     }

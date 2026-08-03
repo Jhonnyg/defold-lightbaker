@@ -12,7 +12,9 @@ atlas sizing, material override, and UV-generation semantics.
 
 ## Version 1 invariants
 
-- All colors and texture pixels are linear-space values.
+- Material color factors are linear. Texture RGB carries its declared transfer
+  function (`srgb` for base-color and emissive resources) and is converted to
+  linear by the host; alpha is always linear.
 - Geometry uses Defold's right-handed coordinate system, with +Y up and local
   forward along -Z.
 - Matrices contain 16 column-major floats.

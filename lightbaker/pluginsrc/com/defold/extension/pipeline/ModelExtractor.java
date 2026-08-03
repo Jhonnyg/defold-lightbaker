@@ -35,25 +35,81 @@ public final class ModelExtractor {
     }
 
     public static final class MaterialData {
+        public static final class TextureData {
+            private final int sourceIndex;
+            private final String sourcePath;
+            private final String componentPath;
+            private final String componentSampler;
+            private final String componentMaterial;
+            private final String overridePath;
+            private final TextureView textureView;
+
+            private TextureData(
+                    int sourceIndex,
+                    String sourcePath,
+                    String componentPath,
+                    String componentSampler,
+                    String componentMaterial,
+                    String overridePath,
+                    TextureView textureView) {
+                this.sourceIndex = sourceIndex;
+                this.sourcePath = sourcePath;
+                this.componentPath = componentPath;
+                this.componentSampler = componentSampler;
+                this.componentMaterial = componentMaterial;
+                this.overridePath = overridePath;
+                this.textureView = textureView;
+            }
+
+            public int getSourceIndex() {
+                return sourceIndex;
+            }
+
+            public String getSourcePath() {
+                return sourcePath;
+            }
+
+            public String getOverridePath() {
+                return overridePath;
+            }
+
+            public String getComponentPath() {
+                return componentPath;
+            }
+
+            public String getComponentSampler() {
+                return componentSampler;
+            }
+
+            public String getComponentMaterial() {
+                return componentMaterial;
+            }
+
+            public TextureView getTextureView() {
+                return textureView;
+            }
+
+            public boolean isPresent() {
+                return !overridePath.isEmpty() || !componentPath.isEmpty();
+            }
+        }
+
         private final String slot;
         private final int sourceIndex;
-        private final int sourceBaseColorTextureIndex;
-        private final String sourceBaseColorTexturePath;
-        private final String overrideBaseColorTexturePath;
+        private final TextureData baseColorTexture;
+        private final TextureData emissiveTexture;
         private final BakeMaterial bakeMaterial;
 
         private MaterialData(
                 String slot,
                 int sourceIndex,
-                int sourceBaseColorTextureIndex,
-                String sourceBaseColorTexturePath,
-                String overrideBaseColorTexturePath,
+                TextureData baseColorTexture,
+                TextureData emissiveTexture,
                 BakeMaterial bakeMaterial) {
             this.slot = slot;
             this.sourceIndex = sourceIndex;
-            this.sourceBaseColorTextureIndex = sourceBaseColorTextureIndex;
-            this.sourceBaseColorTexturePath = sourceBaseColorTexturePath;
-            this.overrideBaseColorTexturePath = overrideBaseColorTexturePath;
+            this.baseColorTexture = baseColorTexture;
+            this.emissiveTexture = emissiveTexture;
             this.bakeMaterial = bakeMaterial;
         }
 
@@ -67,17 +123,25 @@ public final class ModelExtractor {
 
         /** Index in the imported glTF texture table, or -1 when absent. */
         public int getSourceBaseColorTextureIndex() {
-            return sourceBaseColorTextureIndex;
+            return baseColorTexture.getSourceIndex();
         }
 
         /** External source image path when Bob retained one, otherwise empty. */
         public String getSourceBaseColorTexturePath() {
-            return sourceBaseColorTexturePath;
+            return baseColorTexture.getSourcePath();
         }
 
         /** Explicit .lightmap override path, compiled into BakeTexture by LB-050. */
         public String getOverrideBaseColorTexturePath() {
-            return overrideBaseColorTexturePath;
+            return baseColorTexture.getOverridePath();
+        }
+
+        public TextureData getBaseColorTexture() {
+            return baseColorTexture;
+        }
+
+        public TextureData getEmissiveTexture() {
+            return emissiveTexture;
         }
 
         public BakeMaterial getBakeMaterial() {
@@ -205,7 +269,8 @@ public final class ModelExtractor {
                 meshSets.put(meshSetPath, meshSet);
             }
 
-            List<MaterialData> materials = extractMaterials(owner, descriptor, reference, meshSet);
+            List<MaterialData> materials = extractMaterials(
+                    owner, descriptor, reference, modelDesc, meshSet);
             validateMaterialIndices(owner, reference, meshSet, materials.size());
             result.add(new ModelData(reference, modelDesc, meshSet, materials));
         }
@@ -216,16 +281,19 @@ public final class ModelExtractor {
             IResource owner,
             LightmapDesc descriptor,
             SceneDiscovery.ModelReference reference,
+            ModelDesc modelDesc,
             MeshSet meshSet) throws CompileExceptionError {
         List<MaterialData> materials = new ArrayList<>();
         if (meshSet.getMaterialsCount() == 0) {
-            materials.add(createMaterial(owner, descriptor, reference, null, 0));
+            materials.add(createMaterial(
+                    owner, descriptor, reference, modelDesc, null, 0));
         } else {
             for (int index = 0; index < meshSet.getMaterialsCount(); index++) {
                 materials.add(createMaterial(
                         owner,
                         descriptor,
                         reference,
+                        modelDesc,
                         meshSet.getMaterials(index),
                         index));
             }
@@ -237,6 +305,7 @@ public final class ModelExtractor {
             IResource owner,
             LightmapDesc descriptor,
             SceneDiscovery.ModelReference reference,
+            ModelDesc modelDesc,
             Rig.Material source,
             int sourceIndex) throws CompileExceptionError {
         String slot = source == null || source.getName().isEmpty()
@@ -248,11 +317,10 @@ public final class ModelExtractor {
         AlphaMode alphaMode = AlphaMode.ALPHA_MODE_OPAQUE;
         float alphaCutoff = 0.5f;
         boolean doubleSided = false;
-        int sourceTextureIndex = -1;
-        String sourceTexturePath = "";
+        TextureView baseColorTexture = null;
+        TextureView emissiveTexture = null;
 
         if (source != null) {
-            TextureView baseColorTexture = null;
             if (source.hasPbrMetallicRoughness()) {
                 Rig.PbrMetallicRoughness pbr = source.getPbrMetallicRoughness();
                 if (pbr.hasBaseColorFactor()) {
@@ -276,13 +344,12 @@ public final class ModelExtractor {
                     baseColorTexture = pbr.getDiffuseTexture();
                 }
             }
-            if (baseColorTexture != null && baseColorTexture.hasTexture()) {
-                sourceTextureIndex = baseColorTexture.getTexture().getIndex();
-                sourceTexturePath = baseColorTexture.getTexture().getPath();
-            }
             if (source.hasEmissiveFactor()) {
                 Vector3 factor = source.getEmissiveFactor();
                 emissiveColor = new float[] { factor.getX(), factor.getY(), factor.getZ() };
+            }
+            if (source.hasEmissiveTexture()) {
+                emissiveTexture = source.getEmissiveTexture();
             }
             if (source.hasEmissiveStrength()) {
                 emissiveStrength = source.getEmissiveStrength().getEmissiveStrength();
@@ -307,8 +374,6 @@ public final class ModelExtractor {
             }
             if (override.hasBaseColorTexture()) {
                 overrideTexturePath = override.getBaseColorTexture();
-                sourceTextureIndex = -1;
-                sourceTexturePath = "";
             }
             if (override.getEmissiveColorCount() > 0) {
                 emissiveColor = toArray(override.getEmissiveColorList());
@@ -343,13 +408,105 @@ public final class ModelExtractor {
                 .setAlphaCutoff(alphaCutoff)
                 .setDoubleSided(doubleSided)
                 .build();
+        MaterialData.TextureData baseColorTextureData = textureData(
+                baseColorTexture,
+                assignedTexture(modelDesc, slot, false),
+                assignedSampler(modelDesc, slot, false),
+                assignedMaterial(modelDesc, slot),
+                overrideTexturePath);
+        MaterialData.TextureData emissiveTextureData = textureData(
+                emissiveTexture,
+                assignedTexture(modelDesc, slot, true),
+                assignedSampler(modelDesc, slot, true),
+                assignedMaterial(modelDesc, slot),
+                "");
         return new MaterialData(
                 slot,
                 sourceIndex,
-                sourceTextureIndex,
-                sourceTexturePath,
-                overrideTexturePath,
+                baseColorTextureData,
+                emissiveTextureData,
                 bakeMaterial);
+    }
+
+    private static MaterialData.TextureData textureData(
+            TextureView textureView,
+            String componentPath,
+            String componentSampler,
+            String componentMaterial,
+            String overridePath) {
+        if (!overridePath.isEmpty()) {
+            return new MaterialData.TextureData(
+                    -1, "", "", "", "", overridePath, null);
+        }
+        if (textureView == null || !textureView.hasTexture()) {
+            return new MaterialData.TextureData(
+                    -1, "", componentPath, componentSampler, componentMaterial, "", textureView);
+        }
+        return new MaterialData.TextureData(
+                textureView.getTexture().getIndex(),
+                textureView.getTexture().getPath(),
+                componentPath,
+                componentSampler,
+                componentMaterial,
+                "",
+                textureView);
+    }
+
+    private static String assignedTexture(ModelDesc descriptor, String slot, boolean emissive) {
+        ModelProto.Texture texture = assignedTextureEntry(descriptor, slot, emissive);
+        if (texture != null) {
+            return texture.getTexture();
+        }
+        if (!emissive && descriptor.getTexturesCount() > 0) {
+            return descriptor.getTextures(0);
+        }
+        return "";
+    }
+
+    private static String assignedSampler(ModelDesc descriptor, String slot, boolean emissive) {
+        ModelProto.Texture texture = assignedTextureEntry(descriptor, slot, emissive);
+        return texture == null ? "" : texture.getSampler();
+    }
+
+    private static String assignedMaterial(ModelDesc descriptor, String slot) {
+        for (ModelProto.Material material : descriptor.getMaterialsList()) {
+            if (material.getName().equals(slot)) {
+                return material.getMaterial();
+            }
+        }
+        return descriptor.getMaterial();
+    }
+
+    private static ModelProto.Texture assignedTextureEntry(
+            ModelDesc descriptor, String slot, boolean emissive) {
+        for (ModelProto.Material material : descriptor.getMaterialsList()) {
+            if (!material.getName().equals(slot)) {
+                continue;
+            }
+            ModelProto.Texture fallback = null;
+            for (ModelProto.Texture texture : material.getTexturesList()) {
+                String sampler = texture.getSampler().toLowerCase();
+                if (sampler.equals("lightmap") || sampler.contains("normal")
+                        || sampler.contains("metal") || sampler.contains("rough")
+                        || sampler.contains("occlusion")) {
+                    continue;
+                }
+                boolean isEmissive = sampler.contains("emissive") || sampler.contains("emission");
+                if (emissive == isEmissive) {
+                    if (emissive || sampler.contains("base") || sampler.contains("albedo")
+                            || sampler.contains("diffuse") || sampler.contains("color")) {
+                        return texture;
+                    }
+                    if (fallback == null) {
+                        fallback = texture;
+                    }
+                }
+            }
+            if (fallback != null) {
+                return fallback;
+            }
+        }
+        return null;
     }
 
     private static void validateMaterialIndices(

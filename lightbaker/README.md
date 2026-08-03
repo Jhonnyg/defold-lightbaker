@@ -14,8 +14,8 @@ the conventions used by the official Spine and Rive integrations:
 
 The runtime extension registers the compact `.lightmapc` metadata resource and
 exposes `lightbaker.get()`. Baking is a host build operation and tinygltf,
-xatlas, and Embree are linked only into the packaged host executable, never
-into the game runtime.
+xatlas, Embree, and OIDN are packaged only with the host executable, never with
+the game runtime.
 
 Build the current host tool from the project root:
 
@@ -53,8 +53,25 @@ segment-aware include/exclude filters. LB-023 extracts point, directional,
 spot, and ambient light component instances using the engine's existing `Data`
 format and normalization rules. LB-024 parses Bob's compiled `Rig.MeshSet`
 outputs and maps imported PBR factors, emissive properties, alpha settings and
-double-sided state into the bake interchange material. Source texture indices
-are retained for LB-050. LB-025 adds all traversed source resources and all
+double-sided state into the bake interchange material. LB-050 resolves
+base-color and emissive images from each Defold model component's per-slot
+texture assignments (or an explicit `.lightmap` override), decodes them to the
+bake interchange, and samples UV0 during indirect lighting and alpha-mask
+visibility. Imported glTF images are retained as metadata but are not treated
+as runtime textures unless the model component assigns the image resource.
+The minimal fixture demonstrates this path on its `TexturedBlock` material
+slot: `minimal.model` assigns Defold's built-in logo to `base_color`, and the
+block's sample material uses the same UV0 texture at runtime. Rebaking
+`fixtures/minimal/minimal.lightmap` therefore includes the logo colors in
+direct and bounced lighting without relying on an embedded glTF image.
+LB-051 feeds the linear HDR atlas through OIDN 2.4.1's dedicated `RTLightmap`
+filter before chart dilation. A `denoise_iterations` value of zero disables
+denoising; any positive value enables one OIDN pass and controls the UV-aware
+bilateral fallback passes. Host diagnostics report `oidn-rtlightmap`,
+`bilateral-fallback`, or `disabled` so degraded bakes are visible.
+The minimal fixture includes `minimal_oidn.lightmap` and
+`minimal_no_denoise.lightmap` for a controlled one-sample A/B preview.
+LB-025 adds all traversed source resources and all
 compiled model-descriptor dependencies to the cacheable lightmap task.
 
 LB-026 through LB-028 flatten that data into the existing `BakeScene` protobuf,
@@ -91,8 +108,11 @@ to the compiled path (for example
 sets `texture0` and `lightmap_scale_offset` for every metadata mapping.
 
 In the Editor, `.lightmap` resources have a typed settings form for the
-collection, atlas, bake, environment, and UV policy. Component filters and
-material overrides remain editable in the text view. The Assets context menu
+collection, atlas, bake, and UV policy. Ambient illumination is authored with
+Defold Ambient Light components in the collection. The atlas controls follow
+the selected sizing mode, invalid values are reported before baking, and reset
+buttons restore protobuf defaults. Component filters and material overrides
+remain editable in the text view. The Assets context menu
 provides **Bake Lightmaps**, **Generate Lightmap UVs** for selected GLBs, and
 **Bake and Show Lightmap Preview** for one descriptor. Generated UV geometry is
 written to a sibling `_lightmapped.glb`; the source is never overwritten. A

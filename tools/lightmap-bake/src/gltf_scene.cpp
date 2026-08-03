@@ -276,12 +276,18 @@ namespace lightbaker
             return false;
         scene->triangles.clear();
         scene->materials.clear();
+        scene->textures.clear();
         for (const tinygltf::Material& input : model.materials)
         {
             Material material;
             const std::vector<double>& color = input.pbrMetallicRoughness.baseColorFactor;
             if (color.size() >= 3)
-                material.base_color = {static_cast<float>(color[0]), static_cast<float>(color[1]), static_cast<float>(color[2])};
+                material.base_color = {
+                    static_cast<float>(color[0]),
+                    static_cast<float>(color[1]),
+                    static_cast<float>(color[2]),
+                    color.size() >= 4 ? static_cast<float>(color[3]) : 1.0f
+                };
             if (input.emissiveFactor.size() >= 3)
                 material.emissive = {static_cast<float>(input.emissiveFactor[0]), static_cast<float>(input.emissiveFactor[1]), static_cast<float>(input.emissiveFactor[2])};
             material.double_sided = input.doubleSided;

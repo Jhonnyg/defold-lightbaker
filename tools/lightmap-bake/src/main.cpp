@@ -1,4 +1,5 @@
 #include "baker.h"
+#include "denoiser.h"
 #include "gltf_scene.h"
 #include "proto_scene.h"
 #include "uv_atlas.h"
@@ -320,6 +321,7 @@ namespace
             << ",\"covered_texels\":" << result.covered_texels
             << ",\"overlap_texels\":" << result.overlap_texels
             << ",\"traced_rays\":" << result.traced_rays
+            << ",\"denoiser\":\"" << result.denoiser << "\""
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
         return 0;
     }
@@ -375,6 +377,7 @@ namespace
             << ",\"covered_texels\":" << result.covered_texels
             << ",\"overlap_texels\":" << result.overlap_texels
             << ",\"traced_rays\":" << result.traced_rays
+            << ",\"denoiser\":\"" << result.denoiser << "\""
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
         return 0;
     }
@@ -403,8 +406,15 @@ int main(int argc, char** argv)
         const lightbaker::Vec3 normal = lightbaker::Normalize({0.0f, 2.0f, 0.0f});
         if (std::abs(normal.y - 1.0f) > 1.0e-6f)
             return 1;
+        std::string error;
+        if (!lightbaker::DenoiserSelfTest(&error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
         std::cout << "{\"tool\":\"" << TOOL_NAME << "\",\"version\":\""
-                  << LIGHTMAP_BAKE_VERSION << "\",\"status\":\"ok\",\"backend\":\"embree\"}\n";
+                  << LIGHTMAP_BAKE_VERSION << "\",\"status\":\"ok\",\"backend\":\"embree\""
+                  << ",\"denoiser\":\"" << lightbaker::PreferredDenoiser() << "\"}\n";
         return 0;
     }
     if (command == "--inspect-glb" && argc == 3)

@@ -25,9 +25,12 @@ transforms. Collection and hierarchy cycles are reported as build errors.
 LB-023 extracts point, directional, spot, and ambient light components from the
 traversed scene. Lights retain the existing engine `Data` payload with the same
 normalization and tags as `LightBuilder`; no parallel light representation is
-introduced. LB-024 resolves filtered models through Bob's compiled
+introduced. Ambient illumination must therefore be authored with a Defold
+Ambient Light component in the collection; `.lightmap` has no duplicate
+environment setting. LB-024 resolves filtered models through Bob's compiled
 `Rig.MeshSet`, preserving mesh/material indices and mapping PBR material factors
-into `BakeMaterial`; source texture indices remain deferred to LB-050. LB-025
+into `BakeMaterial`. LB-050 combines those factors with texture resources
+assigned by the Defold model component. LB-025
 records every traversed source and compiled model dependency. Results are sorted
 by canonical component path.
 
@@ -46,8 +49,17 @@ linear; base color has four components and emissive color has three. A builder
 must reject malformed vector lengths and multiple overrides that target the
 same component and slot. Imported opaque and masked materials map directly to
 the V1 bake schema. Blended materials require an override to opaque or masked.
-Texture indices and external paths are retained, but texture pixel extraction
-remains LB-050 work.
+LB-050 gives an explicit `base_color_texture` override highest priority, then
+uses per-material-slot model component texture assignments. Base-color sampler
+names containing `base`, `albedo`, `diffuse`, or `color` are preferred; when no
+semantic name exists, the first texture that is not a lightmap, normal,
+metallic/roughness, occlusion, or emissive map is used. Emissive assignments use
+sampler names containing `emissive` or `emission`. Embedded glTF images are not
+used automatically because Defold does not bind them at runtime. PNG and JPEG
+resources are decoded to RGBA8, sampled through `TEXCOORD_0` in sRGB space, and
+use the matching Defold material sampler's repeat, mirrored-repeat, or clamp
+address mode. They participate in diffuse bounces. Masked alpha also affects
+receiver coverage and ray visibility. Blended materials remain unsupported.
 
 ## UV generation
 
@@ -75,7 +87,8 @@ Building `scene.lightmap` emits:
   Defold's normal texture pipeline.
 - `scene_lightmap_preview.png`, a tone-mapped image for Editor inspection.
 - `scene_lightmap_diagnostics.json`, including triangle, covered-texel,
-  overlap-texel, and traced-ray counts reported by the host baker.
+  overlap-texel, traced-ray, and selected denoiser information reported by the
+  host baker.
 
 The native `lightmapc` resource preloads and retains the compiled texture. The
 Lua `lightbaker.get(path_or_hash)` API returns a copied metadata table suitable

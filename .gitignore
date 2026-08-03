@@ -3,6 +3,11 @@
 /build
 /lightbaker/plugins/bin/*/lightmap-bake
 /lightbaker/plugins/bin/*/lightmap-bake.exe
+/lightbaker/plugins/bin/*/*.dylib
+/lightbaker/plugins/bin/*/*.so
+/lightbaker/plugins/bin/*/*.so.*
+/lightbaker/plugins/bin/*/*.dll
+/lightbaker/plugins/bin/*/cmake
 .externalToolBuilders
 .DS_Store
 Thumbs.db

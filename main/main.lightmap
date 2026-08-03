@@ -11,11 +11,5 @@ bake {
   samples_per_texel: 64
   max_bounces: 2
 }
-environment {
-  color: 1.0
-  color: 1.0
-  color: 1.0
-  intensity: 0.0
-}
 uv_generation: UV_GENERATION_MODE_GENERATE_MISSING
 include_component_paths: "/go3#model"

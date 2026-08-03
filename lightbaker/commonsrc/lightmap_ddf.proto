@@ -57,16 +57,11 @@ message LightmapBakeSettings
     optional uint32 samples_per_texel = 1 [default = 64];
     optional uint32 max_bounces = 2 [default = 2];
     optional uint32 random_seed = 3 [default = 1];
+    // Zero disables denoising. A positive value enables one OIDN RTLightmap
+    // pass and controls the number of UV-aware bilateral passes used only if
+    // OIDN is unavailable or fails.
     optional uint32 denoise_iterations = 4 [default = 2];
     optional float firefly_clamp = 5 [default = 32.0];
-}
-
-message EnvironmentSettings
-{
-    // Linear RGB. Omission means white; intensity defaults to zero so the
-    // environment contributes nothing unless explicitly enabled.
-    repeated float color = 1 [packed = true];
-    optional float intensity = 2 [default = 0.0];
 }
 
 message MaterialOverride
@@ -104,7 +99,10 @@ message LightmapDesc
 
     optional AtlasSettings atlas = 3;
     optional LightmapBakeSettings bake = 4;
-    optional EnvironmentSettings environment = 5;
+    // Ambient illumination is authored with Defold Ambient Light components
+    // in the source collection and extracted with every other engine light.
+    reserved 5;
+    reserved "environment";
     optional UvGenerationMode uv_generation = 6
         [default = UV_GENERATION_MODE_REQUIRE_EXISTING];
 
