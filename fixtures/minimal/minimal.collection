@@ -65,7 +65,7 @@ embedded_instances {
   "    fields {\\n"
   "      key: \\\"intensity\\\"\\n"
   "      value {\\n"
-  "        number: 4.0\\n"
+  "        number: 3.0\\n"
   "      }\\n"
   "    }\\n"
   "    fields {\\n"
@@ -81,8 +81,8 @@ embedded_instances {
   ""
   position {
     x: -0.069322
-    y: 2.5
-    z: -1.346473
+    y: 3.280913
+    z: -1.976472
   }
 }
 embedded_instances {
@@ -100,15 +100,23 @@ embedded_instances {
   "      key: \\\"color\\\"\\n"
   "      value {\\n"
   "        list {\\n"
-  "          values { number: 1.0 }\\n"
-  "          values { number: 1.0 }\\n"
-  "          values { number: 1.0 }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
+  "          values {\\n"
+  "            number: 1.0\\n"
+  "          }\\n"
   "        }\\n"
   "      }\\n"
   "    }\\n"
   "    fields {\\n"
   "      key: \\\"intensity\\\"\\n"
-  "      value { number: 0.03 }\\n"
+  "      value {\\n"
+  "        number: 0.03\\n"
+  "      }\\n"
   "    }\\n"
   "  }\\n"
   "}\\n"

@@ -49,9 +49,9 @@ UVs or failed bakes.
 ## Test scenes
 
 - `/fixtures/minimal/minimal.collection` is the deterministic development
-  fixture. It contains an open room, a blocking box, point and ambient lights,
-  authored `TEXCOORD_1`, and a checked-in First Cut lightmap. Its smaller block
-  assigns Defold's built-in logo to the `base_color` sampler in the model component,
+  fixture. It contains an open room, a tall narrow box, a textured sphere,
+  point and ambient lights, authored `TEXCOORD_1`, and a checked-in First Cut
+  lightmap. The sphere assigns Defold's built-in logo to the `base_color` sampler,
   demonstrating that the runtime shader and LB-050 baker use the same explicit
   Defold texture assignment instead of an image embedded in the glTF.
 - `/main/main.collection` contains the larger Sponza integration scene. Its GLB
@@ -67,7 +67,7 @@ main_collection = /fixtures/minimal/minimal.collectionc
 
 The sample material defaults to baked-only mode. Its `lightmap_params.x` value
 selects dynamic-only (`0`), baked-only (`1`), or additive dynamic+baked (`2`).
-Rebake `fixtures/minimal/minimal.lightmap` to compare the logo-colored block and
+Rebake `fixtures/minimal/minimal.lightmap` to compare the logo-colored sphere and
 its texture-driven indirect color bleeding against the red and green walls.
 For an intentionally noisy OIDN A/B test, bake both
 `fixtures/minimal/minimal_oidn.lightmap` and

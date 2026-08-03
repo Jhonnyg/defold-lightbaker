@@ -14,3 +14,8 @@ under `build/default/fixtures/minimal/` should report `oidn-rtlightmap` and
 
 The original `minimal.lightmap` remains the runtime fixture used by
 `minimal.collection` and the automated Bob pipeline test.
+
+The Cornell geometry contains a logo-textured sphere at the front-right and a
+tall, narrow white box at the back-left. Both have authored non-overlapping
+lightmap UVs; rebake after changing the geometry to refresh the checked-in
+preview textures.

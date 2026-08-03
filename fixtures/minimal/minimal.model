@@ -1,5 +1,5 @@
 mesh: "/fixtures/minimal/minimal.gltf"
-name: "RoomAndBlock"
+name: "RoomSphereAndBox"
 materials {
   name: "FixtureMaterial"
   material: "/lightbaker/assets/lightmapped.material"
@@ -25,7 +25,7 @@ materials {
   }
 }
 materials {
-  name: "TexturedBlock"
+  name: "TexturedSphere"
   material: "/fixtures/minimal/textured_block.material"
   textures {
     sampler: "lightmap"

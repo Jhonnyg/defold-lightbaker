@@ -308,7 +308,7 @@ public final class LightmapPluginVerifier {
                 .getMethod("getTexturesList")
                 .invoke(bakeScene);
         require(bakeTextures.size() == 1,
-                "Expected the textured block's model-component texture only");
+                "Expected the textured sphere's model-component texture only");
         Object extractedTexture = bakeTextures.get(0);
         ByteString extractedPixels = (ByteString) extractedTexture.getClass()
                 .getMethod("getPixels").invoke(extractedTexture);
@@ -317,17 +317,17 @@ public final class LightmapPluginVerifier {
                                 .invoke(extractedTexture)) == 256
                         && ((String) extractedTexture.getClass().getMethod("getResourcePath")
                                 .invoke(extractedTexture)).endsWith("logo/logo_256.png"),
-                "Textured block image was not decoded from its Defold model assignment");
-        Object texturedBlockMaterial = ((List<?>) bakeScene.getClass()
+                "Textured sphere image was not decoded from its Defold model assignment");
+        Object texturedSphereMaterial = ((List<?>) bakeScene.getClass()
                 .getMethod("getMaterialsList").invoke(bakeScene)).get(3);
-        require((Boolean) texturedBlockMaterial.getClass()
-                        .getMethod("hasBaseColorBinding").invoke(texturedBlockMaterial),
-                "Textured block image was not bound to the bake material");
-        Object blockBinding = texturedBlockMaterial.getClass()
-                .getMethod("getBaseColorBinding").invoke(texturedBlockMaterial);
-        require(blockBinding.getClass().getMethod("getWrapU").invoke(blockBinding)
+        require((Boolean) texturedSphereMaterial.getClass()
+                        .getMethod("hasBaseColorBinding").invoke(texturedSphereMaterial),
+                "Textured sphere image was not bound to the bake material");
+        Object sphereBinding = texturedSphereMaterial.getClass()
+                .getMethod("getBaseColorBinding").invoke(texturedSphereMaterial);
+        require(sphereBinding.getClass().getMethod("getWrapU").invoke(sphereBinding)
                         .toString().contains("CLAMP_TO_EDGE"),
-                "Textured block did not inherit its Defold material sampler settings");
+                "Textured sphere did not inherit its Defold material sampler settings");
         Object bakeMesh = ((List<?>) bakeScene.getClass()
                 .getMethod("getMeshesList")
                 .invoke(bakeScene)).get(0);
@@ -352,7 +352,7 @@ public final class LightmapPluginVerifier {
         require(materials.size() == 4,
                 "Expected white, red, green, and textured fixture materials");
         List<String> expectedSlots = Arrays.asList(
-                "FixtureMaterial", "RedWall", "GreenWall", "TexturedBlock");
+                "FixtureMaterial", "RedWall", "GreenWall", "TexturedSphere");
         List<List<Float>> expectedColors = Arrays.asList(
                 Arrays.asList(0.8f, 0.8f, 0.8f, 1.0f),
                 Arrays.asList(0.63f, 0.065f, 0.05f, 1.0f),

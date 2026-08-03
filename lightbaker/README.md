@@ -59,9 +59,9 @@ texture assignments (or an explicit `.lightmap` override), decodes them to the
 bake interchange, and samples UV0 during indirect lighting and alpha-mask
 visibility. Imported glTF images are retained as metadata but are not treated
 as runtime textures unless the model component assigns the image resource.
-The minimal fixture demonstrates this path on its `TexturedBlock` material
+The minimal fixture demonstrates this path on its `TexturedSphere` material
 slot: `minimal.model` assigns Defold's built-in logo to `base_color`, and the
-block's sample material uses the same UV0 texture at runtime. Rebaking
+sphere's sample material uses the same UV0 texture at runtime. Rebaking
 `fixtures/minimal/minimal.lightmap` therefore includes the logo colors in
 direct and bounced lighting without relying on an embedded glTF image.
 LB-051 feeds the linear HDR atlas through OIDN 2.4.1's dedicated `RTLightmap`
