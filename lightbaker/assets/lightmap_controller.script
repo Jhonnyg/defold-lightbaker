@@ -6,6 +6,22 @@ local function component_url(component_path)
     return msg.url(nil, game_object, component)
 end
 
+local function set_scale_offset(url, model)
+    if model.batchable then
+        -- Instance attributes are omitted from Defold's model batch hash.
+        go.set(url, "lightmap_scale_offset", model.scale_offset)
+        return
+    end
+
+    -- Defold currently applies a dynamic instance attribute only to the first
+    -- render item of a multi-material model. Use a component-wide uniform for
+    -- those models. Older custom materials can retain the original uniform.
+    local ok = pcall(go.set, url, "lightmap_scale_offset_fallback", model.scale_offset)
+    if not ok then
+        go.set(url, "lightmap_scale_offset", model.scale_offset)
+    end
+end
+
 function init(self)
     if self.lightmap == hash("") then
         return
@@ -15,9 +31,15 @@ function init(self)
         print("Lightbaker: using the model's preview texture; compiled lightmap is unavailable: " .. data)
         return
     end
-    for _, model in ipairs(data.models) do
-        local url = component_url(model.component_path)
-        go.set(url, "texture0", data.texture)
-        go.set(url, "lightmap_scale_offset", model.scale_offset)
+    -- Each batch shares one atlas texture. lightmap_scale_offset is an instance
+    -- vertex attribute, so compatible models may share a render batch even
+    -- though every instance has a different UV transform.
+    local batches = data.batches or {{texture = data.texture, models = data.models}}
+    for _, batch in ipairs(batches) do
+        for _, model in ipairs(batch.models) do
+            local url = component_url(model.component_path)
+            go.set(url, "texture0", batch.texture)
+            set_scale_offset(url, model)
+        end
     end
 end

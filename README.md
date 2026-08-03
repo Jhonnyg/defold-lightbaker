@@ -88,8 +88,9 @@ This cut intentionally supports static, indexed triangle primitives only. Its
 standalone `--bake` path still uses material factors; the Bob `BakeScene` path
 added in LB-050 also supports PNG/JPEG base-color and emissive textures plus
 masked alpha from Defold model-component assignments. Skinned meshes, morph
-targets, blended/transmissive materials, multiple atlases, instanced reuse, and
-the full metallic-roughness material model remain outside this pass. The Bob/editor orchestration
+targets, blended/transmissive materials, primitive-level atlas splitting,
+instanced lightmap reuse, and the full metallic-roughness material model remain
+outside this pass. The Bob/editor orchestration
 that emits the LB-003 bake-scene and invokes this executable belongs to the next
 cut; First Cut light data is supplied through the command line.
 
@@ -121,6 +122,18 @@ LB-026 through LB-032 complete the Cut 2 path: Bob emits the existing
 atlas with Defold's texture pipeline, writes runtime model mappings, and ships a
 native `.lightmapc` resource, Lua controller, reusable lightmapped material,
 and host-artifact packaging script.
+
+LB-052 partitions the canonical model-component list with the Atlas form's
+**Models Per Atlas** setting. Zero keeps one atlas; positive values emit one
+compiled texture, preview, and diagnostics file per batch. Atlas zero retains
+the existing filenames, while later atlases use `_lightmap_1`, `_lightmap_2`,
+and so on. LB-053 stores those groups as runtime batches, preloads all atlas
+textures, and applies each shared texture to its model mappings together. The
+reusable lightmapped material moves the UV scale/offset into a per-instance
+vertex attribute, so it does not split otherwise-compatible model render
+batches. Multi-render-item model components use a uniform fallback because the
+engine currently applies dynamic instance attributes only to the first render
+item.
 
 Build and verify the complete Bob bake path with:
 

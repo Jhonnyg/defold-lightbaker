@@ -236,7 +236,8 @@ namespace lightbaker
             }
 
             bool Intersect(const Vec3& origin, const Vec3& direction, float near_distance,
-                           float far_distance, SurfaceHit* hit) const
+                           float far_distance, SurfaceHit* hit,
+                           bool cull_back_faces = true) const
             {
                 float cursor = near_distance;
                 for (size_t attempt = 0; attempt <= m_Input->triangles.size(); ++attempt)
@@ -274,7 +275,7 @@ namespace lightbaker
                     const Material& material = m_Input->materials[
                         std::min<size_t>(triangle.material, m_Input->materials.size() - 1)];
                     const bool back_facing = Dot(normal, direction) > 0.0f;
-                    if ((back_facing && !material.double_sided) ||
+                    if ((cull_back_faces && back_facing && !material.double_sided) ||
                         IsMasked(*m_Input, triangle.material, uv))
                     {
                         cursor = query.ray.tfar + std::max(1.0e-5f, query.ray.tfar * 1.0e-5f);
@@ -297,7 +298,10 @@ namespace lightbaker
                           float far_distance) const
             {
                 SurfaceHit hit;
-                return Intersect(origin, direction, near_distance, far_distance, &hit);
+                // Shadow casters are opaque from either side. This is also
+                // important at contact points, where the receiver's normal
+                // offset may place the ray just inside a closed caster.
+                return Intersect(origin, direction, near_distance, far_distance, &hit, false);
             }
 
         private:
@@ -318,6 +322,10 @@ namespace lightbaker
             for (size_t triangle_index = 0; triangle_index < scene.triangles.size(); ++triangle_index)
             {
                 const Triangle& triangle = scene.triangles[triangle_index];
+                // Multi-atlas scenes retain every triangle for visibility, but
+                // rasterize only the receivers assigned to this atlas.
+                if (!triangle.receives_lightmap)
+                    continue;
                 Vec2 uv[3];
                 for (size_t corner = 0; corner < 3; ++corner)
                 {
@@ -666,6 +674,59 @@ namespace lightbaker
             }
         }
         Dilate(options.width, options.height, options.padding, &result->valid, &result->irradiance);
+        return true;
+    }
+
+    bool ShadowVisibilitySelfTest(std::string* error)
+    {
+        Scene scene;
+        scene.materials.emplace_back();
+        scene.bounds_min = {-1.0f, 0.0f, -1.0f};
+        scene.bounds_max = {1.0f, 2.0f, 1.0f};
+
+        Triangle receiver;
+        receiver.position[0] = {-1.0f, 0.0f, -1.0f};
+        receiver.position[1] = {1.0f, 0.0f, -1.0f};
+        receiver.position[2] = {0.0f, 0.0f, 1.0f};
+        receiver.lightmap_uv[0] = {0.0f, 0.0f};
+        receiver.lightmap_uv[1] = {1.0f, 0.0f};
+        receiver.lightmap_uv[2] = {0.5f, 1.0f};
+        for (Vec3& normal : receiver.normal)
+            normal = {0.0f, 1.0f, 0.0f};
+        scene.triangles.push_back(receiver);
+
+        // The light sees the back face of this single-sided triangle. It must
+        // still block a visibility ray, even though a bounce ray would ignore it.
+        Triangle occluder;
+        occluder.position[0] = {-1.0f, 1.0f, -1.0f};
+        occluder.position[1] = {0.0f, 1.0f, 1.0f};
+        occluder.position[2] = {1.0f, 1.0f, -1.0f};
+        for (Vec3& normal : occluder.normal)
+            normal = {0.0f, 1.0f, 0.0f};
+        scene.triangles.push_back(occluder);
+
+        Light light;
+        light.type = LightType::Point;
+        light.position = {0.0f, 2.0f, 0.0f};
+        light.intensity = 1.0f;
+        light.range = 10.0f;
+
+        BakeOptions options;
+        options.width = 1;
+        options.height = 1;
+        options.samples = 1;
+        options.bounces = 0;
+        options.padding = 0;
+        options.denoise_iterations = 0;
+
+        BakeResult result;
+        if (!Bake(scene, {light}, options, &result, error))
+            return false;
+        if (result.irradiance.size() != 1 || Luminance(result.irradiance[0]) > 1.0e-6f)
+        {
+            *error = "two-sided shadow visibility self-test failed";
+            return false;
+        }
         return true;
     }
 

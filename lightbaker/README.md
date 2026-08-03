@@ -71,6 +71,18 @@ bilateral fallback passes. Host diagnostics report `oidn-rtlightmap`,
 `bilateral-fallback`, or `disabled` so degraded bakes are visible.
 The minimal fixture includes `minimal_oidn.lightmap` and
 `minimal_no_denoise.lightmap` for a controlled one-sample A/B preview.
+LB-052 adds component-level multi-atlas partitioning through
+`atlas.max_models_per_atlas`. The canonical model order is split into stable
+batches, but every host bake retains all scene geometry for visibility. Atlas
+zero keeps `_lightmap.texturec`; later textures and previews use indexed names
+such as `_lightmap_1.texturec` and `_lightmap_1_preview.png`.
+LB-053 exposes those atlas groups as `lightbaker.get(...).batches`. The native
+resource retains every texture and the reusable controller applies mappings in
+atlas order. Its UV transform is an instance vertex attribute rather than a
+uniform, allowing single-render-item models with matching mesh/material/atlas
+state to instance. Multi-render-item components use a correct uniform fallback
+and do not instance when their transforms differ. The legacy flat Lua fields
+continue to mirror atlas zero.
 LB-025 adds all traversed source resources and all
 compiled model-descriptor dependencies to the cacheable lightmap task.
 
@@ -105,7 +117,9 @@ Attach `lightbaker/assets/lightmap_controller.script`, set its `lightmap` hash
 to the compiled path (for example
 `/fixtures/minimal/minimal.lightmapc`), and use
 `lightbaker/assets/lightmapped.material` on included models. The controller
-sets `texture0` and `lightmap_scale_offset` for every metadata mapping.
+sets `texture0` and `lightmap_scale_offset` for every metadata mapping. Models
+are grouped by shared atlas texture; they still require compatible model
+materials and render state for Defold to combine their draw work.
 
 In the Editor, `.lightmap` resources have a typed settings form for the
 collection, atlas, bake, and UV policy. Ambient illumination is authored with

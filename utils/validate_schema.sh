@@ -11,6 +11,7 @@ LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
 OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_oidn.lightmap"
 NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_no_denoise.lightmap"
 STRESS_LIGHTMAP_FIXTURE="${REPO_ROOT}/main/main.lightmap"
+MULTI_ATLAS_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/traversal/multi_atlas.lightmap"
 
 SDK_ROOT="${1:-${DYNAMO_HOME:-}}"
 if [[ -z "${SDK_ROOT}" ]]; then
@@ -167,5 +168,7 @@ round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${NO_DENOISE_LIGHTMAP_FIXTURE}" minimal-no-denoise-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${STRESS_LIGHTMAP_FIXTURE}" stress-lightmap
+round_trip dmLightbakerDDF.LightmapDesc \
+    "${LIGHTMAP_SCHEMA}" "${MULTI_ATLAS_LIGHTMAP_FIXTURE}" multi-atlas-lightmap
 
 echo "Validated protobuf/DDF bindings, native runtime sources, generated Java bindings, and bake/lightmap fixtures"

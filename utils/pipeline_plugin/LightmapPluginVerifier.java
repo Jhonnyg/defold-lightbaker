@@ -221,6 +221,27 @@ public final class LightmapPluginVerifier {
                 "Reusable lightmap controller did not produce a script task");
     }
 
+    private static void verifyInstancedLightmapMaterial(Project project) throws Exception {
+        IResource material = project.getResource("lightbaker/assets/lightmapped.material");
+        IResource vertexProgram = project.getResource("lightbaker/assets/lightmapped.vp");
+        require(material.exists() && vertexProgram.exists(),
+                "Missing reusable lightmapped material assets");
+        String materialText = new String(material.getContent(), StandardCharsets.UTF_8);
+        String vertexText = new String(vertexProgram.getContent(), StandardCharsets.UTF_8);
+        require(materialText.contains("name: \"mtx_world\"")
+                        && materialText.contains("name: \"mtx_normal\"")
+                        && materialText.contains("name: \"lightmap_scale_offset\"")
+                        && materialText.contains(
+                                "name: \"lightmap_scale_offset_fallback\"")
+                        && materialText.contains("step_function: VERTEX_STEP_FUNCTION_INSTANCE"),
+                "Reusable lightmapped material is not configured for model instancing");
+        require(vertexText.contains("in highp mat4 mtx_world;")
+                        && vertexText.contains("in mediump mat4 mtx_normal;")
+                        && vertexText.contains("in mediump vec4 lightmap_scale_offset;")
+                        && vertexText.contains("lightmap_scale_offset_fallback"),
+                "Lightmapped vertex program does not consume the instance attributes");
+    }
+
     private static List<?> extractModels(
             Project project,
             ClassLoader pluginLoader,
@@ -591,6 +612,84 @@ public final class LightmapPluginVerifier {
         }
     }
 
+    private static void verifyMultiAtlas(
+            Project project,
+            Class<? extends Builder> builderClass) throws Exception {
+        IResource resource = project.getResource(
+                "fixtures/traversal/multi_atlas.lightmap");
+        require(resource.exists(), "Missing multi-atlas fixture");
+        Builder builder = builderClass.getDeclaredConstructor().newInstance();
+        builder.setProject(project);
+        Task task = builder.create(resource);
+        require(task.getOutputs().size() == 7,
+                "Two atlases must emit metadata plus two output triples");
+        require(task.output(1).getPath().endsWith("multi_atlas_lightmap.texturec")
+                        && task.output(4).getPath().endsWith(
+                                "multi_atlas_lightmap_1.texturec"),
+                "Multi-atlas texture output names are unstable");
+        require(task.output(2).getPath().endsWith("multi_atlas_lightmap_preview.png")
+                        && task.output(5).getPath().endsWith(
+                                "multi_atlas_lightmap_1_preview.png"),
+                "Multi-atlas preview output names are unstable");
+        // The primary minimal fixture has already built the shared mesh,
+        // material, shader, and texture dependencies used by traversal.
+        builder.build(task);
+        for (int atlasIndex = 0; atlasIndex < 2; atlasIndex++) {
+            int textureOutput = 1 + atlasIndex * 3;
+            require(task.output(textureOutput).getContent() != null
+                            && task.output(textureOutput).getContent().length > 0,
+                    "Multi-atlas builder emitted an empty texture");
+            require(task.output(textureOutput + 1).getContent() != null
+                            && task.output(textureOutput + 1).getContent().length > 8,
+                    "Multi-atlas builder emitted an empty preview");
+            String diagnostics = new String(
+                    task.output(textureOutput + 2).getContent(), StandardCharsets.UTF_8);
+            require(diagnostics.contains("\"status\":\"ok\"")
+                            && diagnostics.contains("\"denoiser\":\"disabled\""),
+                    "Multi-atlas diagnostics are incomplete: " + diagnostics);
+        }
+
+        ClassLoader pluginLoader = builderClass.getClassLoader();
+        Class<?> lightmapClass = Class.forName(
+                "com.defold.lightbaker.proto.LightmapDDF$Lightmap",
+                true,
+                pluginLoader);
+        Object runtime = lightmapClass.getMethod("parseFrom", byte[].class)
+                .invoke(null, (Object) task.output(0).getContent());
+        @SuppressWarnings("unchecked")
+        List<Object> atlases = (List<Object>) lightmapClass
+                .getMethod("getAtlasesList")
+                .invoke(runtime);
+        require(atlases.size() == 2, "Expected two runtime atlas batches");
+        List<String> expectedComponents = Arrays.asList(
+                "/nested/child#model",
+                "/nested/parent#model");
+        for (int atlasIndex = 0; atlasIndex < atlases.size(); atlasIndex++) {
+            Object atlas = atlases.get(atlasIndex);
+            String expectedTexture = atlasIndex == 0
+                    ? "/fixtures/traversal/multi_atlas_lightmap.texturec"
+                    : "/fixtures/traversal/multi_atlas_lightmap_1.texturec";
+            require(expectedTexture.equals(
+                            atlas.getClass().getMethod("getTexture").invoke(atlas)),
+                    "Runtime atlas references the wrong compiled texture");
+            @SuppressWarnings("unchecked")
+            List<Object> models = (List<Object>) atlas.getClass()
+                    .getMethod("getModelsList")
+                    .invoke(atlas);
+            require(models.size() == 1,
+                    "Models-per-atlas partitioning produced the wrong batch size");
+            Object model = models.get(0);
+            require(expectedComponents.get(atlasIndex).equals(
+                            model.getClass().getMethod("getComponentPath").invoke(model)),
+                    "Runtime atlas model order is not canonical");
+            require(((Integer) model.getClass().getMethod("getAtlasIndex").invoke(model))
+                            == atlasIndex,
+                    "Runtime model has the wrong atlas index");
+            require(!((Boolean) model.getClass().getMethod("getBatchable").invoke(model)),
+                    "Multi-material traversal fixture must use the uniform fallback");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         require(args.length == 1, "Expected the project root as the only argument");
         String root = Path.of(args[0]).toAbsolutePath().normalize().toString();
@@ -631,10 +730,10 @@ public final class LightmapPluginVerifier {
                                     "fixtures/minimal/textured_block.materialc")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_lightmap_preview.texturec")
+                                    "fixtures/minimal/minimal_oidn_lightmap_preview.texturec")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_lightmap_preview.png")
+                                    "fixtures/minimal/minimal_oidn_lightmap_preview.png")
                             && containsPathEnding(
                                     taskInputs,
                                     "builtins/assets/images/logo/logo_256.png"),
@@ -682,7 +781,7 @@ public final class LightmapPluginVerifier {
                     pluginLoader);
             Method parseFrom = lightmapClass.getMethod("parseFrom", byte[].class);
             Object runtime = parseFrom.invoke(null, (Object) output);
-            require(((Integer) lightmapClass.getMethod("getFormatVersion").invoke(runtime)) == 1,
+            require(((Integer) lightmapClass.getMethod("getFormatVersion").invoke(runtime)) == 2,
                     "Runtime metadata has the wrong format version");
             require("/fixtures/minimal/minimal_lightmap.texturec".equals(
                             lightmapClass.getMethod("getTexture").invoke(runtime)),
@@ -705,18 +804,23 @@ public final class LightmapPluginVerifier {
                             .getMethod("getLightmapScaleOffsetList")
                             .invoke(runtimeModel)).size() == 4,
                     "Runtime model mapping has an invalid scale/offset");
+            require(((List<?>) lightmapClass.getMethod("getAtlasesList")
+                            .invoke(runtime)).size() == 1,
+                    "Single-atlas metadata did not emit one runtime batch");
 
             verifyDiscovery(project, pluginLoader);
             verifySponzaMaterialExtraction(project, builderClass);
             verifyComponentTextureSelection(pluginLoader);
             verifyController(project);
+            verifyInstancedLightmapMaterial(project);
             verifySettingsValidation(builderClass, source);
             verifyDenoiserComparison(project, builderClass);
+            verifyMultiAtlas(project, builderClass);
 
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
             System.out.println(
-                    "Verified traversal, lights, texture-aware OIDN host bake, A/B denoiser fixtures, texture compilation, preview, diagnostics, runtime metadata, controller, settings validation and dependencies");
+                    "Verified traversal, lights, texture-aware OIDN host bake, multi-atlas runtime batches, texture compilation, preview, diagnostics, runtime metadata, controller, settings validation and dependencies");
         }
     }
 }

@@ -36,37 +36,81 @@ public final class BakeSceneAssembler {
     }
 
     public static final class Result {
-        private final BakeScene scene;
-        private final List<LightmapModel> runtimeModels;
-        private final int width;
-        private final int height;
+        public static final class Atlas {
+            private final int index;
+            private final BakeScene scene;
+            private final List<LightmapModel> runtimeModels;
+            private final int width;
+            private final int height;
 
-        private Result(
-                BakeScene scene,
-                List<LightmapModel> runtimeModels,
-                int width,
-                int height) {
-            this.scene = scene;
-            this.runtimeModels = Collections.unmodifiableList(
-                    new ArrayList<>(runtimeModels));
-            this.width = width;
-            this.height = height;
+            private Atlas(
+                    int index,
+                    BakeScene scene,
+                    List<LightmapModel> runtimeModels,
+                    int width,
+                    int height) {
+                this.index = index;
+                this.scene = scene;
+                this.runtimeModels = Collections.unmodifiableList(
+                        new ArrayList<>(runtimeModels));
+                this.width = width;
+                this.height = height;
+            }
+
+            public int getIndex() {
+                return index;
+            }
+
+            public BakeScene getScene() {
+                return scene;
+            }
+
+            public List<LightmapModel> getRuntimeModels() {
+                return runtimeModels;
+            }
+
+            public int getWidth() {
+                return width;
+            }
+
+            public int getHeight() {
+                return height;
+            }
         }
 
+        private final List<Atlas> atlases;
+
+        private Result(List<Atlas> atlases) {
+            this.atlases = Collections.unmodifiableList(new ArrayList<>(atlases));
+        }
+
+        public List<Atlas> getAtlases() {
+            return atlases;
+        }
+
+        public int getAtlasCount() {
+            return atlases.size();
+        }
+
+        public Atlas getAtlas(int index) {
+            return atlases.get(index);
+        }
+
+        // Compatibility accessors used by existing pipeline integrations.
         public BakeScene getScene() {
-            return scene;
+            return atlases.get(0).getScene();
         }
 
         public List<LightmapModel> getRuntimeModels() {
-            return runtimeModels;
+            return atlases.get(0).getRuntimeModels();
         }
 
         public int getWidth() {
-            return width;
+            return atlases.get(0).getWidth();
         }
 
         public int getHeight() {
-            return height;
+            return atlases.get(0).getHeight();
         }
     }
 
@@ -76,7 +120,40 @@ public final class BakeSceneAssembler {
             LightmapDesc descriptor,
             SceneDiscovery.Result discovery,
             List<ModelExtractor.ModelData> models) throws CompileExceptionError {
+        if (models.isEmpty()) {
+            throw error(owner, "Lightmap collection contains no included model components");
+        }
         int[] dimensions = atlasDimensions(descriptor.getAtlas());
+        int modelsPerAtlas = modelsPerAtlas(descriptor.getAtlas(), models.size());
+        int atlasCount = atlasCount(models.size(), modelsPerAtlas);
+        List<Result.Atlas> atlases = new ArrayList<>(atlasCount);
+        for (int atlasIndex = 0; atlasIndex < atlasCount; atlasIndex++) {
+            int firstModel = atlasIndex * modelsPerAtlas;
+            int lastModel = Math.min(models.size(), firstModel + modelsPerAtlas);
+            atlases.add(assembleAtlas(
+                    project,
+                    owner,
+                    descriptor,
+                    discovery,
+                    models,
+                    dimensions,
+                    atlasIndex,
+                    firstModel,
+                    lastModel));
+        }
+        return new Result(atlases);
+    }
+
+    private static Result.Atlas assembleAtlas(
+            Project project,
+            IResource owner,
+            LightmapDesc descriptor,
+            SceneDiscovery.Result discovery,
+            List<ModelExtractor.ModelData> models,
+            int[] dimensions,
+            int atlasIndex,
+            int firstModel,
+            int lastModel) throws CompileExceptionError {
         BakeScene.Builder scene = BakeScene.newBuilder()
                 .setFormatVersion(1)
                 .setSourceCollection(descriptor.getCollection())
@@ -90,21 +167,30 @@ public final class BakeSceneAssembler {
                     .setLight(light.getLight()));
         }
 
-        int gridColumns = Math.max(1, (int) Math.ceil(Math.sqrt(models.size())));
-        int gridRows = Math.max(1, (models.size() + gridColumns - 1) / gridColumns);
+        int receiverCount = lastModel - firstModel;
+        int gridColumns = Math.max(1, (int) Math.ceil(Math.sqrt(receiverCount)));
+        int gridRows = Math.max(1, (receiverCount + gridColumns - 1) / gridColumns);
         List<LightmapModel> runtimeModels = new ArrayList<>();
 
         for (int modelIndex = 0; modelIndex < models.size(); modelIndex++) {
             ModelExtractor.ModelData model = models.get(modelIndex);
-            float scaleU = 1.0f / gridColumns;
-            float scaleV = 1.0f / gridRows;
-            float offsetU = (modelIndex % gridColumns) * scaleU;
-            float offsetV = (modelIndex / gridColumns) * scaleV;
+            boolean receivesLightmap = modelIndex >= firstModel && modelIndex < lastModel;
+            int localModelIndex = modelIndex - firstModel;
+            float scaleU = receivesLightmap ? 1.0f / gridColumns : 1.0f;
+            float scaleV = receivesLightmap ? 1.0f / gridRows : 1.0f;
+            float offsetU = receivesLightmap
+                    ? (localModelIndex % gridColumns) * scaleU : 0.0f;
+            float offsetV = receivesLightmap
+                    ? (localModelIndex / gridColumns) * scaleV : 0.0f;
             float[] atlasTransform = { scaleU, scaleV, offsetU, offsetV };
-            runtimeModels.add(LightmapModel.newBuilder()
-                    .setComponentPath(model.getComponentPath())
-                    .addAllLightmapScaleOffset(floats(atlasTransform))
-                    .build());
+            if (receivesLightmap) {
+                runtimeModels.add(LightmapModel.newBuilder()
+                        .setComponentPath(model.getComponentPath())
+                        .addAllLightmapScaleOffset(floats(atlasTransform))
+                        .setAtlasIndex(atlasIndex)
+                        .setBatchable(isBatchable(model))
+                        .build());
+            }
 
             int materialBase = scene.getMaterialsCount();
             for (ModelExtractor.MaterialData material : model.getMaterials()) {
@@ -146,12 +232,39 @@ public final class BakeSceneAssembler {
                             .setComponentPath(model.getComponentPath())
                             .setMeshIndex(meshIndex)
                             .addAllWorldTransform(floats(toColumnMajor(worldTransform)))
+                            .setReceivesLightmap(receivesLightmap)
                             .addAllLightmapScaleOffset(floats(atlasTransform)));
                 }
             }
         }
         scene.addAllTextures(textures.getTextures());
-        return new Result(scene.build(), runtimeModels, dimensions[0], dimensions[1]);
+        return new Result.Atlas(
+                atlasIndex,
+                scene.build(),
+                runtimeModels,
+                dimensions[0],
+                dimensions[1]);
+    }
+
+    public static int atlasCount(AtlasSettings atlas, int modelCount) {
+        return atlasCount(modelCount, modelsPerAtlas(atlas, modelCount));
+    }
+
+    private static int atlasCount(int modelCount, int modelsPerAtlas) {
+        return Math.max(1, (modelCount + modelsPerAtlas - 1) / modelsPerAtlas);
+    }
+
+    private static int modelsPerAtlas(AtlasSettings atlas, int modelCount) {
+        int configured = atlas.getMaxModelsPerAtlas();
+        return configured == 0 ? Math.max(1, modelCount) : configured;
+    }
+
+    private static boolean isBatchable(ModelExtractor.ModelData model) {
+        int renderItems = 0;
+        for (Rig.Model node : model.getMeshSet().getModelsList()) {
+            renderItems += node.getMeshesCount();
+        }
+        return renderItems == 1;
     }
 
     private static BakeMesh createMesh(

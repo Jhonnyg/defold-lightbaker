@@ -285,6 +285,7 @@ namespace lightbaker
                 Triangle triangle;
                 triangle.material = mesh.material_index();
                 triangle.source = mesh.id();
+                triangle.receives_lightmap = instance.receives_lightmap();
                 if (triangle.material >= scene->materials.size())
                 {
                     *error = "BakeMesh references an invalid material: " + mesh.id();

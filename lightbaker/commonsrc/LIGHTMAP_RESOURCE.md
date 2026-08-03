@@ -41,6 +41,14 @@ area from world-space surface area and `texels_per_world_unit`, then packs one
 atlas no larger than `max_width` by `max_height`. Both modes apply
 `padding_texels` after chart packing.
 
+`max_models_per_atlas` enables LB-052 partitioning. Zero preserves the original
+single-atlas behavior. A positive value partitions the canonical component-path
+order into batches of at most that many model components. Every bake retains
+the complete scene as shadow/indirect occluders, while only the models assigned
+to that atlas are rasterized as receivers. The current partition unit is a
+model component; splitting one component's primitives across atlases remains a
+future packing improvement.
+
 ## Materials
 
 Material overrides select a component path and optionally one material slot.
@@ -79,7 +87,7 @@ policies automatically during Bob assembly remains follow-up work.
 
 ## Compiled outputs
 
-Building `scene.lightmap` emits:
+Building a single-atlas `scene.lightmap` emits:
 
 - `scene.lightmapc`, containing the atlas path, dimensions, canonical model
   component paths, and per-model UV scale/offset values.
@@ -90,9 +98,27 @@ Building `scene.lightmap` emits:
   overlap-texel, traced-ray, and selected denoiser information reported by the
   host baker.
 
-The native `lightmapc` resource preloads and retains the compiled texture. The
-Lua `lightbaker.get(path_or_hash)` API returns a copied metadata table suitable
-for `lightbaker/assets/lightmap_controller.script`.
+For multiple atlases, atlas zero keeps those names. Subsequent batches append
+their zero-based atlas index: `scene_lightmap_1.texturec`,
+`scene_lightmap_1_preview.png`, and `scene_lightmap_1_diagnostics.json`.
+`scene.lightmapc` contains an ordered `atlases` list, and each atlas owns its
+texture, dimensions, and model mappings. The original flat fields mirror atlas
+zero for compatibility.
+
+The native `lightmapc` resource preloads and retains every compiled texture.
+Lua `lightbaker.get(path_or_hash)` returns `batches`, each containing one atlas
+texture and its models. LB-053's controller applies mappings batch-by-batch so
+models sharing an atlas retain coherent texture/material state. The reusable
+material carries world/normal matrices and `lightmap_scale_offset` as instance
+vertex attributes. Defold therefore excludes the per-model UV transform from
+the render batch hash; single-render-item models with the same mesh, material,
+atlas, and remaining render state can use instanced rendering. Defold currently
+updates dynamic model attributes only on the first render item, so multi-render-
+item components use a component-wide uniform fallback and remain correct but
+split their batches when transforms differ. The original `texture`, `width`,
+`height`, and `models` keys mirror atlas zero.
 
 See `fixtures/minimal/minimal.lightmap` for a fixed-atlas example and
 `main/main.lightmap` for a texel-density Sponza configuration.
+`fixtures/traversal/multi_atlas.lightmap` forces two model components into two
+64×64 atlases for a fast pipeline test.

@@ -8,6 +8,7 @@ import java.util.Set;
 
 import com.defold.lightbaker.proto.LightmapDDF.AtlasSettings;
 import com.defold.lightbaker.proto.LightmapDDF.Lightmap;
+import com.defold.lightbaker.proto.LightmapDDF.LightmapAtlas;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapBakeSettings;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.defold.lightbaker.proto.LightmapDDF.MaterialOverride;
@@ -37,10 +38,11 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         outExt = ".lightmapc",
         isCacheble = true)
 public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
-    private static final int SUPPORTED_FORMAT_VERSION = 1;
+    private static final int SUPPORTED_DESCRIPTOR_FORMAT_VERSION = 1;
+    private static final int RUNTIME_FORMAT_VERSION = 2;
     // Bob does not include extension builder bytecode in task signatures.
     // Bump this whenever bake-scene assembly or output semantics change.
-    private static final String PIPELINE_REVISION = "6-oidn-rtlightmap";
+    private static final String PIPELINE_REVISION = "8-multi-atlas-instancing";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -51,10 +53,14 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                 .setName(params.name())
                 .addExtraCacheKey("lightbaker:" + PIPELINE_REVISION)
                 .addInput(input)
-                .addOutput(input.changeExt(params.outExt()))
-                .addOutput(input.changeExt("_lightmap.texturec"))
-                .addOutput(input.changeExt("_lightmap_preview.png"))
-                .addOutput(input.changeExt("_lightmap_diagnostics.json"));
+                .addOutput(input.changeExt(params.outExt()));
+        int atlasCount = BakeSceneAssembler.atlasCount(
+                descriptor.getAtlas(), discovery.getModelReferences().size());
+        for (int atlasIndex = 0; atlasIndex < atlasCount; atlasIndex++) {
+            taskBuilder.addOutput(input.changeExt(atlasTextureSuffix(atlasIndex)));
+            taskBuilder.addOutput(input.changeExt(atlasPreviewSuffix(atlasIndex)));
+            taskBuilder.addOutput(input.changeExt(atlasDiagnosticsSuffix(atlasIndex)));
+        }
 
         // Preserve ProtoBuilder behavior for collection and material-override
         // resources, then add the source files that traversal itself reads.
@@ -120,42 +126,57 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                 project, resource, descriptor, discovery, task);
         BakeSceneAssembler.Result assembled = BakeSceneAssembler.assemble(
                 project, resource, descriptor, discovery, models);
-        HostBaker.Result bake = HostBaker.bake(project, resource, assembled.getScene());
-        try {
-            TextureGenerator.GenerateResult texture = TextureGenerator.generate(
-                    bake.getHdr(), null, false);
-            TextureUtil.writeGenerateResultToResource(texture, task.output(1));
-        } catch (TextureGeneratorException exception) {
-            throw new CompileExceptionError(resource, 0,
-                    "Unable to compile baked HDR atlas: " + exception.getMessage(), exception);
-        }
-        task.output(2).setContent(bake.getPreview());
-        task.output(3).setContent(bake.getDiagnostics());
+        Lightmap.Builder runtime = Lightmap.newBuilder()
+                .setFormatVersion(RUNTIME_FORMAT_VERSION);
+        for (BakeSceneAssembler.Result.Atlas atlas : assembled.getAtlases()) {
+            int atlasIndex = atlas.getIndex();
+            HostBaker.Result bake = HostBaker.bake(project, resource, atlas.getScene());
+            try {
+                TextureGenerator.GenerateResult texture = TextureGenerator.generate(
+                        bake.getHdr(), null, false);
+                TextureUtil.writeGenerateResultToResource(
+                        texture, task.output(atlasOutputIndex(atlasIndex, 0)));
+            } catch (TextureGeneratorException exception) {
+                throw new CompileExceptionError(resource, 0,
+                        "Unable to compile baked HDR atlas " + atlasIndex + ": "
+                                + exception.getMessage(), exception);
+            }
+            task.output(atlasOutputIndex(atlasIndex, 1)).setContent(bake.getPreview());
+            task.output(atlasOutputIndex(atlasIndex, 2)).setContent(bake.getDiagnostics());
 
-        String texturePath = ResourceUtil.replaceExt(
-                descriptorPath(resource.getPath()),
-                ".lightmap",
-                "_lightmap.texturec");
-        Lightmap runtime = Lightmap.newBuilder()
-                .setFormatVersion(SUPPORTED_FORMAT_VERSION)
-                .setTexture(texturePath)
-                .setWidth(assembled.getWidth())
-                .setHeight(assembled.getHeight())
-                .addAllModels(assembled.getRuntimeModels())
-                .build();
-        task.output(0).setContent(runtime.toByteArray());
+            String texturePath = ResourceUtil.replaceExt(
+                    descriptorPath(resource.getPath()),
+                    ".lightmap",
+                    atlasTextureSuffix(atlasIndex));
+            LightmapAtlas runtimeAtlas = LightmapAtlas.newBuilder()
+                    .setTexture(texturePath)
+                    .setWidth(atlas.getWidth())
+                    .setHeight(atlas.getHeight())
+                    .addAllModels(atlas.getRuntimeModels())
+                    .build();
+            runtime.addAtlases(runtimeAtlas);
+            if (atlasIndex == 0) {
+                // Keep atlas zero in the original fields for older Lua/native
+                // consumers while the new runtime uses explicit batches.
+                runtime.setTexture(texturePath)
+                        .setWidth(atlas.getWidth())
+                        .setHeight(atlas.getHeight())
+                        .addAllModels(atlas.getRuntimeModels());
+            }
+        }
+        task.output(0).setContent(runtime.build().toByteArray());
     }
 
     private static void validate(IResource resource, LightmapDesc builder)
             throws CompileExceptionError {
-        if (builder.getFormatVersion() != SUPPORTED_FORMAT_VERSION) {
+        if (builder.getFormatVersion() != SUPPORTED_DESCRIPTOR_FORMAT_VERSION) {
             throw new CompileExceptionError(
                     resource,
                     0,
                     String.format(
                             "Unsupported lightmap format_version %d; expected %d",
                             builder.getFormatVersion(),
-                            SUPPORTED_FORMAT_VERSION));
+                            SUPPORTED_DESCRIPTOR_FORMAT_VERSION));
         }
 
         String collection = builder.getCollection();
@@ -219,5 +240,27 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
 
     private static String descriptorPath(String path) {
         return path.startsWith("/") ? path : "/" + path;
+    }
+
+    private static int atlasOutputIndex(int atlasIndex, int outputInAtlas) {
+        return 1 + atlasIndex * 3 + outputInAtlas;
+    }
+
+    private static String atlasTextureSuffix(int atlasIndex) {
+        return atlasIndex == 0
+                ? "_lightmap.texturec"
+                : "_lightmap_" + atlasIndex + ".texturec";
+    }
+
+    private static String atlasPreviewSuffix(int atlasIndex) {
+        return atlasIndex == 0
+                ? "_lightmap_preview.png"
+                : "_lightmap_" + atlasIndex + "_preview.png";
+    }
+
+    private static String atlasDiagnosticsSuffix(int atlasIndex) {
+        return atlasIndex == 0
+                ? "_lightmap_diagnostics.json"
+                : "_lightmap_" + atlasIndex + "_diagnostics.json";
     }
 }

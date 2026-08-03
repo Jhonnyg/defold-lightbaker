@@ -4,11 +4,14 @@ namespace dmLightbaker
 {
     static void Release(dmResource::HFactory factory, LightmapResource* resource)
     {
-        if (resource->m_Texture)
-            dmResource::Release(factory, resource->m_Texture);
+        for (uint32_t index = 0; index < resource->m_Textures.size(); ++index)
+        {
+            if (resource->m_Textures[index])
+                dmResource::Release(factory, resource->m_Textures[index]);
+        }
+        resource->m_Textures.clear();
         if (resource->m_DDF)
             dmDDF::FreeMessage(resource->m_DDF);
-        resource->m_Texture = 0;
         resource->m_DDF = 0;
     }
 
@@ -16,10 +19,22 @@ namespace dmLightbaker
             dmResource::HFactory factory,
             LightmapResource* resource)
     {
-        return dmResource::Get(
-                factory,
-                resource->m_DDF->m_Texture,
-                &resource->m_Texture);
+        const dmLightbakerDDF::Lightmap* ddf = resource->m_DDF;
+        const uint32_t atlas_count = ddf->m_Atlases.m_Count > 0
+                ? ddf->m_Atlases.m_Count : 1;
+        resource->m_Textures.reserve(atlas_count);
+        for (uint32_t index = 0; index < atlas_count; ++index)
+        {
+            const char* texture = ddf->m_Atlases.m_Count > 0
+                    ? ddf->m_Atlases[index].m_Texture : ddf->m_Texture;
+            void* texture_resource = 0;
+            dmResource::Result result = dmResource::Get(
+                    factory, texture, &texture_resource);
+            if (result != dmResource::RESULT_OK)
+                return result;
+            resource->m_Textures.push_back(texture_resource);
+        }
+        return dmResource::RESULT_OK;
     }
 
     static dmResource::Result Preload(const dmResource::ResourcePreloadParams* params)
@@ -27,7 +42,15 @@ namespace dmLightbaker
         dmLightbakerDDF::Lightmap* ddf = 0;
         if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
-        dmResource::PreloadHint(params->m_HintInfo, ddf->m_Texture);
+        if (ddf->m_Atlases.m_Count > 0)
+        {
+            for (uint32_t index = 0; index < ddf->m_Atlases.m_Count; ++index)
+                dmResource::PreloadHint(params->m_HintInfo, ddf->m_Atlases[index].m_Texture);
+        }
+        else
+        {
+            dmResource::PreloadHint(params->m_HintInfo, ddf->m_Texture);
+        }
         *params->m_PreloadData = ddf;
         return dmResource::RESULT_OK;
     }
@@ -74,9 +97,8 @@ namespace dmLightbaker
         LightmapResource* resource = (LightmapResource*) dmResource::GetResource(params->m_Resource);
         Release(params->m_Factory, resource);
         resource->m_DDF = replacement.m_DDF;
-        resource->m_Texture = replacement.m_Texture;
+        resource->m_Textures.swap(replacement.m_Textures);
         replacement.m_DDF = 0;
-        replacement.m_Texture = 0;
         dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
         return dmResource::RESULT_OK;
     }

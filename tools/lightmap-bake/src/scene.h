@@ -127,6 +127,7 @@ namespace lightbaker
         Vec2 lightmap_uv[3];
         uint32_t material = 0;
         std::string source;
+        bool receives_lightmap = true;
     };
 
     struct Scene

@@ -3,6 +3,8 @@
 
 #include <dmsdk/sdk.h>
 
+#include <vector>
+
 #include "lightmap_ddf.h"
 
 namespace dmLightbaker
@@ -10,9 +12,9 @@ namespace dmLightbaker
     struct LightmapResource
     {
         dmLightbakerDDF::Lightmap* m_DDF;
-        void* m_Texture;
+        std::vector<void*> m_Textures;
 
-        LightmapResource() : m_DDF(0), m_Texture(0) {}
+        LightmapResource() : m_DDF(0) {}
     };
 }
 

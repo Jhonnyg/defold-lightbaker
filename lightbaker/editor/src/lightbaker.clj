@@ -167,7 +167,13 @@
                  :label "Padding"
                  :type :integer
                  :minimum 0
-                 :optional true}]}
+                 :optional true}
+                {:path [:atlas :max-models-per-atlas]
+                 :label "Models Per Atlas"
+                 :type :integer
+                 :minimum 0
+                 :optional true
+                 :help "Zero uses one atlas. Positive values split the canonical model list into atlas batches."}]}
       {:title "Bake"
        :fields [{:path [:bake :samples-per-texel]
                  :label "Samples Per Texel"
@@ -207,6 +213,7 @@
                            [:atlas :max-width]
                            [:atlas :max-height]
                            [:atlas :padding-texels]
+                           [:atlas :max-models-per-atlas]
                            [:bake :samples-per-texel]
                            [:bake :max-bounces]
                            [:bake :random-seed]

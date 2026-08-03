@@ -407,6 +407,11 @@ int main(int argc, char** argv)
         if (std::abs(normal.y - 1.0f) > 1.0e-6f)
             return 1;
         std::string error;
+        if (!lightbaker::ShadowVisibilitySelfTest(&error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
         if (!lightbaker::DenoiserSelfTest(&error))
         {
             std::cerr << error << "\n";

@@ -50,6 +50,13 @@ message AtlasSettings
     optional uint32 max_height = 6 [default = 4096];
 
     optional uint32 padding_texels = 7 [default = 4];
+
+    // Maximum number of model components assigned to one atlas. Zero keeps
+    // the legacy behavior and places every included model in one atlas.
+    // Positive values partition the stable component-path order into multiple
+    // atlases. This gives projects an explicit first-pass control until the
+    // texel-density packer can split charts by measured packed area.
+    optional uint32 max_models_per_atlas = 8 [default = 0];
 }
 
 message LightmapBakeSettings
@@ -120,6 +127,21 @@ message LightmapModel
 {
     required string component_path = 1;
     repeated float lightmap_scale_offset = 2 [packed = true];
+    optional uint32 atlas_index = 3 [default = 0];
+
+    // True when the model component has one render item and can safely receive
+    // its UV transform through Defold's per-instance vertex-attribute path.
+    optional bool batchable = 4 [default = false];
+}
+
+// One runtime render batch. Models in the batch share a compiled atlas texture
+// and are emitted in canonical component-path order.
+message LightmapAtlas
+{
+    required string texture = 1 [(resource) = true];
+    required uint32 width = 2;
+    required uint32 height = 3;
+    repeated LightmapModel models = 4;
 }
 
 // Compiled runtime representation emitted by LB-028. Authoring/bake settings
@@ -127,8 +149,13 @@ message LightmapModel
 message Lightmap
 {
     required uint32 format_version = 1;
+
+    // Legacy atlas-0 fields retained for wire/API compatibility. New runtimes
+    // consume atlases and fall back to these fields for older resources.
     required string texture = 2 [(resource) = true];
     required uint32 width = 3;
     required uint32 height = 4;
     repeated LightmapModel models = 5;
+
+    repeated LightmapAtlas atlases = 6;
 }

@@ -13,6 +13,7 @@ namespace lightbaker
               const BakeOptions& options,
               BakeResult* result,
               std::string* error);
+    bool ShadowVisibilitySelfTest(std::string* error);
     bool WriteHdr(const std::string& path, const BakeResult& result, std::string* error);
     bool WritePreviewPng(const std::string& path, const BakeResult& result, std::string* error);
 }
