@@ -58,10 +58,12 @@ remains LB-050 work.
 Generated UV geometry is written to generated build outputs. Source GLBs are
 never overwritten.
 
-Cut 2 currently implements `REQUIRE_EXISTING`. If an included model lacks
-`TEXCOORD_1`, run the packaged baker's `--generate-uv` command and point the
-model at that generated GLB. Automatic descriptor-driven generation is part of
-LB-042.
+The Bob assembler currently implements `REQUIRE_EXISTING`. If an included
+model lacks `TEXCOORD_1`, select its source GLB in Assets and choose **Generate
+Lightmap UVs**, then point the model at the generated sibling
+`_lightmapped.glb`. The first Editor pass uses a 2048 resolution and four-texel
+padding. Applying the descriptor's `GENERATE_MISSING` and `REGENERATE_ALL`
+policies automatically during Bob assembly remains follow-up work.
 
 ## Compiled outputs
 
@@ -71,6 +73,9 @@ Building `scene.lightmap` emits:
   component paths, and per-model UV scale/offset values.
 - `scene_lightmap.texturec`, compiled from the baker's linear HDR output using
   Defold's normal texture pipeline.
+- `scene_lightmap_preview.png`, a tone-mapped image for Editor inspection.
+- `scene_lightmap_diagnostics.json`, including triangle, covered-texel,
+  overlap-texel, and traced-ray counts reported by the host baker.
 
 The native `lightmapc` resource preloads and retains the compiled texture. The
 Lua `lightbaker.get(path_or_hash)` API returns a copied metadata table suitable

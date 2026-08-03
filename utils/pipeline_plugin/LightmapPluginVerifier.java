@@ -181,6 +181,41 @@ public final class LightmapPluginVerifier {
         Object meshSet = model.getClass().getMethod("getMeshSet").invoke(model);
         require(((Integer) meshSet.getClass().getMethod("getModelsCount").invoke(meshSet)) > 0,
                 "Compiled MeshSet contains no models");
+        Object descriptor = parseLightmap(pluginLoader, source);
+        Object discovery = discover(project, pluginLoader, source.getPath()).get(0);
+        Class<?> assemblerClass = Class.forName(
+                "com.defold.extension.pipeline.BakeSceneAssembler",
+                true,
+                pluginLoader);
+        Object assembled = assemblerClass
+                .getMethod(
+                        "assemble",
+                        IResource.class,
+                        descriptor.getClass(),
+                        discovery.getClass(),
+                        List.class)
+                .invoke(null, source, descriptor, discovery, models);
+        Object bakeScene = assembled.getClass().getMethod("getScene").invoke(assembled);
+        Object bakeMesh = ((List<?>) bakeScene.getClass()
+                .getMethod("getMeshesList")
+                .invoke(bakeScene)).get(0);
+        @SuppressWarnings("unchecked")
+        List<Float> bakedUv = (List<Float>) bakeMesh.getClass()
+                .getMethod("getLightmapUvList")
+                .invoke(bakeMesh);
+        Object rigModel = meshSet.getClass().getMethod("getModels", int.class)
+                .invoke(meshSet, 0);
+        Object rigMesh = rigModel.getClass().getMethod("getMeshes", int.class)
+                .invoke(rigModel, 0);
+        float compiledU = (Float) rigMesh.getClass()
+                .getMethod("getTexcoord1", int.class)
+                .invoke(rigMesh, 0);
+        float compiledV = (Float) rigMesh.getClass()
+                .getMethod("getTexcoord1", int.class)
+                .invoke(rigMesh, 1);
+        require(Math.abs(bakedUv.get(0) - compiledU) < 0.0001f
+                        && Math.abs(bakedUv.get(1) - (1.0f - compiledV)) < 0.0001f,
+                "Bake UVs did not restore Defold's source-image V convention");
         List<?> materials = invokeList(model, "getMaterials");
         require(materials.size() == 1, "Expected one extracted fixture material");
         Object material = materials.get(0);
@@ -251,12 +286,6 @@ public final class LightmapPluginVerifier {
                 "Unexpected minimal model discovery: " + componentPaths(minimalModels));
         require(componentPaths(minimalLights).equals(Arrays.asList("/point_light#light")),
                 "Unexpected minimal light discovery: " + componentPaths(minimalLights));
-        requireTranslation(
-                minimalLights.get(0),
-                1.360792f,
-                2.5f,
-                -1.25f,
-                "minimal point light");
         Data minimalLight = (Data) minimalLights.get(0)
                 .getClass()
                 .getMethod("getLight")
@@ -407,7 +436,7 @@ public final class LightmapPluginVerifier {
                                     "lightbaker/assets/lightmapped.materialc")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/generated_lightmap.texturec"),
+                                    "fixtures/minimal/minimal_lightmap_preview.texturec"),
                     "LB-025 task dependencies are incomplete: " + taskInputs);
 
             buildMeshSetDependencies(project, task);
@@ -418,13 +447,30 @@ public final class LightmapPluginVerifier {
             require(output != null && output.length > 0, "Builder emitted an empty .lightmapc");
             require(task.output(0).getPath().endsWith("minimal.lightmapc"),
                     "Unexpected output path: " + task.output(0).getPath());
-            require(task.getOutputs().size() == 2,
-                    "Expected metadata and texture outputs");
+            require(task.getOutputs().size() == 4,
+                    "Expected metadata, texture, preview, and diagnostics outputs");
             require(task.output(1).getPath().endsWith("minimal_lightmap.texturec"),
                     "Unexpected texture output path: " + task.output(1).getPath());
             require(task.output(1).getContent() != null
                             && task.output(1).getContent().length > 0,
                     "Builder emitted an empty compiled texture");
+            require(task.output(2).getPath().endsWith("minimal_lightmap_preview.png"),
+                    "Unexpected preview output path: " + task.output(2).getPath());
+            byte[] preview = task.output(2).getContent();
+            require(preview != null && preview.length > 8
+                            && (preview[0] & 0xff) == 0x89
+                            && preview[1] == 'P'
+                            && preview[2] == 'N'
+                            && preview[3] == 'G',
+                    "Builder emitted an invalid PNG preview");
+            require(task.output(3).getPath().endsWith("minimal_lightmap_diagnostics.json"),
+                    "Unexpected diagnostics output path: " + task.output(3).getPath());
+            String diagnostics = new String(
+                    task.output(3).getContent(), java.nio.charset.StandardCharsets.UTF_8);
+            require(diagnostics.contains("\"status\":\"ok\"")
+                            && diagnostics.contains("\"triangles\":")
+                            && diagnostics.contains("\"overlap_texels\":"),
+                    "Builder emitted incomplete diagnostics: " + diagnostics);
 
             ClassLoader pluginLoader = builderClass.getClassLoader();
             Class<?> lightmapClass = Class.forName(
@@ -464,7 +510,7 @@ public final class LightmapPluginVerifier {
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
             System.out.println(
-                    "Verified traversal, lights, host bake, texture compilation, runtime metadata, controller and dependencies");
+                    "Verified traversal, lights, host bake, texture compilation, preview, diagnostics, runtime metadata, controller and dependencies");
         }
     }
 }

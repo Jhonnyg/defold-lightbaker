@@ -177,7 +177,12 @@ public final class BakeSceneAssembler {
                 mesh.addTexcoord0(source.getTexcoord0(vertex * uv0Components + 1));
             }
             mesh.addLightmapUv(source.getTexcoord1(vertex * uv1Components));
-            mesh.addLightmapUv(source.getTexcoord1(vertex * uv1Components + 1));
+            // Defold's glTF importer flips texture V before writing Rig.MeshSet.
+            // TextureGenerator flips image rows when compiling the baked atlas,
+            // so restore the source-image convention for the host baker here.
+            // The runtime continues to use the imported (flipped) MeshSet UV.
+            mesh.addLightmapUv(1.0f
+                    - source.getTexcoord1(vertex * uv1Components + 1));
         }
         for (int index : indices(owner, source)) {
             if (index < 0 || index >= vertexCount) {

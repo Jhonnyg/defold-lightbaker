@@ -9,6 +9,8 @@ the conventions used by the official Spine and Rive integrations:
 - `plugins/bin/<host-platform>/` receives the host-side baker executable and
   dependency licenses.
 - `plugins/share/pluginLightbakerExt.jar` contains the Bob pipeline plugin.
+- `lightbaker.editor_script` contributes the Cut 3 bake, UV, and preview
+  commands; `editor/src/` registers the typed `.lightmap` form.
 
 The runtime extension registers the compact `.lightmapc` metadata resource and
 exposes `lightbaker.get()`. Baking is a host build operation and tinygltf,
@@ -57,7 +59,9 @@ compiled model-descriptor dependencies to the cacheable lightmap task.
 
 LB-026 through LB-028 flatten that data into the existing `BakeScene` protobuf,
 invoke the host's `--bake-scene` mode, compile its HDR through Defold's texture
-generator, and emit `.lightmapc` metadata plus `_lightmap.texturec`. LB-029
+generator, and emit `.lightmapc` metadata plus `_lightmap.texturec`. Cut 3 also
+retains the host's `_lightmap_preview.png` and `_lightmap_diagnostics.json`
+build artifacts. LB-029
 registers the native metadata resource and retains its texture dependency.
 LB-030 adds `lightbaker.get()` and a reusable controller script; LB-031 provides
 the reusable lightmapped model material; LB-032 validates and packages each
@@ -71,7 +75,8 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" \
 ```
 
 For an application build, specify both `game.project` and every `.lightmap`
-root until LB-043 adds typed editor resource references:
+root. The controller's hash property does not create a discoverable Bob
+resource dependency:
 
 ```sh
 java -jar "$DYNAMO_HOME/share/java/bob.jar" \
@@ -85,6 +90,16 @@ to the compiled path (for example
 `lightbaker/assets/lightmapped.material` on included models. The controller
 sets `texture0` and `lightmap_scale_offset` for every metadata mapping.
 
+In the Editor, `.lightmap` resources have a typed settings form for the
+collection, atlas, bake, environment, and UV policy. Component filters and
+material overrides remain editable in the text view. The Assets context menu
+provides **Bake Lightmaps**, **Generate Lightmap UVs** for selected GLBs, and
+**Bake and Show Lightmap Preview** for one descriptor. Generated UV geometry is
+written to a sibling `_lightmapped.glb`; the source is never overwritten. A
+bake also copies its tone-mapped preview beside the descriptor as
+`<name>_lightmap_preview.png`, allowing a model texture slot to show the latest
+bake in the Editor build while the compiled HDR runtime path remains available.
+
 Package the current host after building it:
 
 ```sh
@@ -95,4 +110,5 @@ Build and verify the pipeline plugin with:
 
 ```sh
 DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
+DYNAMO_HOME=/path/to/dynamo_home ./utils/test_editor_plugin.sh
 ```

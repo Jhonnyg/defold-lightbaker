@@ -45,7 +45,9 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                 .setName(params.name())
                 .addInput(input)
                 .addOutput(input.changeExt(params.outExt()))
-                .addOutput(input.changeExt("_lightmap.texturec"));
+                .addOutput(input.changeExt("_lightmap.texturec"))
+                .addOutput(input.changeExt("_lightmap_preview.png"))
+                .addOutput(input.changeExt("_lightmap_diagnostics.json"));
 
         // Preserve ProtoBuilder behavior for collection and material-override
         // resources, then add the source files that traversal itself reads.
@@ -77,14 +79,17 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                 project, resource, descriptor, discovery, task);
         BakeSceneAssembler.Result assembled = BakeSceneAssembler.assemble(
                 resource, descriptor, discovery, models);
-        byte[] hdr = HostBaker.bake(project, resource, assembled.getScene());
+        HostBaker.Result bake = HostBaker.bake(project, resource, assembled.getScene());
         try {
-            TextureGenerator.GenerateResult texture = TextureGenerator.generate(hdr, null, false);
+            TextureGenerator.GenerateResult texture = TextureGenerator.generate(
+                    bake.getHdr(), null, false);
             TextureUtil.writeGenerateResultToResource(texture, task.output(1));
         } catch (TextureGeneratorException exception) {
             throw new CompileExceptionError(resource, 0,
                     "Unable to compile baked HDR atlas: " + exception.getMessage(), exception);
         }
+        task.output(2).setContent(bake.getPreview());
+        task.output(3).setContent(bake.getDiagnostics());
 
         String texturePath = ResourceUtil.replaceExt(
                 descriptorPath(resource.getPath()),

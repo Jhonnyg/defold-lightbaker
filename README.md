@@ -115,8 +115,9 @@ Build and verify the complete Bob bake path with:
 DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
 ```
 
-For a normal Bob application build, add each `.lightmap` as a build input until
-LB-043 provides typed editor references:
+For a normal Bob application build, add each `.lightmap` as a build input. The
+runtime controller currently names the compiled resource with a hash property,
+so Bob cannot discover that root from `game.project` alone:
 
 ```sh
 java -jar "$DYNAMO_HOME/share/java/bob.jar" \
@@ -128,3 +129,35 @@ The minimal fixture uses `lightbaker/assets/lightmapped.material`. Add the
 reusable controller script to a game object, set its `lightmap` property to
 `hash("/fixtures/minimal/minimal.lightmapc")`, and it will assign the compiled
 atlas plus each model's UV scale/offset at runtime.
+
+## Cut 3 Editor integration
+
+LB-040 through LB-044 provide the first complete Editor workflow:
+
+- Open a `.lightmap` to edit its collection, atlas, bake, environment, and UV
+  settings in a typed form. The text view remains available for component
+  filters and material overrides.
+- Select one or more `.lightmap` resources and choose **Bake Lightmaps**.
+- Select one or more source `.glb` resources and choose **Generate Lightmap
+  UVs**. This writes sibling `_lightmapped.glb` files without overwriting the
+  sources, using a 2048 resolution and four-texel padding in this first pass.
+- Select one `.lightmap` and choose **Bake and Show Lightmap Preview** to run
+  Bob, print the JSON diagnostics, and open the tone-mapped PNG in the system
+  image viewer.
+
+Each bake also publishes the preview beside the descriptor as
+`<name>_lightmap_preview.png`. Models can reference this project texture for
+immediate Editor Build & Run feedback. The compiled HDR atlas remains the
+preferred runtime output when `.lightmapc` is present.
+
+The commands use the Editor's Bob and process APIs, so pending edits are saved,
+long-running work has cancellable progress, and build failures appear in Build
+Errors. Each Bob bake now emits stable `_lightmap_preview.png` and
+`_lightmap_diagnostics.json` artifacts next to the compiled outputs under
+`build/default`.
+
+Validate the Editor command without launching the Editor:
+
+```sh
+DYNAMO_HOME=/path/to/dynamo_home ./utils/test_editor_plugin.sh
+```

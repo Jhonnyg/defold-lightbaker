@@ -14,10 +14,34 @@ import com.dynamo.bob.util.Exec;
 
 /** Locates and invokes the LB-032 packaged baker for the current host. */
 public final class HostBaker {
+    public static final class Result {
+        private final byte[] hdr;
+        private final byte[] preview;
+        private final byte[] diagnostics;
+
+        Result(byte[] hdr, byte[] preview, String diagnostics) {
+            this.hdr = hdr;
+            this.preview = preview;
+            this.diagnostics = (diagnostics + "\n").getBytes(StandardCharsets.UTF_8);
+        }
+
+        public byte[] getHdr() {
+            return hdr;
+        }
+
+        public byte[] getPreview() {
+            return preview;
+        }
+
+        public byte[] getDiagnostics() {
+            return diagnostics;
+        }
+    }
+
     private HostBaker() {
     }
 
-    public static byte[] bake(Project project, IResource owner, BakeScene scene)
+    public static Result bake(Project project, IResource owner, BakeScene scene)
             throws IOException, CompileExceptionError {
         File executable = findExecutable(project);
         if (!executable.isFile()) {
@@ -48,7 +72,16 @@ public final class HostBaker {
         if (!hdrFile.isFile() || hdrFile.length() == 0) {
             throw error(owner, "Host baker did not produce an HDR atlas: " + output);
         }
-        return Files.readAllBytes(hdrFile.toPath());
+        if (!previewFile.isFile() || previewFile.length() == 0) {
+            throw error(owner, "Host baker did not produce a PNG preview: " + output);
+        }
+        if (output.isEmpty()) {
+            throw error(owner, "Host baker did not produce bake diagnostics");
+        }
+        return new Result(
+                Files.readAllBytes(hdrFile.toPath()),
+                Files.readAllBytes(previewFile.toPath()),
+                output);
     }
 
     static File findExecutable(Project project) {

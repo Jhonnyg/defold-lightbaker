@@ -1,0 +1,228 @@
+local M = {}
+
+local LIGHTMAP_EXTENSION = ".lightmap"
+local GLB_EXTENSION = ".glb"
+
+local function ends_with(value, suffix)
+    return type(value) == "string"
+        and #value >= #suffix
+        and value:sub(-#suffix) == suffix
+end
+
+local function bob_path(resource_path)
+    return resource_path:gsub("^/", "")
+end
+
+local function selection_items(selection)
+    if selection == nil then
+        return {}
+    end
+    if type(selection) == "table" then
+        return selection
+    end
+    return {selection}
+end
+
+local function selected_lightmaps(selection)
+    local paths = {}
+    for _, resource in ipairs(selection_items(selection)) do
+        if not editor.can_get(resource, "path") then
+            return nil
+        end
+        local path = editor.get(resource, "path")
+        if not ends_with(path, LIGHTMAP_EXTENSION) then
+            return nil
+        end
+        paths[#paths + 1] = bob_path(path)
+    end
+    if #paths == 0 then
+        return nil
+    end
+    table.sort(paths)
+    return paths
+end
+
+local function selected_glbs(selection)
+    local paths = {}
+    for _, resource in ipairs(selection_items(selection)) do
+        if not editor.can_get(resource, "path") then
+            return nil
+        end
+        local path = editor.get(resource, "path")
+        if not ends_with(path, GLB_EXTENSION) then
+            return nil
+        end
+        paths[#paths + 1] = bob_path(path)
+    end
+    if #paths == 0 then
+        return nil
+    end
+    table.sort(paths)
+    return paths
+end
+
+local function host_executable()
+    local executable_name = editor.platform:sub(-#"win32") == "win32"
+        and "lightmap-bake.exe"
+        or "lightmap-bake"
+    local relative = string.format(
+        "lightbaker/plugins/bin/%s/%s", editor.platform, executable_name)
+    local source = editor.external_file_attributes(relative)
+    if source.exists and source.is_file then
+        return source.path
+    end
+    local extracted = editor.external_file_attributes("build/plugins/" .. relative)
+    if extracted.exists and extracted.is_file then
+        return extracted.path
+    end
+    error(string.format(
+        "Lightbaker: no host baker is packaged for %s. Run a build to extract plugins or install the missing host artifact.",
+        editor.platform))
+end
+
+local function generated_glb_path(path)
+    return path:sub(1, #path - #GLB_EXTENSION) .. "_lightmapped.glb"
+end
+
+local function lightmap_output_path(path, suffix)
+    return "build/default/"
+        .. path:sub(1, #path - #LIGHTMAP_EXTENSION)
+        .. suffix
+end
+
+local function published_preview_path(path)
+    return path:sub(1, #path - #LIGHTMAP_EXTENSION)
+        .. "_lightmap_preview.png"
+end
+
+local function publish_preview(path)
+    local source_path = lightmap_output_path(path, "_lightmap_preview.png")
+    local source = editor.external_file_attributes(source_path)
+    if not source.exists or not source.is_file then
+        error("Lightbaker: preview not found at " .. source_path)
+    end
+
+    local destination = published_preview_path(path)
+    if editor.platform:sub(-#"win32") == "win32" then
+        editor.execute(
+            "cmd.exe", "/c", "copy", "/Y",
+            source.path:gsub("/", "\\"),
+            destination:gsub("/", "\\"),
+            {reload_resources = true, out = "discard"})
+    else
+        editor.execute(
+            "cp", source.path, destination,
+            {reload_resources = true, out = "discard"})
+    end
+    print("Lightbaker: published Editor preview to " .. destination)
+    return destination
+end
+
+local function read_file(path)
+    local attributes = editor.external_file_attributes(path)
+    if not attributes.exists or not attributes.is_file then
+        return nil
+    end
+    local file = assert(io.open(attributes.path, "rb"))
+    local contents = file:read("*a")
+    file:close()
+    return contents
+end
+
+local BAKE_LIGHTMAPS = editor.command({
+    id = "lightbaker.bake-lightmaps",
+    label = "Bake Lightmaps",
+    locations = {"Assets"},
+    query = {
+        selection = {
+            type = "resource",
+            cardinality = "many"
+        }
+    },
+    active = function(opts)
+        return selected_lightmaps(opts.selection) ~= nil
+    end,
+    run = function(opts)
+        local paths = assert(selected_lightmaps(opts.selection))
+        editor.save()
+        print(string.format(
+            "Lightbaker: baking %d lightmap resource%s",
+            #paths,
+            #paths == 1 and "" or "s"))
+        editor.bob({build_input = paths}, "build")
+        for _, path in ipairs(paths) do
+            publish_preview(path)
+        end
+        print("Lightbaker: bake completed")
+    end
+})
+
+local GENERATE_LIGHTMAP_UVS = editor.command({
+    id = "lightbaker.generate-lightmap-uvs",
+    label = "Generate Lightmap UVs",
+    locations = {"Assets"},
+    query = {
+        selection = {
+            type = "resource",
+            cardinality = "many"
+        }
+    },
+    active = function(opts)
+        return selected_glbs(opts.selection) ~= nil
+    end,
+    run = function(opts)
+        local paths = assert(selected_glbs(opts.selection))
+        local executable = host_executable()
+        for _, input in ipairs(paths) do
+            local output = generated_glb_path(input)
+            print(string.format("Lightbaker: generating UV1 %s -> %s", input, output))
+            local diagnostics = editor.execute(
+                executable,
+                "--generate-uv", input, output,
+                "--resolution", "2048",
+                "--padding", "4",
+                {reload_resources = true, out = "capture", err = "stdout"})
+            print("Lightbaker: " .. diagnostics)
+        end
+    end
+})
+
+local SHOW_LIGHTMAP_PREVIEW = editor.command({
+    id = "lightbaker.show-lightmap-preview",
+    label = "Bake and Show Lightmap Preview",
+    locations = {"Assets"},
+    query = {
+        selection = {
+            type = "resource",
+            cardinality = "one"
+        }
+    },
+    active = function(opts)
+        return selected_lightmaps(opts.selection) ~= nil
+    end,
+    run = function(opts)
+        local path = assert(selected_lightmaps(opts.selection))[1]
+        editor.save()
+        editor.bob({build_input = {path}}, "build")
+        local published_preview = publish_preview(path)
+        local diagnostics_path = lightmap_output_path(
+            path, "_lightmap_diagnostics.json")
+        local diagnostics = read_file(diagnostics_path)
+        if diagnostics then
+            print("Lightbaker diagnostics: " .. diagnostics)
+        else
+            print("Lightbaker: diagnostics not found at " .. diagnostics_path)
+        end
+        local preview = editor.external_file_attributes(published_preview)
+        if not preview.exists or not preview.is_file then
+            error("Lightbaker: published preview not found at " .. published_preview)
+        end
+        editor.open_external_file(preview.path)
+    end
+})
+
+function M.get_commands()
+    return {BAKE_LIGHTMAPS, GENERATE_LIGHTMAP_UVS, SHOW_LIGHTMAP_PREVIEW}
+end
+
+return M

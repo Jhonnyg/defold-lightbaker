@@ -10,7 +10,11 @@ function init(self)
     if self.lightmap == hash("") then
         return
     end
-    local data = lightbaker.get(self.lightmap)
+    local ok, data = pcall(lightbaker.get, self.lightmap)
+    if not ok then
+        print("Lightbaker: using the model's preview texture; compiled lightmap is unavailable: " .. data)
+        return
+    end
     for _, model in ipairs(data.models) do
         local url = component_url(model.component_path)
         go.set(url, "texture0", data.texture)
