@@ -12,7 +12,7 @@ extension. Their complete license texts are installed beside the host binary in
 | Intel Embree 4.4.1 | CPU ray intersection | Apache-2.0 | Integrated |
 | tinygltf 2.9.6 | glTF/GLB import and export | MIT | Integrated |
 | Built-in edge-aware filter | First Cut denoising and dilation | Project license | Integrated |
-| Intel Open Image Denoise | Potential higher-quality denoising | Apache-2.0 | Deferred |
+| Intel Open Image Denoise 2.4.1 | HDR RTLightmap denoising on supported hosts | Apache-2.0 | Integrated |
 
 Fetched source archives are checksum-verified by CMake. Distributed host-tool
 packages must retain the installed upstream license files.

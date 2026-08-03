@@ -83,6 +83,14 @@ uniform, allowing single-render-item models with matching mesh/material/atlas
 state to instance. Multi-render-item components use a correct uniform fallback
 and do not instance when their transforms differ. The legacy flat Lua fields
 continue to mirror atlas zero.
+LB-054 caches each assembled atlas independently under the active Bob build
+directory's `.lightbaker-cache`. The key includes the serialized scene and the
+packaged host binaries. Entry publication is atomic and cross-process locked,
+allowing interrupted jobs to resume and trusted CI workers to exchange the
+project-local cache through their normal cache/artifact facility. Set
+`LIGHTBAKER_FORCE_REBAKE=1` to replace entries or
+`LIGHTBAKER_CACHE_DISABLE=1` to bypass caching. The generated diagnostics name
+the cache result and content key.
 LB-025 adds all traversed source resources and all
 compiled model-descriptor dependencies to the cacheable lightmap task.
 
@@ -139,6 +147,15 @@ Package the current host after building it:
 ```sh
 ./utils/package_host_artifact.sh
 ```
+
+This creates a reproducible ZIP, `.sha256` file, and JSON sidecar under
+`build/releases`. LB-056's **Build lightbaker release artifacts** workflow runs
+that packaging on all five supported editor hosts and assembles
+`defold-lightbaker-<version>.zip`. It is manually dispatched and requires a
+Defold SDK archive URL and checksum through the workflow inputs or the
+`DEFOLD_SDK_URL`/`DEFOLD_SDK_SHA256` secrets or repository variables. Download
+and inspect the resulting
+`defold-lightbaker-release` workflow artifact before publishing it.
 
 Build and verify the pipeline plugin with:
 

@@ -135,6 +135,31 @@ batches. Multi-render-item model components use a uniform fallback because the
 engine currently applies dynamic instance attributes only to the first render
 item.
 
+LB-054 adds an atlas-level content cache at
+`<bob-build-directory>/.lightbaker-cache`. The key covers the complete
+`BakeScene`, host platform, and every packaged baker/runtime binary. Unchanged
+atlases are therefore reused even when another atlas in the same `.lightmap`
+changes. Cache entries use a cross-process lock and publish a completion marker
+last, so an interrupted bake is safely resumed instead of consuming partial
+HDR data. Diagnostics report `cache` as `hit`, `miss`, `forced`, `disabled`, or
+`unavailable`, plus the stable `cache_key`.
+
+Set `LIGHTBAKER_FORCE_REBAKE=1` for a one-off fresh bake that replaces the cache
+entry, or `LIGHTBAKER_CACHE_DISABLE=1` to bypass it entirely. A trusted build
+farm can distribute completed work by restoring and saving the project-local
+`.lightbaker-cache` directory with its CI cache mechanism. The cache contains
+scene-derived HDR and previews, so it should not be uploaded to a public cache.
+
+LB-056 adds a manually dispatched five-host GitHub Actions matrix for
+arm64/x86_64 macOS, arm64/x86_64 Linux, and x86_64 Windows. Each native runner
+builds and self-tests its host tool, emits a reproducible host ZIP with SHA-256
+and JSON metadata, and the final job assembles a combined extension ZIP plus a
+release manifest. The workflow only uploads inspectable workflow artifacts; it
+does not publish a GitHub Release. Configure `DEFOLD_SDK_URL` and
+`DEFOLD_SDK_SHA256` as repository secrets/variables, or supply both when
+dispatching the workflow. A single optional top-level SDK directory is
+detected automatically.
+
 Build and verify the complete Bob bake path with:
 
 ```sh
@@ -150,6 +175,11 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" \
   --build-input game.project \
   --build-input fixtures/minimal/minimal.lightmap build
 ```
+
+To manually verify incremental baking, bake once, change a model in only one
+multi-atlas batch, and bake again. Open the generated
+`*_lightmap_diagnostics.json` files: unchanged atlases should say
+`"cache":"hit"`; the affected atlas should say `"cache":"miss"`.
 
 The minimal fixture uses `lightbaker/assets/lightmapped.material`. Add the
 reusable controller script to a game object, set its `lightmap` property to

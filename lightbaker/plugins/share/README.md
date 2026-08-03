@@ -9,6 +9,8 @@ The builder traverses the collection, reads Bob's compiled model data, invokes
 the packaged host baker, compiles its HDR atlas with Defold's texture pipeline,
 and emits runtime metadata, `<name>_lightmap.texturec`, a tone-mapped
 `<name>_lightmap_preview.png`, and `<name>_lightmap_diagnostics.json`.
+Host results are cached per atlas under the active Bob build directory's
+`.lightbaker-cache`; diagnostics include `cache` and `cache_key` fields.
 
 Rebuild and verify the plugin from the repository root:
 
