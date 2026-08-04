@@ -1,6 +1,9 @@
 #include "baker.h"
 #include "denoiser.h"
 #include "integrator.h"
+#include "probe_filter.h"
+#include "probe_placement.h"
+#include "probe_sh.h"
 
 #include "stb_image_write.h"
 
@@ -312,31 +315,22 @@ namespace lightbaker
                     ProbeBakeResult* result,
                     std::string* error)
     {
-        if (options.count_x == 0 || options.count_y == 0 || options.count_z == 0 ||
-            options.samples == 0 || options.preview_scale == 0)
+        if (options.samples == 0 || options.preview_scale == 0 ||
+            options.preview_scale > 4096)
         {
-            *error = "probe grid dimensions, samples, and preview scale must be greater than zero";
+            *error = "probe samples must be positive and preview scale must be between 1 and 4096";
             return false;
         }
-        if (options.bounds_min.x >= options.bounds_max.x ||
-            options.bounds_min.y >= options.bounds_max.y ||
-            options.bounds_min.z >= options.bounds_max.z)
-        {
-            *error = "probe bounds minimum must be smaller than maximum on every axis";
+        ProbeBakeOptions resolved_options;
+        if (!ResolveProbeBakeOptions(options, &resolved_options, error))
             return false;
-        }
-        constexpr uint64_t MAX_PROBES = 1000000u;
-        if (options.count_x > MAX_PROBES / options.count_y ||
-            static_cast<uint64_t>(options.count_x) * options.count_y > MAX_PROBES / options.count_z)
-        {
-            *error = "probe grid exceeds the PV-002 limit of 1000000 probes";
-            return false;
-        }
-        const uint64_t probe_count_64 = static_cast<uint64_t>(options.count_x) *
-            options.count_y * options.count_z;
-        const uint64_t preview_width = static_cast<uint64_t>(options.count_x) *
-            options.count_z * options.preview_scale;
-        const uint64_t preview_height = static_cast<uint64_t>(options.count_y) * options.preview_scale;
+        const uint64_t probe_count_64 = static_cast<uint64_t>(resolved_options.count_x) *
+            resolved_options.count_y * resolved_options.count_z;
+        const uint64_t preview_width = static_cast<uint64_t>(resolved_options.count_x) *
+            resolved_options.count_z * resolved_options.preview_scale;
+        constexpr uint64_t PROBE_PREVIEW_PANELS = 4u;
+        const uint64_t preview_height = static_cast<uint64_t>(resolved_options.count_y) *
+            resolved_options.preview_scale * PROBE_PREVIEW_PANELS;
         if (preview_width > 16384u || preview_height > 16384u ||
             preview_width * preview_height > 16777216u)
         {
@@ -348,9 +342,37 @@ namespace lightbaker
         if (!integrator.Build(scene, lights, error))
             return false;
 
-        result->options = options;
-        result->probes.resize(static_cast<size_t>(probe_count_64));
-        const Vec3 extent = options.bounds_max - options.bounds_min;
+        result->options = resolved_options;
+        result->traced_rays = 0;
+        result->valid_probes = 0;
+        result->relocated_probes = 0;
+        result->inside_probes = 0;
+        result->too_close_probes = 0;
+        result->unrelocatable_probes = 0;
+        result->failed_relocation_probes = 0;
+        result->repaired_probes = 0;
+        result->high_variance_probes = 0;
+        result->mean_sample_variance = 0.0f;
+        result->max_sample_variance = 0.0f;
+        result->filter_visibility_rays = 0;
+        if (!PlaceProbeGrid(scene, integrator, resolved_options, &result->probes, error))
+            return false;
+        for (const ProbeSample& probe : result->probes)
+        {
+            if (probe.initial_validity == ProbeValidity::InsideGeometry)
+                ++result->inside_probes;
+            else if (probe.initial_validity == ProbeValidity::TooCloseToGeometry)
+                ++result->too_close_probes;
+            if (probe.validity == ProbeValidity::Valid)
+                ++result->valid_probes;
+            else if (probe.validity == ProbeValidity::Relocated)
+                ++result->relocated_probes;
+            else if (probe.validity == ProbeValidity::NoValidRelocation)
+            {
+                ++result->unrelocatable_probes;
+                ++result->failed_relocation_probes;
+            }
+        }
         const float scene_extent = Length(scene.bounds_max - scene.bounds_min);
         const float epsilon = std::max(1.0e-5f, scene_extent * 1.0e-5f);
         std::atomic<uint32_t> next_probe{0};
@@ -367,42 +389,55 @@ namespace lightbaker
                     const uint32_t index = next_probe.fetch_add(1);
                     if (index >= probe_count)
                         break;
-                    const uint32_t x = index % options.count_x;
-                    const uint32_t yz = index / options.count_x;
-                    const uint32_t y = yz % options.count_y;
-                    const uint32_t z = yz / options.count_y;
-                    const auto coordinate = [](uint32_t cell, uint32_t count) {
-                        return count > 1 ? static_cast<float>(cell) / static_cast<float>(count - 1) : 0.5f;
-                    };
-                    const Vec3 position = {
-                        options.bounds_min.x + extent.x * coordinate(x, options.count_x),
-                        options.bounds_min.y + extent.y * coordinate(y, options.count_y),
-                        options.bounds_min.z + extent.z * coordinate(z, options.count_z)
-                    };
-                    IntegratorRng rng(options.seed ^ (index * 0x9e3779b9u));
-                    Vec3 average_radiance;
-                    if (options.bounces > 0)
+                    ProbeSample& probe = result->probes[index];
+                    if (probe.validity != ProbeValidity::Valid &&
+                        probe.validity != ProbeValidity::Relocated)
                     {
-                        for (uint32_t sample = 0; sample < options.samples; ++sample)
-                        {
-                            const Vec3 direction = SceneIntegrator::SampleSphereDirection(&rng);
-                            average_radiance += integrator.TraceRadiance(
-                                position, direction,
-                                options.bounces, epsilon, &rng, &ray_count);
-                        }
-                        average_radiance = average_radiance / static_cast<float>(options.samples);
+                        continue;
                     }
-                    const float luminance = Luminance(average_radiance);
-                    if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
-                        average_radiance = average_radiance * (options.firefly_clamp / luminance);
-                    result->probes[index] = {position, Clamp(average_radiance, 0.0f, FLT_MAX)};
+                    const Vec3 position = probe.grid_position + probe.relocation_offset;
+                    IntegratorRng rng(resolved_options.seed ^ (index * 0x9e3779b9u));
+                    constexpr float FOUR_PI = 12.56637061435917295385f;
+                    const float projection_weight = FOUR_PI /
+                        static_cast<float>(resolved_options.samples);
+                    float mean_luminance = 0.0f;
+                    float luminance_m2 = 0.0f;
+                    for (uint32_t sample = 0; sample < resolved_options.samples; ++sample)
+                    {
+                        const Vec3 direction = SceneIntegrator::SampleSphereDirection(&rng);
+                        Vec3 radiance = integrator.TraceRadiance(
+                            position, direction, resolved_options.bounces + 1,
+                            epsilon, &rng, &ray_count);
+                        const float luminance = Luminance(radiance);
+                        if (resolved_options.firefly_clamp > 0.0f &&
+                            luminance > resolved_options.firefly_clamp)
+                        {
+                            radiance = radiance *
+                                (resolved_options.firefly_clamp / luminance);
+                        }
+                        AccumulateProbeRadianceL1(
+                            direction, radiance, projection_weight,
+                            &probe.irradiance_sh);
+                        const float clamped_luminance = Luminance(radiance);
+                        const float delta = clamped_luminance - mean_luminance;
+                        mean_luminance += delta / static_cast<float>(sample + 1);
+                        luminance_m2 += delta * (clamped_luminance - mean_luminance);
+                    }
+                    ConvolveProbeRadianceToIrradianceL1(&probe.irradiance_sh);
+                    probe.preview_irradiance = Clamp(
+                        ProbeAmbientIrradianceL1(probe.irradiance_sh),
+                        0.0f, FLT_MAX);
+                    probe.sample_variance = resolved_options.samples > 1
+                        ? luminance_m2 / static_cast<float>(resolved_options.samples - 1)
+                        : 0.0f;
                 }
             });
         }
         for (std::thread& worker : workers)
             worker.join();
         result->traced_rays = ray_count.load();
-        return true;
+        return RepairAndFilterProbeGrid(
+            integrator, resolved_options, result, error);
     }
 
     bool ShadowVisibilitySelfTest(std::string* error)
@@ -505,8 +540,10 @@ namespace lightbaker
     {
         const ProbeBakeOptions& options = result.options;
         const uint32_t scale = std::max(1u, options.preview_scale);
+        constexpr uint32_t PANEL_COUNT = 4;
         const uint32_t width = options.count_x * options.count_z * scale;
-        const uint32_t height = options.count_y * scale;
+        const uint32_t panel_height = options.count_y * scale;
+        const uint32_t height = panel_height * PANEL_COUNT;
         std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4, 255);
         for (uint32_t z = 0; z < options.count_z; ++z)
         {
@@ -516,25 +553,65 @@ namespace lightbaker
                 {
                     const size_t probe_index =
                         (static_cast<size_t>(z) * options.count_y + y) * options.count_x + x;
-                    Vec3 color = result.probes[probe_index].average_radiance;
-                    color = {color.x / (1.0f + color.x), color.y / (1.0f + color.y),
-                             color.z / (1.0f + color.z)};
-                    color = {std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
-                             std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
-                             std::pow(std::max(0.0f, color.z), 1.0f / 2.2f)};
-                    const uint8_t rgba[4] = {
-                        static_cast<uint8_t>(std::clamp(color.x, 0.0f, 1.0f) * 255.0f + 0.5f),
-                        static_cast<uint8_t>(std::clamp(color.y, 0.0f, 1.0f) * 255.0f + 0.5f),
-                        static_cast<uint8_t>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f), 255};
-                    const uint32_t tile_x = (z * options.count_x + x) * scale;
-                    const uint32_t tile_y = (options.count_y - 1 - y) * scale;
-                    for (uint32_t py = 0; py < scale; ++py)
+                    const ProbeSample& probe = result.probes[probe_index];
+                    for (uint32_t panel = 0; panel < PANEL_COUNT; ++panel)
                     {
-                        for (uint32_t px = 0; px < scale; ++px)
+                        Vec3 color;
+                        if (panel == 0)
                         {
-                            const size_t pixel =
-                                (static_cast<size_t>(tile_y + py) * width + tile_x + px) * 4;
-                            std::memcpy(pixels.data() + pixel, rgba, sizeof(rgba));
+                            color = probe.preview_irradiance;
+                            color = {color.x / (1.0f + color.x),
+                                     color.y / (1.0f + color.y),
+                                     color.z / (1.0f + color.z)};
+                            color = {std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
+                                     std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
+                                     std::pow(std::max(0.0f, color.z), 1.0f / 2.2f)};
+                        }
+                        else if (panel == 1)
+                        {
+                            switch (probe.validity)
+                            {
+                                case ProbeValidity::Valid: color = {0.1f, 0.8f, 0.2f}; break;
+                                case ProbeValidity::Relocated: color = {0.0f, 0.8f, 1.0f}; break;
+                                case ProbeValidity::Repaired: color = {0.2f, 0.35f, 1.0f}; break;
+                                case ProbeValidity::InsideGeometry: color = {1.0f, 0.0f, 0.0f}; break;
+                                case ProbeValidity::TooCloseToGeometry: color = {1.0f, 0.5f, 0.0f}; break;
+                                default: color = {1.0f, 0.0f, 1.0f}; break;
+                            }
+                        }
+                        else if (panel == 2)
+                        {
+                            const float normalized = options.max_relocation_distance > 0.0f
+                                ? std::clamp(Length(probe.relocation_offset) /
+                                    options.max_relocation_distance, 0.0f, 1.0f)
+                                : 0.0f;
+                            color = {normalized, normalized * 0.65f, 0.0f};
+                        }
+                        else
+                        {
+                            const float normalized = options.variance_warning_threshold > 0.0f
+                                ? std::clamp(probe.sample_variance /
+                                    options.variance_warning_threshold, 0.0f, 1.0f)
+                                : (probe.sample_variance > 0.0f ? 1.0f : 0.0f);
+                            color = {normalized,
+                                     1.0f - std::abs(2.0f * normalized - 1.0f),
+                                     1.0f - normalized};
+                        }
+                        const uint8_t rgba[4] = {
+                            static_cast<uint8_t>(std::clamp(color.x, 0.0f, 1.0f) * 255.0f + 0.5f),
+                            static_cast<uint8_t>(std::clamp(color.y, 0.0f, 1.0f) * 255.0f + 0.5f),
+                            static_cast<uint8_t>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f), 255};
+                        const uint32_t tile_x = (z * options.count_x + x) * scale;
+                        const uint32_t tile_y = panel * panel_height +
+                            (options.count_y - 1 - y) * scale;
+                        for (uint32_t py = 0; py < scale; ++py)
+                        {
+                            for (uint32_t px = 0; px < scale; ++px)
+                            {
+                                const size_t pixel =
+                                    (static_cast<size_t>(tile_y + py) * width + tile_x + px) * 4;
+                                std::memcpy(pixels.data() + pixel, rgba, sizeof(rgba));
+                            }
                         }
                     }
                 }

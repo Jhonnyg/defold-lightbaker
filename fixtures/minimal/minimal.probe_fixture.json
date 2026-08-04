@@ -5,7 +5,15 @@
   "volume": {
     "bounds_min": [-1.5, 0.3, -3.5],
     "bounds_max": [1.5, 3.3, -0.5],
-    "grid": [5, 5, 5]
+    "grid": [5, 5, 5],
+    "boundary_margin": 0.1,
+    "classification_rays": 64,
+    "backface_threshold": 0.75,
+    "relocate_obstructed": true,
+    "repair_iterations": 4,
+    "filter_iterations": 1,
+    "filter_strength": 0.35,
+    "variance_warning_threshold": 0.25
   },
   "lights": {
     "ambient": [1.0, 1.0, 1.0, 0.03],

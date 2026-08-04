@@ -2,6 +2,7 @@
 #define LIGHTBAKER_SCENE_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -183,8 +184,8 @@ namespace lightbaker
         std::string denoiser = "disabled";
     };
 
-    // Host representation shared by the PV-003 protobuf writer and the
-    // diagnostic preview. PV-009 will extend ProbeSample from L0 RGB to L1 SH.
+    // Host representation shared by the probe baker, protobuf writer, and
+    // deterministic diagnostic outputs.
     struct ProbeBakeOptions
     {
         Vec3 bounds_min = {-1.0f, 0.25f, -1.0f};
@@ -192,6 +193,18 @@ namespace lightbaker
         uint32_t count_x = 4;
         uint32_t count_y = 4;
         uint32_t count_z = 4;
+        float cell_spacing = 0.0f;
+        float boundary_margin = 0.0f;
+        float minimum_clearance = 0.0f;
+        uint32_t classification_rays = 64;
+        float backface_threshold = 0.75f;
+        bool relocate_obstructed = true;
+        float max_relocation_distance = 0.0f;
+        uint32_t relocation_attempts = 64;
+        uint32_t repair_iterations = 4;
+        uint32_t filter_iterations = 1;
+        float filter_strength = 0.35f;
+        float variance_warning_threshold = 0.25f;
         uint32_t samples = 64;
         uint32_t bounces = 2;
         uint32_t seed = 1;
@@ -199,10 +212,28 @@ namespace lightbaker
         uint32_t preview_scale = 16;
     };
 
+    enum class ProbeValidity
+    {
+        Unknown,
+        Valid,
+        InsideGeometry,
+        TooCloseToGeometry,
+        NoValidRelocation,
+        Relocated,
+        Repaired
+    };
+
     struct ProbeSample
     {
-        Vec3 position;
-        Vec3 average_radiance;
+        Vec3 grid_position;
+        Vec3 relocation_offset;
+        Vec3 preview_irradiance;
+        std::array<float, 12> irradiance_sh = {};
+        ProbeValidity validity = ProbeValidity::Unknown;
+        ProbeValidity initial_validity = ProbeValidity::Unknown;
+        float nearest_distance = 0.0f;
+        float backface_fraction = 0.0f;
+        float sample_variance = 0.0f;
     };
 
     struct ProbeBakeResult
@@ -210,6 +241,17 @@ namespace lightbaker
         ProbeBakeOptions options;
         std::vector<ProbeSample> probes;
         uint64_t traced_rays = 0;
+        uint32_t valid_probes = 0;
+        uint32_t relocated_probes = 0;
+        uint32_t inside_probes = 0;
+        uint32_t too_close_probes = 0;
+        uint32_t unrelocatable_probes = 0;
+        uint32_t failed_relocation_probes = 0;
+        uint32_t repaired_probes = 0;
+        uint32_t high_variance_probes = 0;
+        float mean_sample_variance = 0.0f;
+        float max_sample_variance = 0.0f;
+        uint64_t filter_visibility_rays = 0;
     };
 }
 

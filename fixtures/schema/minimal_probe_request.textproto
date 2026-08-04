@@ -66,11 +66,11 @@ settings {
   bounds_max: 0.75
   bounds_max: 0.75
   bounds_max: 0.75
-  grid_x: 2
-  grid_y: 2
-  grid_z: 2
+  cell_spacing: 1.0
+  boundary_margin: 0.25
   samples_per_probe: 32
-  max_bounces: 1
+  # PV-008 direct-only reference: emissive radiance must still be captured.
+  max_bounces: 0
   random_seed: 7
   firefly_clamp: 8.0
 }

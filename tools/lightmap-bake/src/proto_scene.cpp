@@ -443,9 +443,28 @@ namespace lightbaker
         options->bounces = settings.max_bounces();
         options->seed = settings.random_seed();
         options->firefly_clamp = settings.firefly_clamp();
-        if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f)
+        options->cell_spacing = settings.cell_spacing();
+        options->boundary_margin = settings.boundary_margin();
+        options->minimum_clearance = settings.minimum_clearance();
+        options->classification_rays = settings.classification_rays();
+        options->backface_threshold = settings.backface_threshold();
+        options->relocate_obstructed = settings.relocate_obstructed();
+        options->max_relocation_distance = settings.max_relocation_distance();
+        options->relocation_attempts = settings.relocation_attempts();
+        options->repair_iterations = settings.repair_iterations();
+        options->filter_iterations = settings.filter_iterations();
+        options->filter_strength = settings.filter_strength();
+        options->variance_warning_threshold = settings.variance_warning_threshold();
+        if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f ||
+            !std::isfinite(options->cell_spacing) ||
+            !std::isfinite(options->boundary_margin) ||
+            !std::isfinite(options->minimum_clearance) ||
+            !std::isfinite(options->backface_threshold) ||
+            !std::isfinite(options->max_relocation_distance) ||
+            !std::isfinite(options->filter_strength) ||
+            !std::isfinite(options->variance_warning_threshold))
         {
-            *error = "ProbeBakeRequest firefly clamp must be finite and non-negative";
+            *error = "ProbeBakeRequest floating-point settings must be finite";
             return false;
         }
         *source_collection = request.scene().source_collection();
@@ -476,29 +495,119 @@ namespace lightbaker
         output.set_grid_x(result.options.count_x);
         output.set_grid_y(result.options.count_y);
         output.set_grid_z(result.options.count_z);
-        output.set_sh_order(0);
+        output.set_sh_order(1);
         output.set_traced_rays(result.traced_rays);
         output.set_samples_per_probe(result.options.samples);
         output.set_max_bounces(result.options.bounces);
+        output.set_boundary_margin(result.options.boundary_margin);
+        output.set_minimum_clearance(result.options.minimum_clearance);
+        output.set_max_relocation_distance(result.options.max_relocation_distance);
+        output.set_repair_iterations(result.options.repair_iterations);
+        output.set_filter_iterations(result.options.filter_iterations);
+        output.set_filter_strength(result.options.filter_strength);
+        output.set_repaired_probes(result.repaired_probes);
+        output.set_mean_sample_variance(result.mean_sample_variance);
+        output.set_max_sample_variance(result.max_sample_variance);
+        output.set_high_variance_probes(result.high_variance_probes);
+        output.set_filter_visibility_rays(result.filter_visibility_rays);
+        output.set_failed_relocations(result.failed_relocation_probes);
+        const auto convert_validity = [](ProbeValidity validity) {
+            switch (validity)
+            {
+                case ProbeValidity::Valid:
+                    return dmLightbakerDDF::PROBE_VALIDITY_VALID;
+                case ProbeValidity::InsideGeometry:
+                    return dmLightbakerDDF::PROBE_VALIDITY_INSIDE_GEOMETRY;
+                case ProbeValidity::TooCloseToGeometry:
+                    return dmLightbakerDDF::PROBE_VALIDITY_TOO_CLOSE_TO_GEOMETRY;
+                case ProbeValidity::NoValidRelocation:
+                    return dmLightbakerDDF::PROBE_VALIDITY_NO_VALID_RELOCATION;
+                case ProbeValidity::Relocated:
+                    return dmLightbakerDDF::PROBE_VALIDITY_RELOCATED;
+                case ProbeValidity::Repaired:
+                    return dmLightbakerDDF::PROBE_VALIDITY_REPAIRED;
+                default:
+                    return dmLightbakerDDF::PROBE_VALIDITY_UNKNOWN;
+            }
+        };
         for (const ProbeSample& sample : result.probes)
         {
             dmLightbakerDDF::ProbeData* probe = output.add_probes();
-            probe->add_grid_position(sample.position.x);
-            probe->add_grid_position(sample.position.y);
-            probe->add_grid_position(sample.position.z);
-            probe->add_relocation_offset(0.0f);
-            probe->add_relocation_offset(0.0f);
-            probe->add_relocation_offset(0.0f);
-            probe->set_validity(dmLightbakerDDF::PROBE_VALIDITY_UNKNOWN);
-            probe->add_sh_coefficients(sample.average_radiance.x);
-            probe->add_sh_coefficients(sample.average_radiance.y);
-            probe->add_sh_coefficients(sample.average_radiance.z);
+            probe->add_grid_position(sample.grid_position.x);
+            probe->add_grid_position(sample.grid_position.y);
+            probe->add_grid_position(sample.grid_position.z);
+            probe->add_relocation_offset(sample.relocation_offset.x);
+            probe->add_relocation_offset(sample.relocation_offset.y);
+            probe->add_relocation_offset(sample.relocation_offset.z);
+            probe->set_validity(convert_validity(sample.validity));
+            probe->set_initial_validity(convert_validity(sample.initial_validity));
+            for (float coefficient : sample.irradiance_sh)
+                probe->add_sh_coefficients(coefficient);
+            probe->set_sample_variance(sample.sample_variance);
         }
         dmLightbakerDDF::ProbeDiagnostic* diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
-        diagnostic->set_code("PV003_L0_ONLY");
+        diagnostic->set_code("PV005_UNIFORM_GRID");
         diagnostic->set_message(
-            "PV-003 stores order-zero average radiance; PV-009 adds L1 projection");
+            "Placed " + std::to_string(result.probes.size()) +
+            " probes with boundary margin " +
+            std::to_string(result.options.boundary_margin));
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(
+            result.inside_probes > 0 || result.too_close_probes > 0
+                ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
+                : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV006_CLASSIFICATION");
+        diagnostic->set_message(
+            "Classified " + std::to_string(result.inside_probes) +
+            " inside and " + std::to_string(result.too_close_probes) +
+            " too-close probes");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(
+            result.unrelocatable_probes > 0
+                ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
+                : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV007_RELOCATION");
+        diagnostic->set_message(
+            "Relocated " + std::to_string(result.relocated_probes) +
+            " probes; " + std::to_string(result.failed_relocation_probes) +
+            " had no valid relocation");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV008_DIRECT_IRRADIANCE");
+        diagnostic->set_message(
+            "Direct surface lighting and emissive radiance were sampled for every usable probe");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV009_L1_SH");
+        diagnostic->set_message(
+            "Stored cosine-convolved L1 irradiance as RGB [L00,L1x,L1y,L1z]");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV010_INDIRECT_BOUNCES");
+        diagnostic->set_message(
+            "Traced " + std::to_string(result.options.bounces) +
+            " additional diffuse indirect bounces");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(
+            result.unrelocatable_probes > 0
+                ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
+                : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV011_REPAIR_FILTER");
+        diagnostic->set_message(
+            "Repaired " + std::to_string(result.repaired_probes) +
+            " probes and applied " +
+            std::to_string(result.options.filter_iterations) +
+            " geometry-aware filter iterations");
+        diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(
+            result.high_variance_probes > 0
+                ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
+                : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV012_VARIANCE");
+        diagnostic->set_message(
+            std::to_string(result.high_variance_probes) +
+            " probes exceed the sample-variance warning threshold");
 
         std::ofstream stream(path, std::ios::binary);
         if (!stream || !output.SerializeToOstream(&stream) || !stream)
@@ -558,6 +667,58 @@ namespace lightbaker
         summary->probe_count = static_cast<uint32_t>(input.probes_size());
         summary->diagnostic_count = static_cast<uint32_t>(input.diagnostics_size());
         summary->traced_rays = input.traced_rays();
+        summary->valid_count = 0;
+        summary->relocated_count = 0;
+        summary->repaired_count = 0;
+        summary->inside_count = 0;
+        summary->too_close_count = 0;
+        summary->unrelocatable_count = 0;
+        summary->failed_relocation_count = input.failed_relocations();
+        summary->maximum_relocation_offset = 0.0f;
+        summary->mean_sample_variance = input.mean_sample_variance();
+        summary->max_sample_variance = input.max_sample_variance();
+        summary->high_variance_count = input.high_variance_probes();
+        summary->coefficient_energy = 0.0f;
+        summary->filter_visibility_rays = input.filter_visibility_rays();
+        for (const dmLightbakerDDF::ProbeData& probe : input.probes())
+        {
+            const float offset_length = std::sqrt(
+                probe.relocation_offset(0) * probe.relocation_offset(0) +
+                probe.relocation_offset(1) * probe.relocation_offset(1) +
+                probe.relocation_offset(2) * probe.relocation_offset(2));
+            summary->maximum_relocation_offset = std::max(
+                summary->maximum_relocation_offset, offset_length);
+            for (float coefficient : probe.sh_coefficients())
+                summary->coefficient_energy += std::abs(coefficient);
+            switch (probe.initial_validity())
+            {
+                case dmLightbakerDDF::PROBE_VALIDITY_INSIDE_GEOMETRY:
+                    ++summary->inside_count;
+                    break;
+                case dmLightbakerDDF::PROBE_VALIDITY_TOO_CLOSE_TO_GEOMETRY:
+                    ++summary->too_close_count;
+                    break;
+                default:
+                    break;
+            }
+            switch (probe.validity())
+            {
+                case dmLightbakerDDF::PROBE_VALIDITY_VALID:
+                    ++summary->valid_count;
+                    break;
+                case dmLightbakerDDF::PROBE_VALIDITY_RELOCATED:
+                    ++summary->relocated_count;
+                    break;
+                case dmLightbakerDDF::PROBE_VALIDITY_REPAIRED:
+                    ++summary->repaired_count;
+                    break;
+                case dmLightbakerDDF::PROBE_VALIDITY_NO_VALID_RELOCATION:
+                    ++summary->unrelocatable_count;
+                    break;
+                default:
+                    break;
+            }
+        }
         return true;
     }
 }

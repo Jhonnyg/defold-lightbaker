@@ -162,6 +162,10 @@ add_executable(lightmap-bake
     src/denoiser.cpp
     src/gltf_scene.cpp
     src/integrator.cpp
+    src/probe_placement.cpp
+    src/probe_filter.cpp
+    src/probe_diagnostics.cpp
+    src/probe_sh.cpp
     src/main.cpp
     src/proto_scene.cpp
     src/uv_atlas.cpp

@@ -2,6 +2,8 @@
 #include "denoiser.h"
 #include "gltf_scene.h"
 #include "proto_scene.h"
+#include "probe_diagnostics.h"
+#include "probe_sh.h"
 #include "uv_atlas.h"
 
 #include <cmath>
@@ -30,7 +32,7 @@ namespace
             << "  " << TOOL_NAME << " --validate-uv <scene.glb> [--resolution N]\n"
             << "  " << TOOL_NAME << " --bake <scene.glb> --output <atlas.hdr> --preview <atlas.png> [options]\n"
             << "  " << TOOL_NAME << " --bake-probes <scene.glb|request.pb|request.textproto>\n"
-            << "      --output <volume.probevol> --preview <slices.png> [options]\n"
+            << "      --output <volume.probevol> --preview <slices.png> [--diagnostics <report.json>] [options]\n"
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
             << "\nBake options:\n"
@@ -41,7 +43,12 @@ namespace
             << "  --point x,y,z,r,g,b,intensity,range\n"
             << "  --spot x,y,z,dx,dy,dz,r,g,b,intensity,range,inner_deg,outer_deg\n"
             << "\nProbe options (GLB input; requests carry their own settings/lights):\n"
-            << "  --bounds-min x,y,z --bounds-max x,y,z --grid x,y,z\n"
+            << "  --bounds-min x,y,z --bounds-max x,y,z (--grid x,y,z | --spacing F)\n"
+            << "  --margin F --minimum-clearance F --classification-rays N\n"
+            << "  --backface-threshold F --relocate 0|1 --max-relocation F\n"
+            << "  --relocation-attempts N\n"
+            << "  --repair-iterations N --filter-iterations N --filter-strength F\n"
+            << "  --variance-threshold F\n"
             << "  --samples N --bounces N --seed N --firefly-clamp F --preview-scale N\n"
             << "  Probe bakes accept the same ambient/directional/point/spot options.\n"
             << "\nIf no lights are specified, a neutral ambient and directional preview rig is used.\n";
@@ -135,6 +142,21 @@ namespace
             << summary.grid_z << "]"
             << ",\"sh_order\":" << summary.sh_order
             << ",\"probes\":" << summary.probe_count
+            << ",\"valid\":" << summary.valid_count
+            << ",\"relocated\":" << summary.relocated_count
+            << ",\"repaired\":" << summary.repaired_count
+            << ",\"inside\":" << summary.inside_count
+            << ",\"too_close\":" << summary.too_close_count
+            << ",\"failed_relocations\":" << summary.failed_relocation_count
+            << ",\"unrelocatable\":" << summary.unrelocatable_count
+            << ",\"max_relocation_offset\":" << summary.maximum_relocation_offset
+            << ",\"mean_variance\":" << summary.mean_sample_variance
+            << ",\"max_variance\":" << summary.max_sample_variance
+            << ",\"high_variance\":" << summary.high_variance_count
+            << ",\"coefficient_energy\":" << summary.coefficient_energy
+            << ",\"has_lighting\":"
+            << (summary.coefficient_energy > 1.0e-6f ? "true" : "false")
+            << ",\"filter_visibility_rays\":" << summary.filter_visibility_rays
             << ",\"diagnostics\":" << summary.diagnostic_count
             << ",\"traced_rays\":" << summary.traced_rays << "}\n";
         return 0;
@@ -381,9 +403,12 @@ namespace
         lightbaker::ProbeBakeOptions options;
         std::string output_path;
         std::string preview_path;
+        std::string diagnostics_path;
         std::vector<lightbaker::Light> lights;
         bool has_bounds_min = false;
         bool has_bounds_max = false;
+        bool has_grid = false;
+        bool has_spacing = false;
         bool has_request_override = false;
         for (int index = 3; index < argc; ++index)
         {
@@ -397,6 +422,8 @@ namespace
                 output_path = value;
             else if (option == "--preview")
                 preview_path = value;
+            else if (option == "--diagnostics")
+                diagnostics_path = value;
             else if (option == "--bounds-min" && ParseFloatList(value, 3, &floats))
             {
                 options.bounds_min = {floats[0], floats[1], floats[2]};
@@ -414,6 +441,85 @@ namespace
                 options.count_x = integers[0];
                 options.count_y = integers[1];
                 options.count_z = integers[2];
+                has_grid = true;
+                has_request_override = true;
+            }
+            else if (option == "--spacing")
+            {
+                if (!ParseFloat(value, &options.cell_spacing))
+                    return 2;
+                options.count_x = 0;
+                options.count_y = 0;
+                options.count_z = 0;
+                has_spacing = true;
+                has_request_override = true;
+            }
+            else if (option == "--margin")
+            {
+                if (!ParseFloat(value, &options.boundary_margin))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--minimum-clearance")
+            {
+                if (!ParseFloat(value, &options.minimum_clearance))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--classification-rays")
+            {
+                if (!ParseUnsigned(value, &options.classification_rays))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--backface-threshold")
+            {
+                if (!ParseFloat(value, &options.backface_threshold))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--relocate")
+            {
+                uint32_t enabled = 0;
+                if (!ParseUnsigned(value, &enabled) || enabled > 1)
+                    return 2;
+                options.relocate_obstructed = enabled != 0;
+                has_request_override = true;
+            }
+            else if (option == "--max-relocation")
+            {
+                if (!ParseFloat(value, &options.max_relocation_distance))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--relocation-attempts")
+            {
+                if (!ParseUnsigned(value, &options.relocation_attempts))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--repair-iterations")
+            {
+                if (!ParseUnsigned(value, &options.repair_iterations))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--filter-iterations")
+            {
+                if (!ParseUnsigned(value, &options.filter_iterations))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--filter-strength")
+            {
+                if (!ParseFloat(value, &options.filter_strength))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--variance-threshold")
+            {
+                if (!ParseFloat(value, &options.variance_warning_threshold))
+                    return 2;
                 has_request_override = true;
             }
             else if (option == "--samples")
@@ -454,15 +560,26 @@ namespace
                 lights.push_back(light);
                 has_request_override = true;
             }
-            else if (option == "--bounds-min" || option == "--bounds-max" || option == "--grid")
+            else if (option == "--bounds-min" || option == "--bounds-max" ||
+                     option == "--grid")
             {
                 std::cerr << "invalid value for " << option << "\n";
                 return 2;
             }
             else if (option != "--output" && option != "--preview" &&
+                     option != "--diagnostics" &&
                      option != "--samples" && option != "--bounces" &&
                      option != "--seed" && option != "--preview-scale" &&
-                     option != "--firefly-clamp")
+                     option != "--firefly-clamp" && option != "--spacing" &&
+                     option != "--margin" && option != "--minimum-clearance" &&
+                     option != "--classification-rays" &&
+                     option != "--backface-threshold" && option != "--relocate" &&
+                     option != "--max-relocation" &&
+                     option != "--relocation-attempts" &&
+                     option != "--repair-iterations" &&
+                     option != "--filter-iterations" &&
+                     option != "--filter-strength" &&
+                     option != "--variance-threshold")
             {
                 std::cerr << "unknown probe bake option: " << option << "\n";
                 return 2;
@@ -473,9 +590,21 @@ namespace
             std::cerr << "--output and --preview are required\n";
             return 2;
         }
+        if (diagnostics_path.empty())
+        {
+            const size_t extension = output_path.rfind('.');
+            diagnostics_path = (extension == std::string::npos
+                ? output_path : output_path.substr(0, extension)) +
+                "_diagnostics.json";
+        }
         if (has_bounds_min != has_bounds_max)
         {
             std::cerr << "--bounds-min and --bounds-max must be specified together\n";
+            return 2;
+        }
+        if (has_grid && has_spacing)
+        {
+            std::cerr << "--grid and --spacing are mutually exclusive\n";
             return 2;
         }
         lightbaker::Scene scene;
@@ -521,18 +650,29 @@ namespace
         lightbaker::ProbeBakeResult result;
         if (!lightbaker::BakeProbes(scene, lights, options, &result, &error) ||
             !lightbaker::WriteProbeVolume(output_path, result, source_collection, &error) ||
-            !lightbaker::WriteProbePreviewPng(preview_path, result, &error))
+            !lightbaker::WriteProbePreviewPng(preview_path, result, &error) ||
+            !lightbaker::WriteProbeDiagnosticsJson(
+                diagnostics_path, result, source_collection, &error))
         {
             std::cerr << error << "\n";
             return 1;
         }
         std::cout
-            << "{\"status\":\"ok\",\"format_version\":1,\"sh_order\":0"
+            << "{\"status\":\"ok\",\"format_version\":1,\"sh_order\":1"
             << ",\"triangles\":" << scene.triangles.size()
             << ",\"probes\":" << result.probes.size()
+            << ",\"valid\":" << result.valid_probes
+            << ",\"relocated\":" << result.relocated_probes
+            << ",\"repaired\":" << result.repaired_probes
+            << ",\"inside\":" << result.inside_probes
+            << ",\"too_close\":" << result.too_close_probes
+            << ",\"failed_relocations\":" << result.failed_relocation_probes
+            << ",\"unrelocatable\":" << result.unrelocatable_probes
+            << ",\"high_variance\":" << result.high_variance_probes
             << ",\"traced_rays\":" << result.traced_rays
             << ",\"output\":\"" << output_path << "\",\"preview\":\""
-            << preview_path << "\"}\n";
+            << preview_path << "\",\"diagnostics\":\""
+            << diagnostics_path << "\"}\n";
         return 0;
     }
 
@@ -618,6 +758,11 @@ int main(int argc, char** argv)
             return 1;
         std::string error;
         if (!lightbaker::ShadowVisibilitySelfTest(&error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        if (!lightbaker::ProbeSphericalHarmonicsSelfTest(&error))
         {
             std::cerr << error << "\n";
             return 1;

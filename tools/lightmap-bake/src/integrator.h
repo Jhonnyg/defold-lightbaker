@@ -26,6 +26,7 @@ namespace lightbaker
         uint32_t material = 0;
         uint32_t triangle = 0;
         float distance = 0.0f;
+        bool back_face = false;
     };
 
     class IntegratorRng
@@ -68,6 +69,9 @@ namespace lightbaker
                       const Vec3& direction,
                       float near_distance,
                       float far_distance) const;
+        bool ClosestSurface(const Vec3& position,
+                            float maximum_distance,
+                            SurfaceHit* hit) const;
 
         Vec3 EvaluateDirect(const Vec3& position,
                             const Vec3& normal,

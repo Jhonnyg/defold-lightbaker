@@ -20,7 +20,7 @@ tall, narrow white box at the back-left. Both have authored non-overlapping
 lightmap UVs; rebake after changing the geometry to refresh the checked-in
 preview textures.
 
-## Irradiance-probe fixture (PV-001/PV-002)
+## Irradiance-probe fixture (PV-001 through PV-012)
 
 `minimal.collection` also contains a small blue sphere named `probe_receiver`.
 It moves across the front of the room and is intentionally excluded from
@@ -37,14 +37,26 @@ preview with:
   --bake-probes fixtures/minimal/minimal.gltf \
   --output build/minimal.probevol \
   --preview build/minimal-probes.png \
+  --diagnostics build/minimal-probes.json \
   --bounds-min -1.5,0.3,-3.5 \
   --bounds-max 1.5,3.3,-0.5 \
-  --grid 5,5,5 --samples 64 --bounces 2 --seed 1 \
+  --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 --seed 1 \
   --ambient 1,1,1,0.03 \
   --point -0.069322,3.280913,-1.976472,1,1,0.7019608,3,8
 ```
 
-PV-003 stores the result as versioned binary `ProbeVolumeData`. The current
-output is order-zero SH containing average incoming RGB radiance. PV-009 will
-add the final L1 projection without changing the message. Inspect an output
-with `lightmap-bake --inspect-probe-volume build/minimal.probevol`.
+PV-003 stores the result as versioned binary `ProbeVolumeData`. The completed
+first-cut output contains cosine-convolved, world-space L1 irradiance. A bake
+always captures direct light; `--bounces` selects the number of additional
+diffuse-indirect bounces. Invalid samples are repaired from lattice neighbors
+and a visibility-aware 3D filter smooths the result without crossing detected
+geometry.
+
+Inspect an output with
+`lightmap-bake --inspect-probe-volume build/minimal.probevol`. The inspector
+reports lighting energy, valid/relocated/repaired counts, initial obstruction
+counts, relocation failures, sample variance, and filter visibility rays. The
+four vertically stacked preview panels are irradiance, validity, relocation
+distance, and sample variance. The focused
+`fixtures/schema/obstructed_probe_request.textproto` fixture places one probe
+inside a closed cube and two directly on its surface.

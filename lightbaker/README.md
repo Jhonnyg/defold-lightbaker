@@ -80,6 +80,21 @@ visibility, direct-light evaluation, and recursive transport into a shared
 `SceneIntegrator`. Probe requests therefore do not require `lightmap_uv` or
 `TEXCOORD_1`; only surface-lightmap rasterization does. The precise V1 layout
 is documented in `commonsrc/PROBE_VOLUME_FORMAT.md`.
+PV-005 resolves an inclusive uniform lattice from explicit dimensions or cell
+spacing and applies a configurable boundary margin. PV-006 combines Embree
+nearest-surface distance with deterministic backface visibility classification.
+PV-007 relocates obstructed probes within a bounded search while preserving
+their logical positions; the output stores both offsets and initial/final
+validity. `--inspect-probe-volume` reports the resulting validity counts.
+PV-008 samples incoming direct radiance from the existing ambient,
+directional, point, spot, emissive, and shadow paths. PV-009 projects that
+radiance into a documented real L1 basis and analytically applies the cosine
+kernel, producing twelve color-major irradiance coefficients per probe.
+PV-010 treats `max_bounces` as additional diffuse-indirect bounces and reuses
+the lightmap integrator's material, texture, alpha, emissive, seed, and
+firefly-clamp behavior. PV-011 repairs unusable lattice points from neighboring
+samples before running a visibility-aware 3D filter. PV-012 adds deterministic
+JSON diagnostics and a four-panel irradiance/validity/relocation/variance PNG.
 LB-052 adds component-level multi-atlas partitioning through
 `atlas.max_models_per_atlas`. The canonical model order is split into stable
 batches, but every host bake retains all scene geometry for visibility. Atlas

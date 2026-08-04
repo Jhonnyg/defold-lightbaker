@@ -47,16 +47,22 @@ Commands print a machine-readable JSON summary and return non-zero for invalid
 UVs or failed bakes.
 
 PV-002 adds an initial host-side probe bake command. PV-003 writes its regular
-grid to the versioned `ProbeVolumeData` protobuf plus a tiled slice preview.
-The current output uses order-zero SH; PV-009 adds L1 coefficients without a
-wire-format change:
+grid to the versioned `ProbeVolumeData` protobuf. The completed first cut uses
+world-space L1 spherical harmonics for direct and diffuse-indirect irradiance,
+repairs unusable lattice points, and applies a geometry-aware 3D filter.
+PV-005 through PV-007 add spacing/margin placement, obstruction
+classification, and bounded relocation. PV-012 writes deterministic JSON
+diagnostics and a four-panel PNG showing irradiance, validity, relocation, and
+sample variance:
 
 ```sh
 $TOOL --bake-probes fixtures/minimal/minimal.gltf \
     --output build/minimal.probevol \
     --preview build/minimal-probes.png \
+    --diagnostics build/minimal-probes.json \
     --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
-    --grid 5,5,5 --samples 64 --bounces 2
+    --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 \
+    --repair-iterations 4 --filter-iterations 1 --filter-strength 0.35
 ```
 
 ## Test scenes

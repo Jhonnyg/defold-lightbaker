@@ -86,20 +86,42 @@ bake_probes() {
 PROBE_DIAGNOSTICS="$(bake_probes probes-first)"
 echo "${PROBE_DIAGNOSTICS}"
 echo "${PROBE_DIAGNOSTICS}" | grep -F '"format_version":1' >/dev/null
-echo "${PROBE_DIAGNOSTICS}" | grep -F '"sh_order":0' >/dev/null
+echo "${PROBE_DIAGNOSTICS}" | grep -F '"sh_order":1' >/dev/null
 echo "${PROBE_DIAGNOSTICS}" | grep -F '"probes":125' >/dev/null
+echo "${PROBE_DIAGNOSTICS}" | grep -F '"repaired":2' >/dev/null
 bake_probes probes-second >/dev/null
 cmp "${TEST_DIR}/probes-first.probevol" "${TEST_DIR}/probes-second.probevol"
 cmp "${TEST_DIR}/probes-first.png" "${TEST_DIR}/probes-second.png"
+cmp "${TEST_DIR}/probes-first_diagnostics.json" "${TEST_DIR}/probes-second_diagnostics.json"
+grep -F '"sh_basis": "real_l1_color_major_l00_l1x_l1y_l1z"' \
+    "${TEST_DIR}/probes-first_diagnostics.json" >/dev/null
+grep -F '"indirect_bounces": 2' \
+    "${TEST_DIR}/probes-first_diagnostics.json" >/dev/null
+grep -F '"preview_panels": ["irradiance","validity","relocation_distance","sample_variance"]' \
+    "${TEST_DIR}/probes-first_diagnostics.json" >/dev/null
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/probes-first.probevol" \
-    | grep -F '"grid":[5,5,5],"sh_order":0,"probes":125' >/dev/null
+    | grep -F '"grid":[5,5,5],"sh_order":1,"probes":125' >/dev/null
 
 # PV-003 request parsing and PV-004's UV-independent integrator are covered by
 # a text-format request whose only mesh deliberately omits lightmap_uv.
 "${TOOL}" --bake-probes "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" \
     --output "${TEST_DIR}/request.probevol" \
     --preview "${TEST_DIR}/request.png"
-"${TOOL}" --inspect-probe-volume "${TEST_DIR}/request.probevol" \
-    | grep -F '"grid":[2,2,2],"sh_order":0,"probes":8' >/dev/null
+REQUEST_INSPECTION="$("${TOOL}" --inspect-probe-volume "${TEST_DIR}/request.probevol")"
+echo "${REQUEST_INSPECTION}" | grep -F '"grid":[2,2,2],"sh_order":1,"probes":8' >/dev/null
+echo "${REQUEST_INSPECTION}" | grep -F '"has_lighting":true' >/dev/null
+
+# PV-005 resolves this fixture from cell_spacing plus boundary_margin. PV-006
+# sees one nominal point inside a closed cube and two exactly on its surface;
+# PV-007 must relocate all three and preserve five logical grid positions.
+OBSTRUCTED_DIAGNOSTICS="$("${TOOL}" --bake-probes \
+    "${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto" \
+    --output "${TEST_DIR}/obstructed.probevol" \
+    --preview "${TEST_DIR}/obstructed.png")"
+echo "${OBSTRUCTED_DIAGNOSTICS}"
+echo "${OBSTRUCTED_DIAGNOSTICS}" | grep -F '"probes":5,"valid":2,"relocated":3' >/dev/null
+echo "${OBSTRUCTED_DIAGNOSTICS}" | grep -F '"inside":1,"too_close":2,"failed_relocations":0,"unrelocatable":0' >/dev/null
+"${TOOL}" --inspect-probe-volume "${TEST_DIR}/obstructed.probevol" \
+    | grep -F '"grid":[5,1,1],"sh_order":1,"probes":5,"valid":2,"relocated":3' >/dev/null
 
 echo "First Cut smoke test passed (${PLATFORM})"

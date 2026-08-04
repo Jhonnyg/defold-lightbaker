@@ -103,6 +103,129 @@ namespace lightbaker
             const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
             return t * t * (3.0f - 2.0f * t);
         }
+
+        Vec3 ClosestPointOnTriangle(const Vec3& point,
+                                    const Vec3& a,
+                                    const Vec3& b,
+                                    const Vec3& c,
+                                    float* barycentric_b,
+                                    float* barycentric_c)
+        {
+            const Vec3 ab = b - a;
+            const Vec3 ac = c - a;
+            const Vec3 ap = point - a;
+            const float d1 = Dot(ab, ap);
+            const float d2 = Dot(ac, ap);
+            if (d1 <= 0.0f && d2 <= 0.0f)
+            {
+                *barycentric_b = 0.0f;
+                *barycentric_c = 0.0f;
+                return a;
+            }
+
+            const Vec3 bp = point - b;
+            const float d3 = Dot(ab, bp);
+            const float d4 = Dot(ac, bp);
+            if (d3 >= 0.0f && d4 <= d3)
+            {
+                *barycentric_b = 1.0f;
+                *barycentric_c = 0.0f;
+                return b;
+            }
+
+            const float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f)
+            {
+                const float v = d1 / (d1 - d3);
+                *barycentric_b = v;
+                *barycentric_c = 0.0f;
+                return a + ab * v;
+            }
+
+            const Vec3 cp = point - c;
+            const float d5 = Dot(ab, cp);
+            const float d6 = Dot(ac, cp);
+            if (d6 >= 0.0f && d5 <= d6)
+            {
+                *barycentric_b = 0.0f;
+                *barycentric_c = 1.0f;
+                return c;
+            }
+
+            const float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f)
+            {
+                const float w = d2 / (d2 - d6);
+                *barycentric_b = 0.0f;
+                *barycentric_c = w;
+                return a + ac * w;
+            }
+
+            const float va = d3 * d6 - d5 * d4;
+            if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f)
+            {
+                const Vec3 bc = c - b;
+                const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                *barycentric_b = 1.0f - w;
+                *barycentric_c = w;
+                return b + bc * w;
+            }
+
+            const float inverse = 1.0f / (va + vb + vc);
+            *barycentric_b = vb * inverse;
+            *barycentric_c = vc * inverse;
+            return a + ab * *barycentric_b + ac * *barycentric_c;
+        }
+
+        struct ClosestSurfaceQuery
+        {
+            const Scene* scene = nullptr;
+            const SceneIntegrator* integrator = nullptr;
+            Vec3 query_position;
+            SurfaceHit hit;
+            bool found = false;
+        };
+
+        bool ClosestSurfaceCallback(RTCPointQueryFunctionArguments* arguments)
+        {
+            ClosestSurfaceQuery* query = static_cast<ClosestSurfaceQuery*>(arguments->userPtr);
+            if (arguments->primID >= query->scene->triangles.size())
+                return false;
+            const Triangle& triangle = query->scene->triangles[arguments->primID];
+            float barycentric_b = 0.0f;
+            float barycentric_c = 0.0f;
+            const Vec3 closest = ClosestPointOnTriangle(
+                query->query_position,
+                triangle.position[0], triangle.position[1], triangle.position[2],
+                &barycentric_b, &barycentric_c);
+            const float distance = Length(closest - query->query_position);
+            if (distance >= arguments->query->radius)
+                return false;
+            const float barycentric_a = 1.0f - barycentric_b - barycentric_c;
+            const Vec2 uv = {
+                triangle.texcoord[0].x * barycentric_a +
+                    triangle.texcoord[1].x * barycentric_b +
+                    triangle.texcoord[2].x * barycentric_c,
+                triangle.texcoord[0].y * barycentric_a +
+                    triangle.texcoord[1].y * barycentric_b +
+                    triangle.texcoord[2].y * barycentric_c
+            };
+            if (query->integrator->IsMasked(triangle.material, uv))
+                return false;
+            arguments->query->radius = distance;
+            query->hit.position = closest;
+            query->hit.normal = Normalize(
+                triangle.normal[0] * barycentric_a +
+                triangle.normal[1] * barycentric_b +
+                triangle.normal[2] * barycentric_c);
+            query->hit.texcoord = uv;
+            query->hit.material = triangle.material;
+            query->hit.triangle = arguments->primID;
+            query->hit.distance = distance;
+            query->hit.back_face = false;
+            query->found = true;
+            return true;
+        }
     }
 
     struct SceneIntegrator::Impl
@@ -283,6 +406,7 @@ namespace lightbaker
             hit->material = triangle.material;
             hit->triangle = query.hit.primID;
             hit->distance = query.ray.tfar;
+            hit->back_face = back_facing;
             return true;
         }
         return false;
@@ -295,6 +419,32 @@ namespace lightbaker
     {
         SurfaceHit hit;
         return Intersect(origin, direction, near_distance, far_distance, &hit, false);
+    }
+
+    bool SceneIntegrator::ClosestSurface(const Vec3& position,
+                                         float maximum_distance,
+                                         SurfaceHit* hit) const
+    {
+        if (!(maximum_distance > 0.0f) || !std::isfinite(maximum_distance))
+            return false;
+        RTCPointQuery point_query;
+        point_query.x = position.x;
+        point_query.y = position.y;
+        point_query.z = position.z;
+        point_query.time = 0.0f;
+        point_query.radius = maximum_distance;
+        RTCPointQueryContext context;
+        rtcInitPointQueryContext(&context);
+        ClosestSurfaceQuery query;
+        query.scene = m_Impl->scene;
+        query.integrator = this;
+        query.query_position = position;
+        rtcPointQuery(m_Impl->ray_scene, &point_query, &context,
+                      ClosestSurfaceCallback, &query);
+        if (!query.found)
+            return false;
+        *hit = query.hit;
+        return true;
     }
 
     Vec3 SceneIntegrator::EvaluateDirect(const Vec3& position,

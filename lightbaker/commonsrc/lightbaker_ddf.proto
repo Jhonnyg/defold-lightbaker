@@ -190,14 +190,37 @@ message ProbeBakeSettings
     repeated float bounds_min = 1 [packed = true];
     repeated float bounds_max = 2 [packed = true];
 
-    required uint32 grid_x = 3;
-    required uint32 grid_y = 4;
-    required uint32 grid_z = 5;
+    // Specify either all three explicit grid dimensions or cell_spacing.
+    // Explicit dimensions include both ends of the margin-adjusted volume.
+    optional uint32 grid_x = 3 [default = 0];
+    optional uint32 grid_y = 4 [default = 0];
+    optional uint32 grid_z = 5 [default = 0];
 
     optional uint32 samples_per_probe = 6 [default = 64];
     optional uint32 max_bounces = 7 [default = 2];
     optional uint32 random_seed = 8 [default = 1];
     optional float firefly_clamp = 9 [default = 32.0];
+
+    // Alternative to grid_x/grid_y/grid_z. The resolved grid never exceeds
+    // this spacing and includes both ends of the margin-adjusted volume.
+    optional float cell_spacing = 10 [default = 0.0];
+    optional float boundary_margin = 11 [default = 0.0];
+
+    // A zero clearance or relocation distance selects a scale-aware value
+    // derived from the resolved cell size.
+    optional float minimum_clearance = 12 [default = 0.0];
+    optional uint32 classification_rays = 13 [default = 64];
+    optional float backface_threshold = 14 [default = 0.75];
+    optional bool relocate_obstructed = 15 [default = true];
+    optional float max_relocation_distance = 16 [default = 0.0];
+    optional uint32 relocation_attempts = 17 [default = 64];
+
+    // Invalid probes are filled iteratively from neighboring usable probes.
+    // Filtering only blends neighbors connected by an unobstructed segment.
+    optional uint32 repair_iterations = 18 [default = 4];
+    optional uint32 filter_iterations = 19 [default = 1];
+    optional float filter_strength = 20 [default = 0.35];
+    optional float variance_warning_threshold = 21 [default = 0.25];
 }
 
 // Versioned Bob/editor-to-host request. It deliberately carries BakeScene so
@@ -217,6 +240,8 @@ enum ProbeValidity
     PROBE_VALIDITY_INSIDE_GEOMETRY = 2;
     PROBE_VALIDITY_TOO_CLOSE_TO_GEOMETRY = 3;
     PROBE_VALIDITY_NO_VALID_RELOCATION = 4;
+    PROBE_VALIDITY_RELOCATED = 5;
+    PROBE_VALIDITY_REPAIRED = 6;
 }
 
 message ProbeData
@@ -227,11 +252,14 @@ message ProbeData
     repeated float relocation_offset = 2 [packed = true];
     optional ProbeValidity validity = 3 [default = PROBE_VALIDITY_UNKNOWN];
 
-    // Real SH coefficients in color-major order. For order L, each color has
-    // (L + 1)^2 consecutive coefficients. PV-003 writes order zero as
-    // [R_L00, G_L00, B_L00]; PV-009 will write three four-value color blocks
-    // for L1 without changing the wire format.
+    // Cosine-convolved real SH irradiance coefficients in color-major order.
+    // L1 basis order is [L00, L1x, L1y, L1z] for red, green, then blue.
     repeated float sh_coefficients = 4 [packed = true];
+
+    // Classification at the nominal grid point. This remains inside/too-close
+    // after a successful relocation while validity becomes RELOCATED.
+    optional ProbeValidity initial_validity = 5 [default = PROBE_VALIDITY_UNKNOWN];
+    optional float sample_variance = 6;
 }
 
 enum ProbeDiagnosticSeverity
@@ -269,4 +297,16 @@ message ProbeVolumeData
     optional uint32 samples_per_probe = 11;
     optional uint32 max_bounces = 12;
     repeated ProbeDiagnostic diagnostics = 13;
+    optional float boundary_margin = 14;
+    optional float minimum_clearance = 15;
+    optional float max_relocation_distance = 16;
+    optional uint32 repair_iterations = 17;
+    optional uint32 filter_iterations = 18;
+    optional float filter_strength = 19;
+    optional uint32 repaired_probes = 20;
+    optional float mean_sample_variance = 21;
+    optional float max_sample_variance = 22;
+    optional uint32 high_variance_probes = 23;
+    optional uint64 filter_visibility_rays = 24;
+    optional uint32 failed_relocations = 25;
 }
