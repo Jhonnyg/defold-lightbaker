@@ -1,10 +1,10 @@
 format_version: 1
 collection: "/fixtures/minimal/minimal.collection"
 bake {
-  samples_per_texel: 4
+  samples_per_texel: 8
   max_bounces: 3
   random_seed: 1337
-  denoise_iterations: 1
+  denoise_iterations: 4
   firefly_clamp: 8.0
 }
 include_component_paths: "/fixture#model"

@@ -86,8 +86,26 @@ embedded_instances {
   }
 }
 embedded_instances {
-  id: "go"
-  data: ""
+  id: "probe_receiver"
+  data: "components {\n"
+  "  id: \"model\"\n"
+  "  component: \"/fixtures/minimal/probe_receiver.model\"\n"
+  "}\n"
+  "components {\n"
+  "  id: \"motion\"\n"
+  "  component: \"/fixtures/minimal/probe_receiver.script\"\n"
+  "}\n"
+  ""
+  position {
+    x: -1.25
+    y: 0.32
+    z: -0.65
+  }
+  scale3 {
+    x: 0.6
+    y: 0.6
+    z: 0.6
+  }
 }
 embedded_instances {
   id: "ambient_light"

@@ -1,0 +1,92 @@
+#ifndef LIGHTBAKER_INTEGRATOR_H
+#define LIGHTBAKER_INTEGRATOR_H
+
+#include "scene.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace lightbaker
+{
+    struct MaterialSample
+    {
+        Vec3 base_color;
+        Vec3 emissive;
+        float alpha = 1.0f;
+    };
+
+    struct SurfaceHit
+    {
+        Vec3 position;
+        Vec3 normal;
+        Vec2 texcoord;
+        uint32_t material = 0;
+        uint32_t triangle = 0;
+        float distance = 0.0f;
+    };
+
+    class IntegratorRng
+    {
+    public:
+        explicit IntegratorRng(uint32_t seed);
+        uint32_t Next();
+        float Uniform();
+
+    private:
+        uint32_t m_State;
+    };
+
+    // Shared world-space transport used by both UV-space lightmaps and probe
+    // volumes. It owns the Embree acceleration structure, while rasterization
+    // and output encoding remain in their respective bakers.
+    class SceneIntegrator
+    {
+    public:
+        SceneIntegrator();
+        ~SceneIntegrator();
+
+        SceneIntegrator(const SceneIntegrator&) = delete;
+        SceneIntegrator& operator=(const SceneIntegrator&) = delete;
+
+        bool Build(const Scene& scene,
+                   const std::vector<Light>& lights,
+                   std::string* error);
+
+        MaterialSample SampleMaterial(uint32_t material_index, const Vec2& uv) const;
+        bool IsMasked(uint32_t material_index, const Vec2& uv) const;
+
+        bool Intersect(const Vec3& origin,
+                       const Vec3& direction,
+                       float near_distance,
+                       float far_distance,
+                       SurfaceHit* hit,
+                       bool cull_back_faces = true) const;
+        bool Occluded(const Vec3& origin,
+                      const Vec3& direction,
+                      float near_distance,
+                      float far_distance) const;
+
+        Vec3 EvaluateDirect(const Vec3& position,
+                            const Vec3& normal,
+                            float epsilon,
+                            std::atomic<uint64_t>* ray_count) const;
+        Vec3 TraceRadiance(const Vec3& origin,
+                           const Vec3& direction,
+                           uint32_t depth,
+                           float epsilon,
+                           IntegratorRng* rng,
+                           std::atomic<uint64_t>* ray_count) const;
+
+        static Vec3 SampleCosineDirection(const Vec3& normal, IntegratorRng* rng);
+        static Vec3 SampleSphereDirection(IntegratorRng* rng);
+
+    private:
+        struct Impl;
+        std::unique_ptr<Impl> m_Impl;
+    };
+}
+
+#endif

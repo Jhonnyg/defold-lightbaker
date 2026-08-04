@@ -7,7 +7,10 @@
 
 namespace lightbaker
 {
-    bool LoadGltfScene(const std::string& path, Scene* scene, std::string* error);
+    bool LoadGltfScene(const std::string& path,
+                       Scene* scene,
+                       std::string* error,
+                       bool require_lightmap_uv = true);
 }
 
 #endif

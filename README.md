@@ -46,12 +46,26 @@ Run `$TOOL --help` for point/spot light syntax and post-processing controls.
 Commands print a machine-readable JSON summary and return non-zero for invalid
 UVs or failed bakes.
 
+PV-002 adds an initial host-side probe bake command. PV-003 writes its regular
+grid to the versioned `ProbeVolumeData` protobuf plus a tiled slice preview.
+The current output uses order-zero SH; PV-009 adds L1 coefficients without a
+wire-format change:
+
+```sh
+$TOOL --bake-probes fixtures/minimal/minimal.gltf \
+    --output build/minimal.probevol \
+    --preview build/minimal-probes.png \
+    --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
+    --grid 5,5,5 --samples 64 --bounces 2
+```
+
 ## Test scenes
 
 - `/fixtures/minimal/minimal.collection` is the deterministic development
   fixture. It contains an open room, a tall narrow box, a textured sphere,
-  point and ambient lights, authored `TEXCOORD_1`, and a checked-in First Cut
-  lightmap. The sphere assigns Defold's built-in logo to the `base_color` sampler,
+  a moving probe-receiver sphere, point and ambient lights, authored
+  `TEXCOORD_1`, and a checked-in First Cut lightmap. The static sphere assigns
+  Defold's built-in logo to the `base_color` sampler,
   demonstrating that the runtime shader and LB-050 baker use the same explicit
   Defold texture assignment instead of an image embedded in the glTF.
 - `/main/main.collection` contains the larger Sponza integration scene. Its GLB

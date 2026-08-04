@@ -182,6 +182,35 @@ namespace lightbaker
         uint64_t traced_rays = 0;
         std::string denoiser = "disabled";
     };
+
+    // Host representation shared by the PV-003 protobuf writer and the
+    // diagnostic preview. PV-009 will extend ProbeSample from L0 RGB to L1 SH.
+    struct ProbeBakeOptions
+    {
+        Vec3 bounds_min = {-1.0f, 0.25f, -1.0f};
+        Vec3 bounds_max = {1.0f, 2.0f, 1.0f};
+        uint32_t count_x = 4;
+        uint32_t count_y = 4;
+        uint32_t count_z = 4;
+        uint32_t samples = 64;
+        uint32_t bounces = 2;
+        uint32_t seed = 1;
+        float firefly_clamp = 32.0f;
+        uint32_t preview_scale = 16;
+    };
+
+    struct ProbeSample
+    {
+        Vec3 position;
+        Vec3 average_radiance;
+    };
+
+    struct ProbeBakeResult
+    {
+        ProbeBakeOptions options;
+        std::vector<ProbeSample> probes;
+        uint64_t traced_rays = 0;
+    };
 }
 
 #endif

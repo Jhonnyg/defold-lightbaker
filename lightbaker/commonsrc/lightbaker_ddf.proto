@@ -108,7 +108,7 @@ message BakeMesh
     //   positions:   xyz (required)
     //   normals:     xyz (optional, but if present matches vertex count)
     //   texcoord_0:  uv  (optional; used by base_color_texture)
-    //   lightmap_uv: uv  (required, non-overlapping UV charts)
+    //   lightmap_uv: uv  (required by lightmap baking, optional for probes)
     repeated float positions = 2 [packed = true];
     repeated float normals = 3 [packed = true];
     repeated float texcoord_0 = 4 [packed = true];
@@ -179,4 +179,94 @@ message BakeScene
     repeated BakeMesh meshes = 6;
     repeated BakeMeshInstance mesh_instances = 7;
     repeated BakeLightInstance lights = 8;
+}
+
+// Settings specific to a regular irradiance-probe lattice. BakeScene.settings
+// remains the lightmap-bake configuration and is not interpreted by probe
+// consumers.
+message ProbeBakeSettings
+{
+    // Exactly three world-space XYZ values each.
+    repeated float bounds_min = 1 [packed = true];
+    repeated float bounds_max = 2 [packed = true];
+
+    required uint32 grid_x = 3;
+    required uint32 grid_y = 4;
+    required uint32 grid_z = 5;
+
+    optional uint32 samples_per_probe = 6 [default = 64];
+    optional uint32 max_bounces = 7 [default = 2];
+    optional uint32 random_seed = 8 [default = 1];
+    optional float firefly_clamp = 9 [default = 32.0];
+}
+
+// Versioned Bob/editor-to-host request. It deliberately carries BakeScene so
+// probe baking reuses the existing geometry, Defold materials, textures,
+// transforms, and native light component payloads.
+message ProbeBakeRequest
+{
+    required uint32 format_version = 1;
+    required BakeScene scene = 2;
+    required ProbeBakeSettings settings = 3;
+}
+
+enum ProbeValidity
+{
+    PROBE_VALIDITY_UNKNOWN = 0;
+    PROBE_VALIDITY_VALID = 1;
+    PROBE_VALIDITY_INSIDE_GEOMETRY = 2;
+    PROBE_VALIDITY_TOO_CLOSE_TO_GEOMETRY = 3;
+    PROBE_VALIDITY_NO_VALID_RELOCATION = 4;
+}
+
+message ProbeData
+{
+    // Nominal logical-grid position and an offset to the actual trace origin.
+    // Each vector contains exactly three world-space XYZ values.
+    repeated float grid_position = 1 [packed = true];
+    repeated float relocation_offset = 2 [packed = true];
+    optional ProbeValidity validity = 3 [default = PROBE_VALIDITY_UNKNOWN];
+
+    // Real SH coefficients in color-major order. For order L, each color has
+    // (L + 1)^2 consecutive coefficients. PV-003 writes order zero as
+    // [R_L00, G_L00, B_L00]; PV-009 will write three four-value color blocks
+    // for L1 without changing the wire format.
+    repeated float sh_coefficients = 4 [packed = true];
+}
+
+enum ProbeDiagnosticSeverity
+{
+    PROBE_DIAGNOSTIC_INFO = 0;
+    PROBE_DIAGNOSTIC_WARNING = 1;
+    PROBE_DIAGNOSTIC_ERROR = 2;
+}
+
+message ProbeDiagnostic
+{
+    required ProbeDiagnosticSeverity severity = 1;
+    required string code = 2;
+    required string message = 3;
+    optional uint32 probe_index = 4;
+}
+
+// Versioned host output. Grid order is X-fastest, then Y, then Z. Consumers
+// must ignore unknown fields and reject unsupported format versions.
+message ProbeVolumeData
+{
+    required uint32 format_version = 1;
+    optional string source_collection = 2;
+
+    repeated float bounds_min = 3 [packed = true];
+    repeated float bounds_max = 4 [packed = true];
+    required uint32 grid_x = 5;
+    required uint32 grid_y = 6;
+    required uint32 grid_z = 7;
+
+    required uint32 sh_order = 8;
+    repeated ProbeData probes = 9;
+
+    optional uint64 traced_rays = 10;
+    optional uint32 samples_per_probe = 11;
+    optional uint32 max_bounces = 12;
+    repeated ProbeDiagnostic diagnostics = 13;
 }

@@ -46,7 +46,7 @@ if [[ "${PLATFORM}" == "arm64-linux" ]]; then
 else
     echo "${SELF_TEST_OUTPUT}" | grep -F '"denoiser":"oidn-rtlightmap"' >/dev/null
 fi
-"${TOOL}" --inspect-glb "${FIXTURE}" | grep -F '"triangles":22' >/dev/null
+"${TOOL}" --inspect-glb "${FIXTURE}" | grep -F '"triangles":246' >/dev/null
 "${TOOL}" --generate-uv "${FIXTURE}" "${GENERATED}" --resolution 128 --padding 4
 "${TOOL}" --validate-uv "${GENERATED}" --resolution 128 | grep -F '"status":"ok"' >/dev/null
 
@@ -71,5 +71,35 @@ echo "${DISABLED_DIAGNOSTICS}"
 echo "${DISABLED_DIAGNOSTICS}" | grep -F '"denoiser":"disabled"' >/dev/null
 cmp "${TEST_DIR}/first.hdr" "${TEST_DIR}/second.hdr"
 cmp "${TEST_DIR}/first.png" "${TEST_DIR}/second.png"
+
+bake_probes() {
+    local stem="$1"
+    "${TOOL}" --bake-probes "${FIXTURE}" \
+        --output "${TEST_DIR}/${stem}.probevol" \
+        --preview "${TEST_DIR}/${stem}.png" \
+        --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
+        --grid 5,5,5 --samples 8 --bounces 2 --seed 1337 \
+        --ambient 1,1,1,0.03 \
+        --point -0.069322,3.280913,-1.976472,1,1,0.7019608,3,8
+}
+
+PROBE_DIAGNOSTICS="$(bake_probes probes-first)"
+echo "${PROBE_DIAGNOSTICS}"
+echo "${PROBE_DIAGNOSTICS}" | grep -F '"format_version":1' >/dev/null
+echo "${PROBE_DIAGNOSTICS}" | grep -F '"sh_order":0' >/dev/null
+echo "${PROBE_DIAGNOSTICS}" | grep -F '"probes":125' >/dev/null
+bake_probes probes-second >/dev/null
+cmp "${TEST_DIR}/probes-first.probevol" "${TEST_DIR}/probes-second.probevol"
+cmp "${TEST_DIR}/probes-first.png" "${TEST_DIR}/probes-second.png"
+"${TOOL}" --inspect-probe-volume "${TEST_DIR}/probes-first.probevol" \
+    | grep -F '"grid":[5,5,5],"sh_order":0,"probes":125' >/dev/null
+
+# PV-003 request parsing and PV-004's UV-independent integrator are covered by
+# a text-format request whose only mesh deliberately omits lightmap_uv.
+"${TOOL}" --bake-probes "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" \
+    --output "${TEST_DIR}/request.probevol" \
+    --preview "${TEST_DIR}/request.png"
+"${TOOL}" --inspect-probe-volume "${TEST_DIR}/request.probevol" \
+    | grep -F '"grid":[2,2,2],"sh_order":0,"probes":8' >/dev/null
 
 echo "First Cut smoke test passed (${PLATFORM})"

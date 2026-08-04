@@ -71,6 +71,15 @@ bilateral fallback passes. Host diagnostics report `oidn-rtlightmap`,
 `bilateral-fallback`, or `disabled` so degraded bakes are visible.
 The minimal fixture includes `minimal_oidn.lightmap` and
 `minimal_no_denoise.lightmap` for a controlled one-sample A/B preview.
+
+PV-003 adds versioned `ProbeBakeRequest` and `ProbeVolumeData` messages to the
+existing bake interchange. Requests embed `BakeScene`, so Defold lights,
+textures, materials, transforms, and canonical ordering remain shared with the
+lightmap pipeline. PV-004 moves Embree geometry, material/alpha sampling,
+visibility, direct-light evaluation, and recursive transport into a shared
+`SceneIntegrator`. Probe requests therefore do not require `lightmap_uv` or
+`TEXCOORD_1`; only surface-lightmap rasterization does. The precise V1 layout
+is documented in `commonsrc/PROBE_VOLUME_FORMAT.md`.
 LB-052 adds component-level multi-atlas partitioning through
 `atlas.max_models_per_atlas`. The canonical model order is split into stable
 batches, but every host bake retains all scene geometry for visibility. Atlas

@@ -29,6 +29,9 @@ namespace
             << "  " << TOOL_NAME << " --generate-uv <input.glb> <output.glb> [--resolution N] [--padding N]\n"
             << "  " << TOOL_NAME << " --validate-uv <scene.glb> [--resolution N]\n"
             << "  " << TOOL_NAME << " --bake <scene.glb> --output <atlas.hdr> --preview <atlas.png> [options]\n"
+            << "  " << TOOL_NAME << " --bake-probes <scene.glb|request.pb|request.textproto>\n"
+            << "      --output <volume.probevol> --preview <slices.png> [options]\n"
+            << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
             << "\nBake options:\n"
             << "  --width N --height N --samples N --bounces N --padding N --seed N\n"
@@ -37,6 +40,10 @@ namespace
             << "  --directional dx,dy,dz,r,g,b,intensity\n"
             << "  --point x,y,z,r,g,b,intensity,range\n"
             << "  --spot x,y,z,dx,dy,dz,r,g,b,intensity,range,inner_deg,outer_deg\n"
+            << "\nProbe options (GLB input; requests carry their own settings/lights):\n"
+            << "  --bounds-min x,y,z --bounds-max x,y,z --grid x,y,z\n"
+            << "  --samples N --bounces N --seed N --firefly-clamp F --preview-scale N\n"
+            << "  Probe bakes accept the same ambient/directional/point/spot options.\n"
             << "\nIf no lights are specified, a neutral ambient and directional preview rig is used.\n";
     }
 
@@ -72,6 +79,21 @@ namespace
         return values->size() == expected;
     }
 
+    bool ParseUnsignedList(const std::string& text, size_t expected, std::vector<uint32_t>* values)
+    {
+        values->clear();
+        std::stringstream stream(text);
+        std::string token;
+        while (std::getline(stream, token, ','))
+        {
+            uint32_t value = 0;
+            if (!ParseUnsigned(token, &value))
+                return false;
+            values->push_back(value);
+        }
+        return values->size() == expected;
+    }
+
     bool NeedValue(int index, int argc, const char* option)
     {
         if (index + 1 < argc)
@@ -95,6 +117,26 @@ namespace
             << ",\"bounds_min\":[" << scene.bounds_min.x << "," << scene.bounds_min.y << "," << scene.bounds_min.z << "]"
             << ",\"bounds_max\":[" << scene.bounds_max.x << "," << scene.bounds_max.y << "," << scene.bounds_max.z << "]"
             << "}\n";
+        return 0;
+    }
+
+    int InspectProbeVolume(const std::string& path)
+    {
+        lightbaker::ProbeVolumeSummary summary;
+        std::string error;
+        if (!lightbaker::ReadProbeVolumeSummary(path, &summary, &error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        std::cout
+            << "{\"format_version\":" << summary.format_version
+            << ",\"grid\":[" << summary.grid_x << "," << summary.grid_y << ","
+            << summary.grid_z << "]"
+            << ",\"sh_order\":" << summary.sh_order
+            << ",\"probes\":" << summary.probe_count
+            << ",\"diagnostics\":" << summary.diagnostic_count
+            << ",\"traced_rays\":" << summary.traced_rays << "}\n";
         return 0;
     }
 
@@ -225,6 +267,21 @@ namespace
         return false;
     }
 
+    void AddDefaultLights(std::vector<lightbaker::Light>* lights)
+    {
+        lightbaker::Light ambient;
+        ambient.type = lightbaker::LightType::Ambient;
+        ambient.color = {1.0f, 1.0f, 1.0f};
+        ambient.intensity = 0.04f;
+        lights->push_back(ambient);
+        lightbaker::Light directional;
+        directional.type = lightbaker::LightType::Directional;
+        directional.direction = lightbaker::Normalize({0.4f, -1.0f, -0.2f});
+        directional.color = {1.0f, 0.95f, 0.9f};
+        directional.intensity = 1.5f;
+        lights->push_back(directional);
+    }
+
     int BakeScene(int argc, char** argv)
     {
         if (argc < 3)
@@ -287,19 +344,7 @@ namespace
             return 2;
         }
         if (lights.empty())
-        {
-            lightbaker::Light ambient;
-            ambient.type = lightbaker::LightType::Ambient;
-            ambient.color = {1.0f, 1.0f, 1.0f};
-            ambient.intensity = 0.04f;
-            lights.push_back(ambient);
-            lightbaker::Light directional;
-            directional.type = lightbaker::LightType::Directional;
-            directional.direction = lightbaker::Normalize({0.4f, -1.0f, -0.2f});
-            directional.color = {1.0f, 0.95f, 0.9f};
-            directional.intensity = 1.5f;
-            lights.push_back(directional);
-        }
+            AddDefaultLights(&lights);
 
         lightbaker::Scene scene;
         std::string error;
@@ -323,6 +368,171 @@ namespace
             << ",\"traced_rays\":" << result.traced_rays
             << ",\"denoiser\":\"" << result.denoiser << "\""
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
+        return 0;
+    }
+
+    int BakeProbeScene(int argc, char** argv)
+    {
+        if (argc < 3)
+        {
+            PrintUsage(std::cerr);
+            return 2;
+        }
+        lightbaker::ProbeBakeOptions options;
+        std::string output_path;
+        std::string preview_path;
+        std::vector<lightbaker::Light> lights;
+        bool has_bounds_min = false;
+        bool has_bounds_max = false;
+        bool has_request_override = false;
+        for (int index = 3; index < argc; ++index)
+        {
+            const std::string option(argv[index]);
+            if (!NeedValue(index, argc, option.c_str()))
+                return 2;
+            const std::string value(argv[++index]);
+            std::vector<float> floats;
+            std::vector<uint32_t> integers;
+            if (option == "--output")
+                output_path = value;
+            else if (option == "--preview")
+                preview_path = value;
+            else if (option == "--bounds-min" && ParseFloatList(value, 3, &floats))
+            {
+                options.bounds_min = {floats[0], floats[1], floats[2]};
+                has_bounds_min = true;
+                has_request_override = true;
+            }
+            else if (option == "--bounds-max" && ParseFloatList(value, 3, &floats))
+            {
+                options.bounds_max = {floats[0], floats[1], floats[2]};
+                has_bounds_max = true;
+                has_request_override = true;
+            }
+            else if (option == "--grid" && ParseUnsignedList(value, 3, &integers))
+            {
+                options.count_x = integers[0];
+                options.count_y = integers[1];
+                options.count_z = integers[2];
+                has_request_override = true;
+            }
+            else if (option == "--samples")
+            {
+                if (!ParseUnsigned(value, &options.samples))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--bounces")
+            {
+                if (!ParseUnsigned(value, &options.bounces))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--seed")
+            {
+                if (!ParseUnsigned(value, &options.seed))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--preview-scale" && !ParseUnsigned(value, &options.preview_scale))
+                return 2;
+            else if (option == "--firefly-clamp")
+            {
+                if (!ParseFloat(value, &options.firefly_clamp))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--ambient" || option == "--directional" ||
+                     option == "--point" || option == "--spot")
+            {
+                lightbaker::Light light;
+                if (!ParseLight(option, value, &light))
+                {
+                    std::cerr << "invalid " << option << " specification\n";
+                    return 2;
+                }
+                lights.push_back(light);
+                has_request_override = true;
+            }
+            else if (option == "--bounds-min" || option == "--bounds-max" || option == "--grid")
+            {
+                std::cerr << "invalid value for " << option << "\n";
+                return 2;
+            }
+            else if (option != "--output" && option != "--preview" &&
+                     option != "--samples" && option != "--bounces" &&
+                     option != "--seed" && option != "--preview-scale" &&
+                     option != "--firefly-clamp")
+            {
+                std::cerr << "unknown probe bake option: " << option << "\n";
+                return 2;
+            }
+        }
+        if (output_path.empty() || preview_path.empty())
+        {
+            std::cerr << "--output and --preview are required\n";
+            return 2;
+        }
+        if (has_bounds_min != has_bounds_max)
+        {
+            std::cerr << "--bounds-min and --bounds-max must be specified together\n";
+            return 2;
+        }
+        lightbaker::Scene scene;
+        std::string error;
+        std::string source_collection(argv[2]);
+        const std::string input_path(argv[2]);
+        const bool gltf_input =
+            (input_path.size() >= 5 && input_path.compare(input_path.size() - 5, 5, ".gltf") == 0) ||
+            (input_path.size() >= 4 && input_path.compare(input_path.size() - 4, 4, ".glb") == 0);
+        if (!gltf_input)
+        {
+            if (has_request_override)
+            {
+                std::cerr << "ProbeBakeRequest input cannot be combined with grid, transport, or light overrides\n";
+                return 2;
+            }
+            const uint32_t preview_scale = options.preview_scale;
+            if (!lightbaker::LoadProbeBakeRequest(
+                    input_path, &scene, &lights, &options, &source_collection, &error))
+            {
+                std::cerr << error << "\n";
+                return 1;
+            }
+            options.preview_scale = preview_scale;
+        }
+        else
+        {
+            if (lights.empty())
+                AddDefaultLights(&lights);
+            if (!lightbaker::LoadGltfScene(input_path, &scene, &error, false))
+            {
+                std::cerr << error << "\n";
+                return 1;
+            }
+            if (!has_bounds_min)
+            {
+                const lightbaker::Vec3 margin = (scene.bounds_max - scene.bounds_min) * 0.05f;
+                options.bounds_min = scene.bounds_min + margin;
+                options.bounds_max = scene.bounds_max - margin;
+            }
+        }
+
+        lightbaker::ProbeBakeResult result;
+        if (!lightbaker::BakeProbes(scene, lights, options, &result, &error) ||
+            !lightbaker::WriteProbeVolume(output_path, result, source_collection, &error) ||
+            !lightbaker::WriteProbePreviewPng(preview_path, result, &error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        std::cout
+            << "{\"status\":\"ok\",\"format_version\":1,\"sh_order\":0"
+            << ",\"triangles\":" << scene.triangles.size()
+            << ",\"probes\":" << result.probes.size()
+            << ",\"traced_rays\":" << result.traced_rays
+            << ",\"output\":\"" << output_path << "\",\"preview\":\""
+            << preview_path << "\"}\n";
         return 0;
     }
 
@@ -424,12 +634,16 @@ int main(int argc, char** argv)
     }
     if (command == "--inspect-glb" && argc == 3)
         return InspectGltf(argv[2]);
+    if (command == "--inspect-probe-volume" && argc == 3)
+        return InspectProbeVolume(argv[2]);
     if (command == "--generate-uv")
         return GenerateUvs(argc, argv);
     if (command == "--validate-uv")
         return ValidateUvs(argc, argv);
     if (command == "--bake")
         return BakeScene(argc, argv);
+    if (command == "--bake-probes")
+        return BakeProbeScene(argc, argv);
     if (command == "--bake-scene")
         return BakeProtoScene(argc, argv);
 

@@ -1,9 +1,8 @@
 #include "baker.h"
 #include "denoiser.h"
+#include "integrator.h"
 
 #include "stb_image_write.h"
-
-#include <embree4/rtcore.h>
 
 #include <algorithm>
 #include <atomic>
@@ -16,8 +15,6 @@ namespace lightbaker
 {
     namespace
     {
-        constexpr float PI = 3.14159265358979323846f;
-
         struct GBufferPixel
         {
             Vec3 position;
@@ -28,294 +25,13 @@ namespace lightbaker
             uint16_t coverage = 0;
         };
 
-        struct SurfaceHit
-        {
-            Vec3 position;
-            Vec3 normal;
-            Vec2 texcoord;
-            uint32_t material = 0;
-            uint32_t triangle = 0;
-            float distance = 0.0f;
-        };
-
-        struct Rng
-        {
-            uint32_t state;
-
-            explicit Rng(uint32_t seed) : state(seed ? seed : 1u) {}
-
-            uint32_t Next()
-            {
-                uint32_t value = state;
-                value ^= value << 13;
-                value ^= value >> 17;
-                value ^= value << 5;
-                state = value;
-                return value;
-            }
-
-            float Uniform()
-            {
-                return static_cast<float>(Next() & 0x00ffffffu) / static_cast<float>(0x01000000u);
-            }
-        };
-
-        float SrgbToLinear(float value)
-        {
-            return value <= 0.04045f
-                ? value / 12.92f
-                : std::pow((value + 0.055f) / 1.055f, 2.4f);
-        }
-
-        float WrapCoordinate(float value, TextureWrap wrap)
-        {
-            if (wrap == TextureWrap::ClampToEdge)
-                return std::clamp(value, 0.0f, 1.0f);
-            if (wrap == TextureWrap::MirroredRepeat)
-            {
-                float cell = std::floor(value);
-                float fraction = value - cell;
-                return (static_cast<int64_t>(cell) & 1) == 0 ? fraction : 1.0f - fraction;
-            }
-            return value - std::floor(value);
-        }
-
-        int WrapIndex(int value, int size, TextureWrap wrap)
-        {
-            if (wrap == TextureWrap::ClampToEdge)
-                return std::clamp(value, 0, size - 1);
-            int period = wrap == TextureWrap::MirroredRepeat ? size * 2 : size;
-            int index = value % period;
-            if (index < 0)
-                index += period;
-            if (wrap == TextureWrap::MirroredRepeat && index >= size)
-                index = period - index - 1;
-            return index;
-        }
-
-        Vec4 ReadTexel(const Texture& texture, int x, int y,
-                       TextureWrap wrap_u, TextureWrap wrap_v)
-        {
-            x = WrapIndex(x, static_cast<int>(texture.width), wrap_u);
-            y = WrapIndex(y, static_cast<int>(texture.height), wrap_v);
-            const size_t offset = (static_cast<size_t>(y) * texture.width + x) * texture.channels;
-            float red = texture.pixels[offset] / 255.0f;
-            float green = texture.pixels[offset + 1] / 255.0f;
-            float blue = texture.pixels[offset + 2] / 255.0f;
-            if (texture.srgb)
-            {
-                red = SrgbToLinear(red);
-                green = SrgbToLinear(green);
-                blue = SrgbToLinear(blue);
-            }
-            const float alpha = texture.channels == 4
-                ? texture.pixels[offset + 3] / 255.0f : 1.0f;
-            return {red, green, blue, alpha};
-        }
-
-        Vec4 SampleTexture(const Scene& scene, const TextureBinding& binding, const Vec2& input_uv)
-        {
-            if (binding.texture < 0 || static_cast<size_t>(binding.texture) >= scene.textures.size())
-                return {1.0f, 1.0f, 1.0f, 1.0f};
-            const Texture& texture = scene.textures[binding.texture];
-            float u = binding.transform[0] * input_uv.x +
-                      binding.transform[1] * input_uv.y + binding.transform[2];
-            float v = binding.transform[3] * input_uv.x +
-                      binding.transform[4] * input_uv.y + binding.transform[5];
-            u = WrapCoordinate(u, binding.wrap_u);
-            v = WrapCoordinate(v, binding.wrap_v);
-            const float x = u * texture.width - 0.5f;
-            const float y = v * texture.height - 0.5f;
-            const int x0 = static_cast<int>(std::floor(x));
-            const int y0 = static_cast<int>(std::floor(y));
-            const float tx = x - x0;
-            const float ty = y - y0;
-            const Vec4 p00 = ReadTexel(texture, x0, y0, binding.wrap_u, binding.wrap_v);
-            const Vec4 p10 = ReadTexel(texture, x0 + 1, y0, binding.wrap_u, binding.wrap_v);
-            const Vec4 p01 = ReadTexel(texture, x0, y0 + 1, binding.wrap_u, binding.wrap_v);
-            const Vec4 p11 = ReadTexel(texture, x0 + 1, y0 + 1, binding.wrap_u, binding.wrap_v);
-            const auto mix = [](float a, float b, float amount) { return a + (b - a) * amount; };
-            return {
-                mix(mix(p00.x, p10.x, tx), mix(p01.x, p11.x, tx), ty),
-                mix(mix(p00.y, p10.y, tx), mix(p01.y, p11.y, tx), ty),
-                mix(mix(p00.z, p10.z, tx), mix(p01.z, p11.z, tx), ty),
-                mix(mix(p00.w, p10.w, tx), mix(p01.w, p11.w, tx), ty)
-            };
-        }
-
-        struct MaterialSample
-        {
-            Vec3 base_color;
-            Vec3 emissive;
-            float alpha = 1.0f;
-        };
-
-        MaterialSample SampleMaterial(const Scene& scene, uint32_t material_index, const Vec2& uv)
-        {
-            const Material& material = scene.materials[
-                std::min<size_t>(material_index, scene.materials.size() - 1)];
-            const Vec4 base = SampleTexture(scene, material.base_color_texture, uv);
-            const Vec4 emissive = SampleTexture(scene, material.emissive_texture, uv);
-            return {
-                {material.base_color.x * base.x,
-                 material.base_color.y * base.y,
-                 material.base_color.z * base.z},
-                {material.emissive.x * emissive.x,
-                 material.emissive.y * emissive.y,
-                 material.emissive.z * emissive.z},
-                material.base_color.w * base.w
-            };
-        }
-
-        bool IsMasked(const Scene& scene, uint32_t material_index, const Vec2& uv)
-        {
-            const Material& material = scene.materials[
-                std::min<size_t>(material_index, scene.materials.size() - 1)];
-            return material.alpha_mode == AlphaMode::Mask &&
-                SampleMaterial(scene, material_index, uv).alpha < material.alpha_cutoff;
-        }
-
-        class RayScene
-        {
-        public:
-            RayScene() = default;
-
-            ~RayScene()
-            {
-                if (m_Scene)
-                    rtcReleaseScene(m_Scene);
-                if (m_Device)
-                    rtcReleaseDevice(m_Device);
-            }
-
-            bool Build(const Scene& input, std::string* error)
-            {
-                m_Input = &input;
-                m_Device = rtcNewDevice("threads=0");
-                if (!m_Device)
-                {
-                    *error = "Embree failed to create a device";
-                    return false;
-                }
-                m_Scene = rtcNewScene(m_Device);
-                RTCGeometry geometry = rtcNewGeometry(m_Device, RTC_GEOMETRY_TYPE_TRIANGLE);
-                float* vertices = static_cast<float*>(rtcSetNewGeometryBuffer(
-                    geometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3,
-                    sizeof(float) * 3, input.triangles.size() * 3));
-                uint32_t* indices = static_cast<uint32_t*>(rtcSetNewGeometryBuffer(
-                    geometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3,
-                    sizeof(uint32_t) * 3, input.triangles.size()));
-                if (!vertices || !indices)
-                {
-                    rtcReleaseGeometry(geometry);
-                    *error = "Embree failed to allocate triangle buffers";
-                    return false;
-                }
-                for (size_t triangle = 0; triangle < input.triangles.size(); ++triangle)
-                {
-                    for (size_t corner = 0; corner < 3; ++corner)
-                    {
-                        const Vec3& p = input.triangles[triangle].position[corner];
-                        const size_t offset = (triangle * 3 + corner) * 3;
-                        vertices[offset + 0] = p.x;
-                        vertices[offset + 1] = p.y;
-                        vertices[offset + 2] = p.z;
-                        indices[triangle * 3 + corner] = static_cast<uint32_t>(triangle * 3 + corner);
-                    }
-                }
-                rtcCommitGeometry(geometry);
-                rtcAttachGeometry(m_Scene, geometry);
-                rtcReleaseGeometry(geometry);
-                rtcCommitScene(m_Scene);
-                if (rtcGetDeviceError(m_Device) != RTC_ERROR_NONE)
-                {
-                    *error = "Embree failed while building the triangle acceleration structure";
-                    return false;
-                }
-                return true;
-            }
-
-            bool Intersect(const Vec3& origin, const Vec3& direction, float near_distance,
-                           float far_distance, SurfaceHit* hit,
-                           bool cull_back_faces = true) const
-            {
-                float cursor = near_distance;
-                for (size_t attempt = 0; attempt <= m_Input->triangles.size(); ++attempt)
-                {
-                    RTCRayHit query;
-                    std::memset(&query, 0, sizeof(query));
-                    query.ray.org_x = origin.x;
-                    query.ray.org_y = origin.y;
-                    query.ray.org_z = origin.z;
-                    query.ray.dir_x = direction.x;
-                    query.ray.dir_y = direction.y;
-                    query.ray.dir_z = direction.z;
-                    query.ray.tnear = cursor;
-                    query.ray.tfar = far_distance;
-                    query.ray.mask = 0xffffffffu;
-                    query.ray.flags = 0;
-                    query.hit.geomID = RTC_INVALID_GEOMETRY_ID;
-                    query.hit.primID = RTC_INVALID_GEOMETRY_ID;
-                    RTCIntersectArguments arguments;
-                    rtcInitIntersectArguments(&arguments);
-                    rtcIntersect1(m_Scene, &query, &arguments);
-                    if (query.hit.geomID == RTC_INVALID_GEOMETRY_ID)
-                        return false;
-                    const Triangle& triangle = m_Input->triangles[query.hit.primID];
-                    const float w = 1.0f - query.hit.u - query.hit.v;
-                    const Vec2 uv = {
-                        triangle.texcoord[0].x * w + triangle.texcoord[1].x * query.hit.u +
-                            triangle.texcoord[2].x * query.hit.v,
-                        triangle.texcoord[0].y * w + triangle.texcoord[1].y * query.hit.u +
-                            triangle.texcoord[2].y * query.hit.v
-                    };
-                    Vec3 normal = Normalize(triangle.normal[0] * w +
-                                            triangle.normal[1] * query.hit.u +
-                                            triangle.normal[2] * query.hit.v);
-                    const Material& material = m_Input->materials[
-                        std::min<size_t>(triangle.material, m_Input->materials.size() - 1)];
-                    const bool back_facing = Dot(normal, direction) > 0.0f;
-                    if ((cull_back_faces && back_facing && !material.double_sided) ||
-                        IsMasked(*m_Input, triangle.material, uv))
-                    {
-                        cursor = query.ray.tfar + std::max(1.0e-5f, query.ray.tfar * 1.0e-5f);
-                        if (cursor >= far_distance)
-                            return false;
-                        continue;
-                    }
-                    hit->position = origin + direction * query.ray.tfar;
-                    hit->normal = back_facing ? -normal : normal;
-                    hit->texcoord = uv;
-                    hit->material = triangle.material;
-                    hit->triangle = query.hit.primID;
-                    hit->distance = query.ray.tfar;
-                    return true;
-                }
-                return false;
-            }
-
-            bool Occluded(const Vec3& origin, const Vec3& direction, float near_distance,
-                          float far_distance) const
-            {
-                SurfaceHit hit;
-                // Shadow casters are opaque from either side. This is also
-                // important at contact points, where the receiver's normal
-                // offset may place the ray just inside a closed caster.
-                return Intersect(origin, direction, near_distance, far_distance, &hit, false);
-            }
-
-        private:
-            const Scene* m_Input = nullptr;
-            RTCDevice m_Device = nullptr;
-            RTCScene m_Scene = nullptr;
-        };
-
         float Edge(const Vec2& a, const Vec2& b, float px, float py)
         {
             return (px - a.x) * (b.y - a.y) - (py - a.y) * (b.x - a.x);
         }
 
-        bool Rasterize(const Scene& scene, uint32_t width, uint32_t height,
+        bool Rasterize(const Scene& scene, const SceneIntegrator& integrator,
+                       uint32_t width, uint32_t height,
                        std::vector<GBufferPixel>* pixels, std::string* error)
         {
             pixels->assign(static_cast<size_t>(width) * height, GBufferPixel{});
@@ -369,7 +85,7 @@ namespace lightbaker
                             triangle.texcoord[0].y * w0 + triangle.texcoord[1].y * w1 +
                                 triangle.texcoord[2].y * w2
                         };
-                        if (IsMasked(scene, triangle.material, surface_uv))
+                        if (integrator.IsMasked(triangle.material, surface_uv))
                             continue;
                         GBufferPixel& pixel = (*pixels)[static_cast<size_t>(y) * width + x];
                         if (strict_inside)
@@ -393,95 +109,6 @@ namespace lightbaker
                 return false;
             }
             return true;
-        }
-
-        float Smoothstep(float edge0, float edge1, float x)
-        {
-            if (edge0 == edge1)
-                return x >= edge1 ? 1.0f : 0.0f;
-            const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
-            return t * t * (3.0f - 2.0f * t);
-        }
-
-        Vec3 DirectLighting(const RayScene& rays, const std::vector<Light>& lights,
-                            const Vec3& position, const Vec3& normal, float epsilon,
-                            std::atomic<uint64_t>* ray_count)
-        {
-            Vec3 total;
-            for (const Light& light : lights)
-            {
-                if (light.type == LightType::Ambient)
-                {
-                    total += light.color * light.intensity;
-                    continue;
-                }
-                Vec3 direction;
-                float maximum_distance = FLT_MAX;
-                float attenuation = 1.0f;
-                if (light.type == LightType::Directional)
-                {
-                    direction = Normalize(-light.direction);
-                }
-                else
-                {
-                    const Vec3 to_light = light.position - position;
-                    const float distance = Length(to_light);
-                    if (distance <= epsilon || distance >= light.range || light.range <= 0.0f)
-                        continue;
-                    direction = to_light / distance;
-                    maximum_distance = distance - epsilon;
-                    attenuation = std::max(0.0f, 1.0f - distance / light.range);
-                    attenuation *= attenuation;
-                    if (light.type == LightType::Spot)
-                    {
-                        const float inner_cos = std::cos(0.5f * light.inner_cone - 0.00001f);
-                        const float outer_cos = std::cos(0.5f * light.outer_cone);
-                        attenuation *= Smoothstep(outer_cos, inner_cos, Dot(-direction, Normalize(light.direction)));
-                    }
-                }
-                const float cosine = std::max(0.0f, Dot(normal, direction));
-                if (cosine <= 0.0f)
-                    continue;
-                ray_count->fetch_add(1, std::memory_order_relaxed);
-                if (!rays.Occluded(position + normal * epsilon, direction, epsilon, maximum_distance))
-                    total += light.color * (light.intensity * cosine * attenuation);
-            }
-            return total;
-        }
-
-        Vec3 CosineDirection(const Vec3& normal, Rng* rng)
-        {
-            const float r1 = 2.0f * PI * rng->Uniform();
-            const float r2 = rng->Uniform();
-            const float r2s = std::sqrt(r2);
-            const Vec3 tangent = Normalize(std::abs(normal.x) > 0.5f
-                ? Cross({0.0f, 1.0f, 0.0f}, normal)
-                : Cross({1.0f, 0.0f, 0.0f}, normal));
-            const Vec3 bitangent = Cross(normal, tangent);
-            return Normalize(tangent * (std::cos(r1) * r2s) +
-                             bitangent * (std::sin(r1) * r2s) +
-                             normal * std::sqrt(std::max(0.0f, 1.0f - r2)));
-        }
-
-        Vec3 TraceBounce(const Scene& scene, const RayScene& rays, const std::vector<Light>& lights,
-                         const Vec3& origin, const Vec3& direction, uint32_t depth,
-                         float epsilon, Rng* rng, std::atomic<uint64_t>* ray_count)
-        {
-            ray_count->fetch_add(1, std::memory_order_relaxed);
-            SurfaceHit hit;
-            if (!rays.Intersect(origin, direction, epsilon, FLT_MAX, &hit))
-                return {};
-            const MaterialSample material = SampleMaterial(scene, hit.material, hit.texcoord);
-            Vec3 radiance = material.emissive +
-                material.base_color * DirectLighting(rays, lights, hit.position, hit.normal, epsilon, ray_count);
-            if (depth > 1)
-            {
-                const Vec3 bounce_direction = CosineDirection(hit.normal, rng);
-                radiance += material.base_color * TraceBounce(
-                    scene, rays, lights, hit.position + hit.normal * epsilon,
-                    bounce_direction, depth - 1, epsilon, rng, ray_count);
-            }
-            return radiance;
         }
 
         void BilateralDenoise(const std::vector<GBufferPixel>& gbuffer,
@@ -587,11 +214,11 @@ namespace lightbaker
             *error = "width, height, and samples must be greater than zero";
             return false;
         }
-        std::vector<GBufferPixel> gbuffer;
-        if (!Rasterize(scene, options.width, options.height, &gbuffer, error))
+        SceneIntegrator integrator;
+        if (!integrator.Build(scene, lights, error))
             return false;
-        RayScene rays;
-        if (!rays.Build(scene, error))
+        std::vector<GBufferPixel> gbuffer;
+        if (!Rasterize(scene, integrator, options.width, options.height, &gbuffer, error))
             return false;
 
         result->width = options.width;
@@ -632,15 +259,17 @@ namespace lightbaker
                         const GBufferPixel& pixel = gbuffer[index];
                         if (pixel.triangle < 0)
                             continue;
-                        Vec3 irradiance = DirectLighting(rays, lights, pixel.position, pixel.normal, epsilon, &ray_count);
+                        Vec3 irradiance = integrator.EvaluateDirect(
+                            pixel.position, pixel.normal, epsilon, &ray_count);
                         if (options.bounces > 0)
                         {
                             Vec3 indirect;
-                            Rng rng(options.seed ^ (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu));
+                            IntegratorRng rng(options.seed ^ (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu));
                             for (uint32_t sample = 0; sample < options.samples; ++sample)
                             {
-                                const Vec3 direction = CosineDirection(pixel.normal, &rng);
-                                indirect += TraceBounce(scene, rays, lights,
+                                const Vec3 direction = SceneIntegrator::SampleCosineDirection(
+                                    pixel.normal, &rng);
+                                indirect += integrator.TraceRadiance(
                                     pixel.position + pixel.normal * epsilon, direction,
                                     options.bounces, epsilon, &rng, &ray_count);
                             }
@@ -674,6 +303,105 @@ namespace lightbaker
             }
         }
         Dilate(options.width, options.height, options.padding, &result->valid, &result->irradiance);
+        return true;
+    }
+
+    bool BakeProbes(const Scene& scene,
+                    const std::vector<Light>& lights,
+                    const ProbeBakeOptions& options,
+                    ProbeBakeResult* result,
+                    std::string* error)
+    {
+        if (options.count_x == 0 || options.count_y == 0 || options.count_z == 0 ||
+            options.samples == 0 || options.preview_scale == 0)
+        {
+            *error = "probe grid dimensions, samples, and preview scale must be greater than zero";
+            return false;
+        }
+        if (options.bounds_min.x >= options.bounds_max.x ||
+            options.bounds_min.y >= options.bounds_max.y ||
+            options.bounds_min.z >= options.bounds_max.z)
+        {
+            *error = "probe bounds minimum must be smaller than maximum on every axis";
+            return false;
+        }
+        constexpr uint64_t MAX_PROBES = 1000000u;
+        if (options.count_x > MAX_PROBES / options.count_y ||
+            static_cast<uint64_t>(options.count_x) * options.count_y > MAX_PROBES / options.count_z)
+        {
+            *error = "probe grid exceeds the PV-002 limit of 1000000 probes";
+            return false;
+        }
+        const uint64_t probe_count_64 = static_cast<uint64_t>(options.count_x) *
+            options.count_y * options.count_z;
+        const uint64_t preview_width = static_cast<uint64_t>(options.count_x) *
+            options.count_z * options.preview_scale;
+        const uint64_t preview_height = static_cast<uint64_t>(options.count_y) * options.preview_scale;
+        if (preview_width > 16384u || preview_height > 16384u ||
+            preview_width * preview_height > 16777216u)
+        {
+            *error = "probe preview exceeds the PV-002 limits of 16384 pixels per axis and 16 megapixels";
+            return false;
+        }
+
+        SceneIntegrator integrator;
+        if (!integrator.Build(scene, lights, error))
+            return false;
+
+        result->options = options;
+        result->probes.resize(static_cast<size_t>(probe_count_64));
+        const Vec3 extent = options.bounds_max - options.bounds_min;
+        const float scene_extent = Length(scene.bounds_max - scene.bounds_min);
+        const float epsilon = std::max(1.0e-5f, scene_extent * 1.0e-5f);
+        std::atomic<uint32_t> next_probe{0};
+        std::atomic<uint64_t> ray_count{0};
+        const uint32_t probe_count = static_cast<uint32_t>(probe_count_64);
+        const uint32_t worker_count = std::max(1u, std::thread::hardware_concurrency());
+        std::vector<std::thread> workers;
+        workers.reserve(worker_count);
+        for (uint32_t worker = 0; worker < worker_count; ++worker)
+        {
+            workers.emplace_back([&]() {
+                for (;;)
+                {
+                    const uint32_t index = next_probe.fetch_add(1);
+                    if (index >= probe_count)
+                        break;
+                    const uint32_t x = index % options.count_x;
+                    const uint32_t yz = index / options.count_x;
+                    const uint32_t y = yz % options.count_y;
+                    const uint32_t z = yz / options.count_y;
+                    const auto coordinate = [](uint32_t cell, uint32_t count) {
+                        return count > 1 ? static_cast<float>(cell) / static_cast<float>(count - 1) : 0.5f;
+                    };
+                    const Vec3 position = {
+                        options.bounds_min.x + extent.x * coordinate(x, options.count_x),
+                        options.bounds_min.y + extent.y * coordinate(y, options.count_y),
+                        options.bounds_min.z + extent.z * coordinate(z, options.count_z)
+                    };
+                    IntegratorRng rng(options.seed ^ (index * 0x9e3779b9u));
+                    Vec3 average_radiance;
+                    if (options.bounces > 0)
+                    {
+                        for (uint32_t sample = 0; sample < options.samples; ++sample)
+                        {
+                            const Vec3 direction = SceneIntegrator::SampleSphereDirection(&rng);
+                            average_radiance += integrator.TraceRadiance(
+                                position, direction,
+                                options.bounces, epsilon, &rng, &ray_count);
+                        }
+                        average_radiance = average_radiance / static_cast<float>(options.samples);
+                    }
+                    const float luminance = Luminance(average_radiance);
+                    if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
+                        average_radiance = average_radiance * (options.firefly_clamp / luminance);
+                    result->probes[index] = {position, Clamp(average_radiance, 0.0f, FLT_MAX)};
+                }
+            });
+        }
+        for (std::thread& worker : workers)
+            worker.join();
+        result->traced_rays = ray_count.load();
         return true;
     }
 
@@ -768,6 +496,54 @@ namespace lightbaker
                             pixels.data(), static_cast<int>(result.width * 4)))
         {
             *error = "failed to write preview PNG: " + path;
+            return false;
+        }
+        return true;
+    }
+
+    bool WriteProbePreviewPng(const std::string& path, const ProbeBakeResult& result, std::string* error)
+    {
+        const ProbeBakeOptions& options = result.options;
+        const uint32_t scale = std::max(1u, options.preview_scale);
+        const uint32_t width = options.count_x * options.count_z * scale;
+        const uint32_t height = options.count_y * scale;
+        std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4, 255);
+        for (uint32_t z = 0; z < options.count_z; ++z)
+        {
+            for (uint32_t y = 0; y < options.count_y; ++y)
+            {
+                for (uint32_t x = 0; x < options.count_x; ++x)
+                {
+                    const size_t probe_index =
+                        (static_cast<size_t>(z) * options.count_y + y) * options.count_x + x;
+                    Vec3 color = result.probes[probe_index].average_radiance;
+                    color = {color.x / (1.0f + color.x), color.y / (1.0f + color.y),
+                             color.z / (1.0f + color.z)};
+                    color = {std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
+                             std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
+                             std::pow(std::max(0.0f, color.z), 1.0f / 2.2f)};
+                    const uint8_t rgba[4] = {
+                        static_cast<uint8_t>(std::clamp(color.x, 0.0f, 1.0f) * 255.0f + 0.5f),
+                        static_cast<uint8_t>(std::clamp(color.y, 0.0f, 1.0f) * 255.0f + 0.5f),
+                        static_cast<uint8_t>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f), 255};
+                    const uint32_t tile_x = (z * options.count_x + x) * scale;
+                    const uint32_t tile_y = (options.count_y - 1 - y) * scale;
+                    for (uint32_t py = 0; py < scale; ++py)
+                    {
+                        for (uint32_t px = 0; px < scale; ++px)
+                        {
+                            const size_t pixel =
+                                (static_cast<size_t>(tile_y + py) * width + tile_x + px) * 4;
+                            std::memcpy(pixels.data() + pixel, rgba, sizeof(rgba));
+                        }
+                    }
+                }
+            }
+        }
+        if (!stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height),
+                            4, pixels.data(), static_cast<int>(width * 4)))
+        {
+            *error = "failed to write probe slice preview: " + path;
             return false;
         }
         return true;

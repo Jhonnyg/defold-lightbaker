@@ -1,0 +1,393 @@
+#include "integrator.h"
+
+#include <embree4/rtcore.h>
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+
+namespace lightbaker
+{
+    namespace
+    {
+        constexpr float PI = 3.14159265358979323846f;
+
+        float SrgbToLinear(float value)
+        {
+            return value <= 0.04045f
+                ? value / 12.92f
+                : std::pow((value + 0.055f) / 1.055f, 2.4f);
+        }
+
+        float WrapCoordinate(float value, TextureWrap wrap)
+        {
+            if (wrap == TextureWrap::ClampToEdge)
+                return std::clamp(value, 0.0f, 1.0f);
+            if (wrap == TextureWrap::MirroredRepeat)
+            {
+                const float cell = std::floor(value);
+                const float fraction = value - cell;
+                return (static_cast<int64_t>(cell) & 1) == 0 ? fraction : 1.0f - fraction;
+            }
+            return value - std::floor(value);
+        }
+
+        int WrapIndex(int value, int size, TextureWrap wrap)
+        {
+            if (wrap == TextureWrap::ClampToEdge)
+                return std::clamp(value, 0, size - 1);
+            const int period = wrap == TextureWrap::MirroredRepeat ? size * 2 : size;
+            int index = value % period;
+            if (index < 0)
+                index += period;
+            if (wrap == TextureWrap::MirroredRepeat && index >= size)
+                index = period - index - 1;
+            return index;
+        }
+
+        Vec4 ReadTexel(const Texture& texture, int x, int y,
+                       TextureWrap wrap_u, TextureWrap wrap_v)
+        {
+            x = WrapIndex(x, static_cast<int>(texture.width), wrap_u);
+            y = WrapIndex(y, static_cast<int>(texture.height), wrap_v);
+            const size_t offset = (static_cast<size_t>(y) * texture.width + x) * texture.channels;
+            float red = texture.pixels[offset] / 255.0f;
+            float green = texture.pixels[offset + 1] / 255.0f;
+            float blue = texture.pixels[offset + 2] / 255.0f;
+            if (texture.srgb)
+            {
+                red = SrgbToLinear(red);
+                green = SrgbToLinear(green);
+                blue = SrgbToLinear(blue);
+            }
+            const float alpha = texture.channels == 4
+                ? texture.pixels[offset + 3] / 255.0f : 1.0f;
+            return {red, green, blue, alpha};
+        }
+
+        Vec4 SampleTexture(const Scene& scene, const TextureBinding& binding, const Vec2& input_uv)
+        {
+            if (binding.texture < 0 || static_cast<size_t>(binding.texture) >= scene.textures.size())
+                return {1.0f, 1.0f, 1.0f, 1.0f};
+            const Texture& texture = scene.textures[binding.texture];
+            float u = binding.transform[0] * input_uv.x +
+                      binding.transform[1] * input_uv.y + binding.transform[2];
+            float v = binding.transform[3] * input_uv.x +
+                      binding.transform[4] * input_uv.y + binding.transform[5];
+            u = WrapCoordinate(u, binding.wrap_u);
+            v = WrapCoordinate(v, binding.wrap_v);
+            const float x = u * texture.width - 0.5f;
+            const float y = v * texture.height - 0.5f;
+            const int x0 = static_cast<int>(std::floor(x));
+            const int y0 = static_cast<int>(std::floor(y));
+            const float tx = x - x0;
+            const float ty = y - y0;
+            const Vec4 p00 = ReadTexel(texture, x0, y0, binding.wrap_u, binding.wrap_v);
+            const Vec4 p10 = ReadTexel(texture, x0 + 1, y0, binding.wrap_u, binding.wrap_v);
+            const Vec4 p01 = ReadTexel(texture, x0, y0 + 1, binding.wrap_u, binding.wrap_v);
+            const Vec4 p11 = ReadTexel(texture, x0 + 1, y0 + 1, binding.wrap_u, binding.wrap_v);
+            const auto mix = [](float a, float b, float amount) { return a + (b - a) * amount; };
+            return {
+                mix(mix(p00.x, p10.x, tx), mix(p01.x, p11.x, tx), ty),
+                mix(mix(p00.y, p10.y, tx), mix(p01.y, p11.y, tx), ty),
+                mix(mix(p00.z, p10.z, tx), mix(p01.z, p11.z, tx), ty),
+                mix(mix(p00.w, p10.w, tx), mix(p01.w, p11.w, tx), ty)
+            };
+        }
+
+        float Smoothstep(float edge0, float edge1, float x)
+        {
+            if (edge0 == edge1)
+                return x >= edge1 ? 1.0f : 0.0f;
+            const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+        }
+    }
+
+    struct SceneIntegrator::Impl
+    {
+        const Scene* scene = nullptr;
+        const std::vector<Light>* lights = nullptr;
+        RTCDevice device = nullptr;
+        RTCScene ray_scene = nullptr;
+
+        ~Impl()
+        {
+            if (ray_scene)
+                rtcReleaseScene(ray_scene);
+            if (device)
+                rtcReleaseDevice(device);
+        }
+    };
+
+    IntegratorRng::IntegratorRng(uint32_t seed)
+    : m_State(seed ? seed : 1u)
+    {
+    }
+
+    uint32_t IntegratorRng::Next()
+    {
+        uint32_t value = m_State;
+        value ^= value << 13;
+        value ^= value >> 17;
+        value ^= value << 5;
+        m_State = value;
+        return value;
+    }
+
+    float IntegratorRng::Uniform()
+    {
+        return static_cast<float>(Next() & 0x00ffffffu) / static_cast<float>(0x01000000u);
+    }
+
+    SceneIntegrator::SceneIntegrator()
+    : m_Impl(new Impl())
+    {
+    }
+
+    SceneIntegrator::~SceneIntegrator() = default;
+
+    bool SceneIntegrator::Build(const Scene& scene,
+                                const std::vector<Light>& lights,
+                                std::string* error)
+    {
+        m_Impl->scene = &scene;
+        m_Impl->lights = &lights;
+        m_Impl->device = rtcNewDevice("threads=0");
+        if (!m_Impl->device)
+        {
+            *error = "Embree failed to create a device";
+            return false;
+        }
+        m_Impl->ray_scene = rtcNewScene(m_Impl->device);
+        RTCGeometry geometry = rtcNewGeometry(m_Impl->device, RTC_GEOMETRY_TYPE_TRIANGLE);
+        float* vertices = static_cast<float*>(rtcSetNewGeometryBuffer(
+            geometry, RTC_BUFFER_TYPE_VERTEX, 0, RTC_FORMAT_FLOAT3,
+            sizeof(float) * 3, scene.triangles.size() * 3));
+        uint32_t* indices = static_cast<uint32_t*>(rtcSetNewGeometryBuffer(
+            geometry, RTC_BUFFER_TYPE_INDEX, 0, RTC_FORMAT_UINT3,
+            sizeof(uint32_t) * 3, scene.triangles.size()));
+        if (!vertices || !indices)
+        {
+            rtcReleaseGeometry(geometry);
+            *error = "Embree failed to allocate triangle buffers";
+            return false;
+        }
+        for (size_t triangle = 0; triangle < scene.triangles.size(); ++triangle)
+        {
+            for (size_t corner = 0; corner < 3; ++corner)
+            {
+                const Vec3& position = scene.triangles[triangle].position[corner];
+                const size_t offset = (triangle * 3 + corner) * 3;
+                vertices[offset + 0] = position.x;
+                vertices[offset + 1] = position.y;
+                vertices[offset + 2] = position.z;
+                indices[triangle * 3 + corner] = static_cast<uint32_t>(triangle * 3 + corner);
+            }
+        }
+        rtcCommitGeometry(geometry);
+        rtcAttachGeometry(m_Impl->ray_scene, geometry);
+        rtcReleaseGeometry(geometry);
+        rtcCommitScene(m_Impl->ray_scene);
+        if (rtcGetDeviceError(m_Impl->device) != RTC_ERROR_NONE)
+        {
+            *error = "Embree failed while building the triangle acceleration structure";
+            return false;
+        }
+        return true;
+    }
+
+    MaterialSample SceneIntegrator::SampleMaterial(uint32_t material_index, const Vec2& uv) const
+    {
+        const Scene& scene = *m_Impl->scene;
+        const Material& material = scene.materials[
+            std::min<size_t>(material_index, scene.materials.size() - 1)];
+        const Vec4 base = SampleTexture(scene, material.base_color_texture, uv);
+        const Vec4 emissive = SampleTexture(scene, material.emissive_texture, uv);
+        return {
+            {material.base_color.x * base.x,
+             material.base_color.y * base.y,
+             material.base_color.z * base.z},
+            {material.emissive.x * emissive.x,
+             material.emissive.y * emissive.y,
+             material.emissive.z * emissive.z},
+            material.base_color.w * base.w
+        };
+    }
+
+    bool SceneIntegrator::IsMasked(uint32_t material_index, const Vec2& uv) const
+    {
+        const Scene& scene = *m_Impl->scene;
+        const Material& material = scene.materials[
+            std::min<size_t>(material_index, scene.materials.size() - 1)];
+        return material.alpha_mode == AlphaMode::Mask &&
+            SampleMaterial(material_index, uv).alpha < material.alpha_cutoff;
+    }
+
+    bool SceneIntegrator::Intersect(const Vec3& origin,
+                                    const Vec3& direction,
+                                    float near_distance,
+                                    float far_distance,
+                                    SurfaceHit* hit,
+                                    bool cull_back_faces) const
+    {
+        const Scene& scene = *m_Impl->scene;
+        float cursor = near_distance;
+        for (size_t attempt = 0; attempt <= scene.triangles.size(); ++attempt)
+        {
+            RTCRayHit query;
+            std::memset(&query, 0, sizeof(query));
+            query.ray.org_x = origin.x;
+            query.ray.org_y = origin.y;
+            query.ray.org_z = origin.z;
+            query.ray.dir_x = direction.x;
+            query.ray.dir_y = direction.y;
+            query.ray.dir_z = direction.z;
+            query.ray.tnear = cursor;
+            query.ray.tfar = far_distance;
+            query.ray.mask = 0xffffffffu;
+            query.ray.flags = 0;
+            query.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+            query.hit.primID = RTC_INVALID_GEOMETRY_ID;
+            RTCIntersectArguments arguments;
+            rtcInitIntersectArguments(&arguments);
+            rtcIntersect1(m_Impl->ray_scene, &query, &arguments);
+            if (query.hit.geomID == RTC_INVALID_GEOMETRY_ID)
+                return false;
+            const Triangle& triangle = scene.triangles[query.hit.primID];
+            const float w = 1.0f - query.hit.u - query.hit.v;
+            const Vec2 uv = {
+                triangle.texcoord[0].x * w + triangle.texcoord[1].x * query.hit.u +
+                    triangle.texcoord[2].x * query.hit.v,
+                triangle.texcoord[0].y * w + triangle.texcoord[1].y * query.hit.u +
+                    triangle.texcoord[2].y * query.hit.v
+            };
+            Vec3 normal = Normalize(triangle.normal[0] * w +
+                                    triangle.normal[1] * query.hit.u +
+                                    triangle.normal[2] * query.hit.v);
+            const Material& material = scene.materials[
+                std::min<size_t>(triangle.material, scene.materials.size() - 1)];
+            const bool back_facing = Dot(normal, direction) > 0.0f;
+            if ((cull_back_faces && back_facing && !material.double_sided) ||
+                IsMasked(triangle.material, uv))
+            {
+                cursor = query.ray.tfar + std::max(1.0e-5f, query.ray.tfar * 1.0e-5f);
+                if (cursor >= far_distance)
+                    return false;
+                continue;
+            }
+            hit->position = origin + direction * query.ray.tfar;
+            hit->normal = back_facing ? -normal : normal;
+            hit->texcoord = uv;
+            hit->material = triangle.material;
+            hit->triangle = query.hit.primID;
+            hit->distance = query.ray.tfar;
+            return true;
+        }
+        return false;
+    }
+
+    bool SceneIntegrator::Occluded(const Vec3& origin,
+                                   const Vec3& direction,
+                                   float near_distance,
+                                   float far_distance) const
+    {
+        SurfaceHit hit;
+        return Intersect(origin, direction, near_distance, far_distance, &hit, false);
+    }
+
+    Vec3 SceneIntegrator::EvaluateDirect(const Vec3& position,
+                                         const Vec3& normal,
+                                         float epsilon,
+                                         std::atomic<uint64_t>* ray_count) const
+    {
+        Vec3 total;
+        for (const Light& light : *m_Impl->lights)
+        {
+            if (light.type == LightType::Ambient)
+            {
+                total += light.color * light.intensity;
+                continue;
+            }
+            Vec3 direction;
+            float maximum_distance = FLT_MAX;
+            float attenuation = 1.0f;
+            if (light.type == LightType::Directional)
+            {
+                direction = Normalize(-light.direction);
+            }
+            else
+            {
+                const Vec3 to_light = light.position - position;
+                const float distance = Length(to_light);
+                if (distance <= epsilon || distance >= light.range || light.range <= 0.0f)
+                    continue;
+                direction = to_light / distance;
+                maximum_distance = distance - epsilon;
+                attenuation = std::max(0.0f, 1.0f - distance / light.range);
+                attenuation *= attenuation;
+                if (light.type == LightType::Spot)
+                {
+                    const float inner_cos = std::cos(0.5f * light.inner_cone - 0.00001f);
+                    const float outer_cos = std::cos(0.5f * light.outer_cone);
+                    attenuation *= Smoothstep(
+                        outer_cos, inner_cos, Dot(-direction, Normalize(light.direction)));
+                }
+            }
+            const float cosine = std::max(0.0f, Dot(normal, direction));
+            if (cosine <= 0.0f)
+                continue;
+            ray_count->fetch_add(1, std::memory_order_relaxed);
+            if (!Occluded(position + normal * epsilon, direction, epsilon, maximum_distance))
+                total += light.color * (light.intensity * cosine * attenuation);
+        }
+        return total;
+    }
+
+    Vec3 SceneIntegrator::SampleCosineDirection(const Vec3& normal, IntegratorRng* rng)
+    {
+        const float r1 = 2.0f * PI * rng->Uniform();
+        const float r2 = rng->Uniform();
+        const float r2s = std::sqrt(r2);
+        const Vec3 tangent = Normalize(std::abs(normal.x) > 0.5f
+            ? Cross({0.0f, 1.0f, 0.0f}, normal)
+            : Cross({1.0f, 0.0f, 0.0f}, normal));
+        const Vec3 bitangent = Cross(normal, tangent);
+        return Normalize(tangent * (std::cos(r1) * r2s) +
+                         bitangent * (std::sin(r1) * r2s) +
+                         normal * std::sqrt(std::max(0.0f, 1.0f - r2)));
+    }
+
+    Vec3 SceneIntegrator::SampleSphereDirection(IntegratorRng* rng)
+    {
+        const float y = 1.0f - 2.0f * rng->Uniform();
+        const float phi = 2.0f * PI * rng->Uniform();
+        const float radius = std::sqrt(std::max(0.0f, 1.0f - y * y));
+        return {radius * std::cos(phi), y, radius * std::sin(phi)};
+    }
+
+    Vec3 SceneIntegrator::TraceRadiance(const Vec3& origin,
+                                        const Vec3& direction,
+                                        uint32_t depth,
+                                        float epsilon,
+                                        IntegratorRng* rng,
+                                        std::atomic<uint64_t>* ray_count) const
+    {
+        ray_count->fetch_add(1, std::memory_order_relaxed);
+        SurfaceHit hit;
+        if (!Intersect(origin, direction, epsilon, FLT_MAX, &hit))
+            return {};
+        const MaterialSample material = SampleMaterial(hit.material, hit.texcoord);
+        Vec3 radiance = material.emissive +
+            material.base_color * EvaluateDirect(hit.position, hit.normal, epsilon, ray_count);
+        if (depth > 1)
+        {
+            const Vec3 bounce_direction = SampleCosineDirection(hit.normal, rng);
+            radiance += material.base_color * TraceRadiance(
+                hit.position + hit.normal * epsilon,
+                bounce_direction, depth - 1, epsilon, rng, ray_count);
+        }
+        return radiance;
+    }
+}

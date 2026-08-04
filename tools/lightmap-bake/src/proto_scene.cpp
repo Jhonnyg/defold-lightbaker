@@ -2,8 +2,12 @@
 
 #include "lightbaker_ddf.pb.h"
 
+#include <google/protobuf/text_format.h>
+
+#include <cmath>
 #include <fstream>
 #include <limits>
+#include <sstream>
 
 namespace lightbaker
 {
@@ -141,34 +145,31 @@ namespace lightbaker
         }
     }
 
-    bool LoadBakeScene(const std::string& path,
-                       Scene* scene,
-                       std::vector<Light>* lights,
-                       BakeOptions* options,
-                       std::string* error)
+    bool ConvertBakeScene(const dmLightbakerDDF::BakeScene& source,
+                          bool require_lightmap_uv,
+                          Scene* scene,
+                          std::vector<Light>* lights,
+                          BakeOptions* options,
+                          std::string* error)
     {
-        std::ifstream input(path, std::ios::binary);
-        dmLightbakerDDF::BakeScene source;
-        if (!input || !source.ParseFromIstream(&input))
-        {
-            *error = "Failed to parse BakeScene protobuf: " + path;
-            return false;
-        }
-        if (source.format_version() != 1 || !source.has_settings())
+        if (source.format_version() != 1 || (options && !source.has_settings()))
         {
             *error = "Unsupported or incomplete BakeScene";
             return false;
         }
 
-        const dmLightbakerDDF::BakeSettings& settings = source.settings();
-        options->width = settings.lightmap_width();
-        options->height = settings.lightmap_height();
-        options->samples = settings.samples_per_texel();
-        options->bounces = settings.max_bounces();
-        options->padding = settings.padding_texels();
-        options->seed = settings.random_seed();
-        options->denoise_iterations = settings.denoise_iterations();
-        options->firefly_clamp = settings.firefly_clamp();
+        if (options)
+        {
+            const dmLightbakerDDF::BakeSettings& settings = source.settings();
+            options->width = settings.lightmap_width();
+            options->height = settings.lightmap_height();
+            options->samples = settings.samples_per_texel();
+            options->bounces = settings.max_bounces();
+            options->padding = settings.padding_texels();
+            options->seed = settings.random_seed();
+            options->denoise_iterations = settings.denoise_iterations();
+            options->firefly_clamp = settings.firefly_clamp();
+        }
 
         scene->textures.clear();
         for (const dmLightbakerDDF::BakeTexture& source_texture : source.textures())
@@ -255,7 +256,8 @@ namespace lightbaker
             }
             const dmLightbakerDDF::BakeMesh& mesh = source.meshes(instance.mesh_index());
             if (mesh.positions_size() % 3 != 0 || mesh.indices_size() % 3 != 0 ||
-                mesh.lightmap_uv_size() / 2 < mesh.positions_size() / 3)
+                (require_lightmap_uv &&
+                 mesh.lightmap_uv_size() / 2 < mesh.positions_size() / 3))
             {
                 *error = "Malformed BakeMesh: " + mesh.id();
                 return false;
@@ -322,10 +324,13 @@ namespace lightbaker
                             mesh.texcoord_0(vertex * 2 + 1)
                         };
                     }
-                    triangle.lightmap_uv[corner] = {
-                        mesh.lightmap_uv(vertex * 2) * scale_u + offset_u,
-                        mesh.lightmap_uv(vertex * 2 + 1) * scale_v + offset_v
-                    };
+                    if (vertex * 2 + 1 < static_cast<uint32_t>(mesh.lightmap_uv_size()))
+                    {
+                        triangle.lightmap_uv[corner] = {
+                            mesh.lightmap_uv(vertex * 2) * scale_u + offset_u,
+                            mesh.lightmap_uv(vertex * 2 + 1) * scale_v + offset_v
+                        };
+                    }
                 }
                 scene->triangles.push_back(triangle);
             }
@@ -367,6 +372,192 @@ namespace lightbaker
                 return false;
             lights->push_back(light);
         }
+        return true;
+    }
+
+    bool LoadBakeScene(const std::string& path,
+                       Scene* scene,
+                       std::vector<Light>* lights,
+                       BakeOptions* options,
+                       std::string* error)
+    {
+        std::ifstream input(path, std::ios::binary);
+        dmLightbakerDDF::BakeScene source;
+        if (!input || !source.ParseFromIstream(&input))
+        {
+            *error = "Failed to parse BakeScene protobuf: " + path;
+            return false;
+        }
+        return ConvertBakeScene(source, true, scene, lights, options, error);
+    }
+
+    bool LoadProbeBakeRequest(const std::string& path,
+                              Scene* scene,
+                              std::vector<Light>* lights,
+                              ProbeBakeOptions* options,
+                              std::string* source_collection,
+                              std::string* error)
+    {
+        std::ifstream input(path, std::ios::binary);
+        if (!input)
+        {
+            *error = "Failed to open ProbeBakeRequest: " + path;
+            return false;
+        }
+        std::ostringstream bytes;
+        bytes << input.rdbuf();
+        dmLightbakerDDF::ProbeBakeRequest request;
+        const bool text_format = path.size() >= 10 &&
+            path.compare(path.size() - 10, 10, ".textproto") == 0;
+        const bool parsed = text_format
+            ? google::protobuf::TextFormat::ParseFromString(bytes.str(), &request)
+            : request.ParseFromString(bytes.str());
+        if (!parsed || !request.IsInitialized() || request.format_version() != 1)
+        {
+            *error = "Unsupported or malformed ProbeBakeRequest: " + path;
+            return false;
+        }
+        const dmLightbakerDDF::ProbeBakeSettings& settings = request.settings();
+        if (settings.bounds_min_size() != 3 || settings.bounds_max_size() != 3)
+        {
+            *error = "ProbeBakeRequest bounds must contain exactly three values";
+            return false;
+        }
+        for (int component = 0; component < 3; ++component)
+        {
+            if (!std::isfinite(settings.bounds_min(component)) ||
+                !std::isfinite(settings.bounds_max(component)))
+            {
+                *error = "ProbeBakeRequest bounds must be finite";
+                return false;
+            }
+        }
+        options->bounds_min = {
+            settings.bounds_min(0), settings.bounds_min(1), settings.bounds_min(2)};
+        options->bounds_max = {
+            settings.bounds_max(0), settings.bounds_max(1), settings.bounds_max(2)};
+        options->count_x = settings.grid_x();
+        options->count_y = settings.grid_y();
+        options->count_z = settings.grid_z();
+        options->samples = settings.samples_per_probe();
+        options->bounces = settings.max_bounces();
+        options->seed = settings.random_seed();
+        options->firefly_clamp = settings.firefly_clamp();
+        if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f)
+        {
+            *error = "ProbeBakeRequest firefly clamp must be finite and non-negative";
+            return false;
+        }
+        *source_collection = request.scene().source_collection();
+        return ConvertBakeScene(request.scene(), false, scene, lights, nullptr, error);
+    }
+
+    bool WriteProbeVolume(const std::string& path,
+                          const ProbeBakeResult& result,
+                          const std::string& source_collection,
+                          std::string* error)
+    {
+        const uint64_t expected_probes = static_cast<uint64_t>(result.options.count_x) *
+            result.options.count_y * result.options.count_z;
+        if (expected_probes != result.probes.size())
+        {
+            *error = "ProbeBakeResult topology is inconsistent";
+            return false;
+        }
+        dmLightbakerDDF::ProbeVolumeData output;
+        output.set_format_version(1);
+        output.set_source_collection(source_collection);
+        output.add_bounds_min(result.options.bounds_min.x);
+        output.add_bounds_min(result.options.bounds_min.y);
+        output.add_bounds_min(result.options.bounds_min.z);
+        output.add_bounds_max(result.options.bounds_max.x);
+        output.add_bounds_max(result.options.bounds_max.y);
+        output.add_bounds_max(result.options.bounds_max.z);
+        output.set_grid_x(result.options.count_x);
+        output.set_grid_y(result.options.count_y);
+        output.set_grid_z(result.options.count_z);
+        output.set_sh_order(0);
+        output.set_traced_rays(result.traced_rays);
+        output.set_samples_per_probe(result.options.samples);
+        output.set_max_bounces(result.options.bounces);
+        for (const ProbeSample& sample : result.probes)
+        {
+            dmLightbakerDDF::ProbeData* probe = output.add_probes();
+            probe->add_grid_position(sample.position.x);
+            probe->add_grid_position(sample.position.y);
+            probe->add_grid_position(sample.position.z);
+            probe->add_relocation_offset(0.0f);
+            probe->add_relocation_offset(0.0f);
+            probe->add_relocation_offset(0.0f);
+            probe->set_validity(dmLightbakerDDF::PROBE_VALIDITY_UNKNOWN);
+            probe->add_sh_coefficients(sample.average_radiance.x);
+            probe->add_sh_coefficients(sample.average_radiance.y);
+            probe->add_sh_coefficients(sample.average_radiance.z);
+        }
+        dmLightbakerDDF::ProbeDiagnostic* diagnostic = output.add_diagnostics();
+        diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
+        diagnostic->set_code("PV003_L0_ONLY");
+        diagnostic->set_message(
+            "PV-003 stores order-zero average radiance; PV-009 adds L1 projection");
+
+        std::ofstream stream(path, std::ios::binary);
+        if (!stream || !output.SerializeToOstream(&stream) || !stream)
+        {
+            *error = "Failed to write ProbeVolumeData: " + path;
+            return false;
+        }
+        return true;
+    }
+
+    bool ReadProbeVolumeSummary(const std::string& path,
+                                ProbeVolumeSummary* summary,
+                                std::string* error)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        dmLightbakerDDF::ProbeVolumeData input;
+        if (!stream || !input.ParseFromIstream(&stream) || !input.IsInitialized() ||
+            input.format_version() != 1)
+        {
+            *error = "Unsupported or malformed ProbeVolumeData: " + path;
+            return false;
+        }
+        constexpr uint64_t MAX_PROBES = 1000000u;
+        if (input.grid_x() == 0 || input.grid_y() == 0 || input.grid_z() == 0 ||
+            input.grid_x() > MAX_PROBES / input.grid_y() ||
+            static_cast<uint64_t>(input.grid_x()) * input.grid_y() >
+                MAX_PROBES / input.grid_z() || input.sh_order() > 3)
+        {
+            *error = "ProbeVolumeData grid or SH order exceeds supported limits: " + path;
+            return false;
+        }
+        const uint64_t expected_probes = static_cast<uint64_t>(input.grid_x()) *
+            input.grid_y() * input.grid_z();
+        const uint64_t order_width = static_cast<uint64_t>(input.sh_order()) + 1u;
+        const uint64_t coefficients_per_probe = order_width * order_width * 3u;
+        if (input.bounds_min_size() != 3 || input.bounds_max_size() != 3 ||
+            expected_probes != static_cast<uint64_t>(input.probes_size()))
+        {
+            *error = "ProbeVolumeData topology is inconsistent: " + path;
+            return false;
+        }
+        for (const dmLightbakerDDF::ProbeData& probe : input.probes())
+        {
+            if (probe.grid_position_size() != 3 ||
+                probe.relocation_offset_size() != 3 ||
+                static_cast<uint64_t>(probe.sh_coefficients_size()) != coefficients_per_probe)
+            {
+                *error = "ProbeVolumeData contains a malformed probe: " + path;
+                return false;
+            }
+        }
+        summary->format_version = input.format_version();
+        summary->grid_x = input.grid_x();
+        summary->grid_y = input.grid_y();
+        summary->grid_z = input.grid_z();
+        summary->sh_order = input.sh_order();
+        summary->probe_count = static_cast<uint32_t>(input.probes_size());
+        summary->diagnostic_count = static_cast<uint32_t>(input.diagnostics_size());
+        summary->traced_rays = input.traced_rays();
         return true;
     }
 }

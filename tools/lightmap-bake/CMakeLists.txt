@@ -161,6 +161,7 @@ add_executable(lightmap-bake
     src/baker.cpp
     src/denoiser.cpp
     src/gltf_scene.cpp
+    src/integrator.cpp
     src/main.cpp
     src/proto_scene.cpp
     src/uv_atlas.cpp

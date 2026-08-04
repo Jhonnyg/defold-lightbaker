@@ -269,7 +269,10 @@ namespace lightbaker
         return Normalize((r0 * normal.x + r1 * normal.y + r2 * normal.z) / determinant);
     }
 
-    bool LoadGltfScene(const std::string& path, Scene* scene, std::string* error)
+    bool LoadGltfScene(const std::string& path,
+                       Scene* scene,
+                       std::string* error,
+                       bool require_lightmap_uv)
     {
         tinygltf::Model model;
         if (!LoadModel(path, &model, error))
@@ -338,9 +341,14 @@ namespace lightbaker
                     const auto position_it = primitive.attributes.find("POSITION");
                     const auto uv_it = primitive.attributes.find("TEXCOORD_1");
                     const auto normal_it = primitive.attributes.find("NORMAL");
-                    if (position_it == primitive.attributes.end() || uv_it == primitive.attributes.end())
+                    if (position_it == primitive.attributes.end() ||
+                        (require_lightmap_uv && uv_it == primitive.attributes.end()))
                     {
-                        *error = "primitive is missing POSITION or TEXCOORD_1: " + PrimitiveName(node, node.mesh, primitive_index);
+                        *error = require_lightmap_uv
+                            ? "primitive is missing POSITION or TEXCOORD_1: " +
+                                PrimitiveName(node, node.mesh, primitive_index)
+                            : "primitive is missing POSITION: " +
+                                PrimitiveName(node, node.mesh, primitive_index);
                         return false;
                     }
                     if (primitive.indices < 0 || static_cast<size_t>(primitive.indices) >= model.accessors.size())
@@ -369,7 +377,8 @@ namespace lightbaker
                             double normal[3] = {};
                             if (!ReadIndex(model, primitive.indices, index + corner, &vertex_index) ||
                                 !ReadVector(model, position_it->second, vertex_index, 3, position) ||
-                                !ReadVector(model, uv_it->second, vertex_index, 2, uv) ||
+                                (uv_it != primitive.attributes.end() &&
+                                 !ReadVector(model, uv_it->second, vertex_index, 2, uv)) ||
                                 (has_normals && !ReadVector(model, normal_it->second, vertex_index, 3, normal)))
                             {
                                 *error = "invalid accessor data in " + triangle.source;
@@ -380,7 +389,11 @@ namespace lightbaker
                                 static_cast<float>(position[1]),
                                 static_cast<float>(position[2])
                             });
-                            triangle.lightmap_uv[corner] = {static_cast<float>(uv[0]), static_cast<float>(uv[1])};
+                            if (uv_it != primitive.attributes.end())
+                            {
+                                triangle.lightmap_uv[corner] = {
+                                    static_cast<float>(uv[0]), static_cast<float>(uv[1])};
+                            }
                             if (has_normals)
                             {
                                 triangle.normal[corner] = TransformNormal(world, {
