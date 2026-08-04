@@ -40,5 +40,11 @@ java \
 jar --list \
     --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
     | grep -q 'com/defold/extension/pipeline/LightmapBuilder.class'
+jar --list \
+    --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    | grep -q 'com/defold/extension/pipeline/ProbeVolumeBuilder.class'
+jar --list \
+    --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    | grep -q 'com/defold/lightbaker/proto/ProbeVolumeDDF\$ProbeVolumeDesc.class'
 
-echo "Verified LB-021 through LB-028 and LB-050 through LB-053 Bob/host pipeline behavior"
+echo "Verified lightmap pipeline behavior plus PV-020 through PV-032 Cut 2 behavior"

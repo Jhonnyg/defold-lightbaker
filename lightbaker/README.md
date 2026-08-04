@@ -6,16 +6,18 @@ the conventions used by the official Spine and Rive integrations:
 - `ext.manifest` and `src/` contain the runtime extension.
 - `commonsrc/lightbaker_ddf.proto` is the shared Bob-to-host bake-scene schema.
 - `commonsrc/lightmap_ddf.proto` is the author-facing `.lightmap` source schema.
+- `commonsrc/probevolume_ddf.proto` is the author-facing `.probevolume` schema.
 - `plugins/bin/<host-platform>/` receives the host-side baker executable and
   dependency licenses.
 - `plugins/share/pluginLightbakerExt.jar` contains the Bob pipeline plugin.
 - `lightbaker.editor_script` contributes the Cut 3 bake, UV, and preview
   commands; `editor/src/` registers the typed `.lightmap` form.
 
-The runtime extension registers the compact `.lightmapc` metadata resource and
-exposes `lightbaker.get()`. Baking is a host build operation and tinygltf,
-xatlas, Embree, and OIDN are packaged only with the host executable, never with
-the game runtime.
+The runtime extension registers compact `.lightmapc`, `.probevolumec`, and
+`.probebrickc` resources. It exposes `lightbaker.get()`,
+`lightbaker.get_probe_volume()`, and `lightbaker.sample_probe_volume()`.
+Baking is a host build operation and tinygltf, xatlas, Embree, and OIDN are
+packaged only with the host executable, never with the game runtime.
 
 Build the current host tool from the project root:
 
@@ -95,6 +97,19 @@ the lightmap integrator's material, texture, alpha, emissive, seed, and
 firefly-clamp behavior. PV-011 repairs unusable lattice points from neighboring
 samples before running a visibility-aware 3D filter. PV-012 adds deterministic
 JSON diagnostics and a four-panel irradiance/validity/relocation/variance PNG.
+PV-020 defines a versioned `.probevolume` authoring resource. It selects a
+collection, embeds the existing probe bake settings, filters static contributor
+component paths, and defines outside-volume fallback/runtime intensity policy.
+PV-021 through PV-029 compile it through shared collection, light, model,
+material, and texture extraction; split its Z lattice into independently
+cached four-layer bricks; invoke the host with one-layer brick borders; and emit
+versioned float32 L1 payloads, combined diagnostics, and runtime metadata.
+PV-030 and PV-031 register the native resources and perform relocation-aware,
+validity-filtered CPU interpolation with fallback or edge clamping. PV-032 adds
+the reusable probe receiver controller and textured model material. Its shader
+evaluates three world-space L1 SH vectors while retaining Defold's dynamic
+ambient and direct lighting. The Cornell example is
+`fixtures/minimal/minimal.probevolume`.
 LB-052 adds component-level multi-atlas partitioning through
 `atlas.max_models_per_atlas`. The canonical model order is split into stable
 batches, but every host bake retains all scene geometry for visibility. Atlas

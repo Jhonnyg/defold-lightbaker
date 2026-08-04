@@ -1,0 +1,126 @@
+syntax = "proto2";
+
+package dmLightbakerDDF;
+
+import "ddf/ddf_extensions.proto";
+import "lightbaker_ddf.proto";
+
+option java_package = "com.defold.lightbaker.proto";
+option java_outer_classname = "ProbeVolumeDDF";
+
+// Behavior used when a receiver is outside this volume's inclusive bounds.
+// Multiple-volume selection and blending are deliberately deferred to PV-052.
+enum ProbeOutsideVolumeMode
+{
+    // Evaluate the descriptor's fallback_irradiance.
+    PROBE_OUTSIDE_VOLUME_MODE_FALLBACK = 0;
+
+    // Clamp the lookup position to the nearest point inside this volume.
+    PROBE_OUTSIDE_VOLUME_MODE_CLAMP_TO_EDGE = 1;
+}
+
+message ProbeRuntimeSettings
+{
+    // Linear RGB irradiance used outside the volume or whenever no usable
+    // probes can be interpolated. Empty means black. When present, this must
+    // contain exactly three finite, non-negative values.
+    repeated float fallback_irradiance = 1 [packed = true];
+
+    // Multiplier applied after SH evaluation and fallback selection.
+    optional float intensity = 2 [default = 1.0];
+
+    optional ProbeOutsideVolumeMode outside_volume_mode = 3
+        [default = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK];
+}
+
+// Versioned authoring descriptor consumed by the PV-021 Bob builder.
+//
+// ProbeBakeSettings is shared with ProbeBakeRequest so placement and transport
+// options have one definition. It does not duplicate BakeScene geometry,
+// materials, textures, or Defold light-component payloads.
+message ProbeVolumeDesc
+{
+    required uint32 format_version = 1;
+
+    // Collection traversed for static contributors and baked lights. Bounds
+    // and probe positions are expressed in this collection's root space.
+    required string collection = 2 [(resource) = true];
+
+    required ProbeBakeSettings settings = 3;
+
+    // Canonical collection-relative model component paths. Exact paths and
+    // the lightmap pipeline's segment-aware * and ** patterns are supported.
+    // Empty includes mean all supported model components; excludes win.
+    repeated string include_component_paths = 4;
+    repeated string exclude_component_paths = 5;
+
+    optional ProbeRuntimeSettings runtime = 6;
+}
+
+enum ProbeCoefficientFormat
+{
+    // Twelve packed float32 values per probe, color-major as
+    // R/G/B [L00, L1x, L1y, L1z].
+    PROBE_COEFFICIENT_FORMAT_FLOAT32_L1 = 0;
+}
+
+// Independently cacheable and loadable Z-slab payload emitted by PV-028.
+message ProbeBrick
+{
+    required uint32 format_version = 1;
+    required uint32 brick_index = 2;
+    required uint32 start_z = 3;
+    required uint32 grid_x = 4;
+    required uint32 grid_y = 5;
+    required uint32 grid_z = 6;
+    required uint32 sh_order = 7;
+    optional ProbeCoefficientFormat coefficient_format = 8
+        [default = PROBE_COEFFICIENT_FORMAT_FLOAT32_L1];
+
+    // X-fastest, then Y, then local Z. Each probe contributes 12 SH floats,
+    // three relocation floats, and one ProbeValidity enum value.
+    repeated float sh_coefficients = 9 [packed = true];
+    repeated float relocation_offsets = 10 [packed = true];
+    // Numeric ProbeValidity values. Defold's native DDF generator does not
+    // support repeated enum fields, so the runtime wire format stores the
+    // stable enum numbers as packed uint32 values.
+    repeated uint32 validity = 11 [packed = true];
+}
+
+message ProbeBrickRef
+{
+    required string resource_path = 1 [(resource) = true];
+    required uint32 brick_index = 2;
+    required uint32 start_z = 3;
+    required uint32 grid_z = 4;
+}
+
+// Compact runtime metadata emitted by PV-029. Coefficients remain in separate
+// brick resources so later streaming does not require a wire-format redesign.
+message ProbeVolume
+{
+    required uint32 format_version = 1;
+    optional string source_collection = 2;
+
+    repeated float bounds_min = 3 [packed = true];
+    repeated float bounds_max = 4 [packed = true];
+    required uint32 grid_x = 5;
+    required uint32 grid_y = 6;
+    required uint32 grid_z = 7;
+    repeated float spacing = 8 [packed = true];
+
+    // Column-major local-to-world transform. Cut 2 emits identity because the
+    // descriptor bounds are collection-root-space; the field is reserved for
+    // mounted/nested volume transforms.
+    repeated float volume_transform = 9 [packed = true];
+    optional uint32 brick_depth = 10 [default = 4];
+    optional ProbeCoefficientFormat coefficient_format = 11
+        [default = PROBE_COEFFICIENT_FORMAT_FLOAT32_L1];
+    required uint32 sh_order = 12;
+    repeated ProbeBrickRef bricks = 13;
+
+    repeated float fallback_irradiance = 14 [packed = true];
+    optional float intensity = 15 [default = 1.0];
+    optional ProbeOutsideVolumeMode outside_volume_mode = 16
+        [default = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK];
+}

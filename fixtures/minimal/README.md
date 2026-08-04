@@ -20,12 +20,14 @@ tall, narrow white box at the back-left. Both have authored non-overlapping
 lightmap UVs; rebake after changing the geometry to refresh the checked-in
 preview textures.
 
-## Irradiance-probe fixture (PV-001 through PV-012)
+## Irradiance-probe fixture (PV-001 through PV-032)
 
 `minimal.collection` also contains a small blue sphere named `probe_receiver`.
-It moves across the front of the room and is intentionally excluded from
-`minimal.lightmap`, making it a reference receiver for the future probe-volume
-runtime. `minimal.probe_fixture.json` records the initial 5x5x5 probe bounds,
+It moves across the front of the room and is intentionally excluded from both
+static bake inputs. The model uses `probe_lit.material`, and
+`probe_volume_receiver.script` samples `/fixtures/minimal/minimal.probevolumec`
+at its world position every frame. It therefore demonstrates smooth indirect
+lighting without `TEXCOORD_1`. `minimal.probe_fixture.json` records the 5x5x5 probe bounds,
 the receiver track, a deliberately invalid point inside the closed static
 sphere, and inside/outside pairs for checking thin-wall leakage.
 
@@ -60,3 +62,21 @@ four vertically stacked preview panels are irradiance, validity, relocation
 distance, and sample variance. The focused
 `fixtures/schema/obstructed_probe_request.textproto` fixture places one probe
 inside a closed cube and two directly on its surface.
+
+Compile the complete Bob probe pipeline with:
+
+```sh
+DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
+```
+
+The verifier emits `minimal.probevolumec`, two `.probebrickc` resources, and
+`minimal_probe_diagnostics.json` in its temporary build tree. The first run
+reports per-brick cache misses; an unchanged second run reports hits. The
+descriptor is also attached to the receiver as a data-only component, making
+the compiled volume and its bricks reachable from the normal collection graph:
+
+```sh
+java -jar "$DYNAMO_HOME/share/java/bob.jar" \
+  --build-input game.project \
+  --build-input fixtures/minimal/minimal.lightmap build
+```

@@ -4,6 +4,7 @@
 #include <dmsdk/sdk.h>
 
 #include "res_lightmap.h"
+#include "res_probevolume.h"
 
 static dmResource::HFactory g_ResourceFactory = 0;
 
@@ -126,9 +127,105 @@ static int GetLightmap(lua_State* L)
     return 1;
 }
 
+template <typename T>
+static void PushFloat3(lua_State* L, const T& values)
+{
+    dmScript::PushVector3(L, dmVMath::Vector3(values[0], values[1], values[2]));
+}
+
+static int GetProbeVolume(lua_State* L)
+{
+    dmhash_t path = dmScript::CheckHashOrString(L, 1);
+    dmLightbaker::ProbeVolumeResource* resource = 0;
+    dmResource::Result load_result = dmResource::Get(
+            g_ResourceFactory, path, (void**) &resource);
+    if (load_result != dmResource::RESULT_OK)
+        return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+
+    const dmLightbakerDDF::ProbeVolume* ddf = resource->m_DDF;
+    lua_createtable(L, 0, 12);
+    lua_pushliteral(L, "format_version");
+    lua_pushinteger(L, ddf->m_FormatVersion);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "source_collection");
+    lua_pushstring(L, ddf->m_SourceCollection);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "bounds_min");
+    PushFloat3(L, ddf->m_BoundsMin);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "bounds_max");
+    PushFloat3(L, ddf->m_BoundsMax);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "spacing");
+    PushFloat3(L, ddf->m_Spacing);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "grid");
+    dmScript::PushVector3(L, dmVMath::Vector3(
+            (float) ddf->m_GridX,
+            (float) ddf->m_GridY,
+            (float) ddf->m_GridZ));
+    lua_settable(L, -3);
+    lua_pushliteral(L, "brick_count");
+    lua_pushinteger(L, ddf->m_Bricks.m_Count);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_order");
+    lua_pushinteger(L, ddf->m_ShOrder);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "fallback_irradiance");
+    PushFloat3(L, ddf->m_FallbackIrradiance);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "intensity");
+    lua_pushnumber(L, ddf->m_Intensity);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "outside_mode");
+    lua_pushinteger(L, ddf->m_OutsideVolumeMode);
+    lua_settable(L, -3);
+
+    dmResource::Release(g_ResourceFactory, resource);
+    return 1;
+}
+
+static int SampleProbeVolumeLua(lua_State* L)
+{
+    dmhash_t path = dmScript::CheckHashOrString(L, 1);
+    const dmVMath::Vector3 position = *dmScript::CheckVector3(L, 2);
+    dmLightbaker::ProbeVolumeResource* resource = 0;
+    dmResource::Result load_result = dmResource::Get(
+            g_ResourceFactory, path, (void**) &resource);
+    if (load_result != dmResource::RESULT_OK)
+        return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+
+    dmLightbaker::ProbeInterpolation interpolation;
+    const bool sampled = dmLightbaker::SampleProbeVolume(
+            resource, position, &interpolation);
+    dmResource::Release(g_ResourceFactory, resource);
+    if (!sampled)
+        return luaL_error(L, "Invalid probe volume runtime data");
+
+    lua_createtable(L, 0, 5);
+    lua_pushliteral(L, "sh_r");
+    dmScript::PushVector4(L, interpolation.m_SH[0]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_g");
+    dmScript::PushVector4(L, interpolation.m_SH[1]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_b");
+    dmScript::PushVector4(L, interpolation.m_SH[2]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "inside");
+    lua_pushboolean(L, interpolation.m_Inside);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "fallback");
+    lua_pushboolean(L, interpolation.m_Fallback);
+    lua_settable(L, -3);
+    return 1;
+}
+
 static const luaL_reg LIGHTBAKER_FUNCTIONS[] =
 {
     {"get", GetLightmap},
+    {"get_probe_volume", GetProbeVolume},
+    {"sample_probe_volume", SampleProbeVolumeLua},
     {0, 0}
 };
 

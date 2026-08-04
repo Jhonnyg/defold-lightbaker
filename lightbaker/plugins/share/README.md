@@ -5,6 +5,11 @@ it from the extension and discovers
 `com.defold.extension.pipeline.LightmapBuilder`, which registers the
 `.lightmap` to `.lightmapc` resource mapping.
 
+The JAR also discovers `ProbeVolumeBuilder`, a cacheable `.probevolume` to
+`.probevolumec` builder. It reuses collection/model/light/material extraction,
+invokes the host baker per four-layer Z brick with boundary overlap, and emits
+`.probebrickc` payloads plus combined diagnostics and runtime metadata.
+
 The builder traverses the collection, reads Bob's compiled model data, invokes
 the packaged host baker, compiles its HDR atlas with Defold's texture pipeline,
 and emits runtime metadata, `<name>_lightmap.texturec`, a tone-mapped

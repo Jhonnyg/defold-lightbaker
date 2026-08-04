@@ -1,0 +1,27 @@
+go.property("probevolume", hash(""))
+go.property("model_component", hash("model"))
+
+local function model_url(self)
+	return msg.url(nil, go.get_id(), self.model_component)
+end
+
+local function update_probe_constants(self)
+	local sample = lightbaker.sample_probe_volume(
+		self.probevolume,
+		go.get_world_position())
+	local receiver = model_url(self)
+	go.set(receiver, "probe_sh_r", sample.sh_r)
+	go.set(receiver, "probe_sh_g", sample.sh_g)
+	go.set(receiver, "probe_sh_b", sample.sh_b)
+	self.inside_probe_volume = sample.inside
+	self.using_probe_fallback = sample.fallback
+end
+
+function init(self)
+	assert(self.probevolume ~= hash(""), "Probe Volume Receiver requires a probevolume resource hash")
+	update_probe_constants(self)
+end
+
+function update(self, dt)
+	update_probe_constants(self)
+end

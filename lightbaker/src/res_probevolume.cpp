@@ -1,0 +1,466 @@
+#include "res_probevolume.h"
+
+#include <dmsdk/gameobject/component.h>
+
+#include <algorithm>
+#include <cmath>
+#include <stdint.h>
+
+namespace dmLightbaker
+{
+    static const uint32_t PROBE_VOLUME_FORMAT_VERSION = 1;
+    static const uint32_t PROBE_BRICK_FORMAT_VERSION = 1;
+    static const uint32_t L1_COEFFICIENT_COUNT = 12;
+    static const float Y00 = 0.28209479177387814f;
+
+    static bool IsUsable(uint32_t validity)
+    {
+        return validity == (uint32_t) dmLightbakerDDF::PROBE_VALIDITY_VALID ||
+               validity == (uint32_t) dmLightbakerDDF::PROBE_VALIDITY_RELOCATED ||
+               validity == (uint32_t) dmLightbakerDDF::PROBE_VALIDITY_REPAIRED;
+    }
+
+    static bool ValidateBrick(const dmLightbakerDDF::ProbeBrick* brick)
+    {
+        if (!brick ||
+            brick->m_FormatVersion != PROBE_BRICK_FORMAT_VERSION ||
+            brick->m_GridX == 0 || brick->m_GridY == 0 || brick->m_GridZ == 0 ||
+            brick->m_ShOrder != 1 ||
+            brick->m_CoefficientFormat !=
+                dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L1)
+        {
+            return false;
+        }
+        const uint64_t count = (uint64_t) brick->m_GridX *
+                brick->m_GridY * brick->m_GridZ;
+        return count <= 1000000u &&
+               brick->m_ShCoefficients.m_Count == count * L1_COEFFICIENT_COUNT &&
+               brick->m_RelocationOffsets.m_Count == count * 3u &&
+               brick->m_Validity.m_Count == count;
+    }
+
+    template <typename T>
+    static bool IsIdentity(const T& transform)
+    {
+        if (transform.m_Count != 16)
+            return false;
+        for (uint32_t index = 0; index < 16; ++index)
+        {
+            const float expected = index % 5 == 0 ? 1.0f : 0.0f;
+            if (std::fabs(transform[index] - expected) > 1.0e-6f)
+                return false;
+        }
+        return true;
+    }
+
+    static bool ValidateVolume(const ProbeVolumeResource* resource)
+    {
+        const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
+        if (!volume || volume->m_FormatVersion != PROBE_VOLUME_FORMAT_VERSION ||
+            volume->m_BoundsMin.m_Count != 3 ||
+            volume->m_BoundsMax.m_Count != 3 ||
+            volume->m_Spacing.m_Count != 3 ||
+            volume->m_FallbackIrradiance.m_Count != 3 ||
+            !IsIdentity(volume->m_VolumeTransform) ||
+            volume->m_GridX == 0 || volume->m_GridY == 0 || volume->m_GridZ == 0 ||
+            volume->m_ShOrder != 1 || volume->m_BrickDepth == 0 ||
+            volume->m_CoefficientFormat !=
+                dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L1 ||
+            volume->m_Bricks.m_Count != resource->m_Bricks.size())
+        {
+            return false;
+        }
+        uint32_t expected_start_z = 0;
+        for (uint32_t index = 0; index < volume->m_Bricks.m_Count; ++index)
+        {
+            const dmLightbakerDDF::ProbeBrickRef& reference = volume->m_Bricks[index];
+            const ProbeBrickResource* brick_resource = resource->m_Bricks[index];
+            if (!ValidateBrick(brick_resource->m_DDF))
+                return false;
+            const dmLightbakerDDF::ProbeBrick* brick = brick_resource->m_DDF;
+            if (reference.m_BrickIndex != index || brick->m_BrickIndex != index ||
+                reference.m_StartZ != expected_start_z ||
+                brick->m_StartZ != expected_start_z ||
+                reference.m_GridZ != brick->m_GridZ ||
+                brick->m_GridX != volume->m_GridX ||
+                brick->m_GridY != volume->m_GridY)
+            {
+                return false;
+            }
+            expected_start_z += reference.m_GridZ;
+        }
+        return expected_start_z == volume->m_GridZ;
+    }
+
+    static dmResource::Result BrickPreload(
+            const dmResource::ResourcePreloadParams* params)
+    {
+        dmLightbakerDDF::ProbeBrick* ddf = 0;
+        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+            return dmResource::RESULT_DDF_ERROR;
+        if (!ValidateBrick(ddf))
+        {
+            dmDDF::FreeMessage(ddf);
+            return dmResource::RESULT_FORMAT_ERROR;
+        }
+        *params->m_PreloadData = ddf;
+        return dmResource::RESULT_OK;
+    }
+
+    static dmResource::Result BrickCreate(
+            const dmResource::ResourceCreateParams* params)
+    {
+        ProbeBrickResource* resource = new ProbeBrickResource();
+        resource->m_DDF = (dmLightbakerDDF::ProbeBrick*) params->m_PreloadData;
+        dmResource::SetResource(params->m_Resource, resource);
+        dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
+        return dmResource::RESULT_OK;
+    }
+
+    static dmResource::Result BrickDestroy(
+            const dmResource::ResourceDestroyParams* params)
+    {
+        ProbeBrickResource* resource =
+            (ProbeBrickResource*) dmResource::GetResource(params->m_Resource);
+        dmDDF::FreeMessage(resource->m_DDF);
+        delete resource;
+        return dmResource::RESULT_OK;
+    }
+
+    static dmResource::Result BrickRecreate(
+            const dmResource::ResourceRecreateParams* params)
+    {
+        dmLightbakerDDF::ProbeBrick* replacement = 0;
+        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &replacement) !=
+                dmDDF::RESULT_OK)
+            return dmResource::RESULT_DDF_ERROR;
+        if (!ValidateBrick(replacement))
+        {
+            dmDDF::FreeMessage(replacement);
+            return dmResource::RESULT_FORMAT_ERROR;
+        }
+        ProbeBrickResource* resource =
+            (ProbeBrickResource*) dmResource::GetResource(params->m_Resource);
+        dmDDF::FreeMessage(resource->m_DDF);
+        resource->m_DDF = replacement;
+        dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
+        return dmResource::RESULT_OK;
+    }
+
+    static ResourceResult RegisterBrick(HResourceTypeContext context, HResourceType type)
+    {
+        return (ResourceResult) dmResource::SetupType(
+                context, type, 0, BrickPreload, BrickCreate, 0,
+                BrickDestroy, BrickRecreate);
+    }
+
+    static void ReleaseVolume(dmResource::HFactory factory, ProbeVolumeResource* resource)
+    {
+        for (uint32_t index = 0; index < resource->m_Bricks.size(); ++index)
+        {
+            if (resource->m_Bricks[index])
+                dmResource::Release(factory, resource->m_Bricks[index]);
+        }
+        resource->m_Bricks.clear();
+        if (resource->m_DDF)
+            dmDDF::FreeMessage(resource->m_DDF);
+        resource->m_DDF = 0;
+    }
+
+    static dmResource::Result AcquireVolume(
+            dmResource::HFactory factory,
+            ProbeVolumeResource* resource)
+    {
+        resource->m_Bricks.reserve(resource->m_DDF->m_Bricks.m_Count);
+        for (uint32_t index = 0; index < resource->m_DDF->m_Bricks.m_Count; ++index)
+        {
+            ProbeBrickResource* brick = 0;
+            dmResource::Result result = dmResource::Get(
+                    factory,
+                    resource->m_DDF->m_Bricks[index].m_ResourcePath,
+                    (void**) &brick);
+            if (result != dmResource::RESULT_OK)
+                return result;
+            resource->m_Bricks.push_back(brick);
+        }
+        return ValidateVolume(resource)
+                ? dmResource::RESULT_OK : dmResource::RESULT_FORMAT_ERROR;
+    }
+
+    static dmResource::Result VolumePreload(
+            const dmResource::ResourcePreloadParams* params)
+    {
+        dmLightbakerDDF::ProbeVolume* ddf = 0;
+        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+            return dmResource::RESULT_DDF_ERROR;
+        for (uint32_t index = 0; index < ddf->m_Bricks.m_Count; ++index)
+            dmResource::PreloadHint(params->m_HintInfo, ddf->m_Bricks[index].m_ResourcePath);
+        *params->m_PreloadData = ddf;
+        return dmResource::RESULT_OK;
+    }
+
+    static dmResource::Result VolumeCreate(
+            const dmResource::ResourceCreateParams* params)
+    {
+        ProbeVolumeResource* resource = new ProbeVolumeResource();
+        resource->m_DDF = (dmLightbakerDDF::ProbeVolume*) params->m_PreloadData;
+        dmResource::Result result = AcquireVolume(params->m_Factory, resource);
+        if (result == dmResource::RESULT_OK)
+        {
+            dmResource::SetResource(params->m_Resource, resource);
+            dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
+        }
+        else
+        {
+            ReleaseVolume(params->m_Factory, resource);
+            delete resource;
+        }
+        return result;
+    }
+
+    static dmResource::Result VolumeDestroy(
+            const dmResource::ResourceDestroyParams* params)
+    {
+        ProbeVolumeResource* resource =
+            (ProbeVolumeResource*) dmResource::GetResource(params->m_Resource);
+        ReleaseVolume(params->m_Factory, resource);
+        delete resource;
+        return dmResource::RESULT_OK;
+    }
+
+    static dmResource::Result VolumeRecreate(
+            const dmResource::ResourceRecreateParams* params)
+    {
+        dmLightbakerDDF::ProbeVolume* ddf = 0;
+        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+            return dmResource::RESULT_DDF_ERROR;
+        ProbeVolumeResource replacement;
+        replacement.m_DDF = ddf;
+        dmResource::Result result = AcquireVolume(params->m_Factory, &replacement);
+        if (result != dmResource::RESULT_OK)
+        {
+            ReleaseVolume(params->m_Factory, &replacement);
+            return result;
+        }
+        ProbeVolumeResource* resource =
+            (ProbeVolumeResource*) dmResource::GetResource(params->m_Resource);
+        ReleaseVolume(params->m_Factory, resource);
+        resource->m_DDF = replacement.m_DDF;
+        resource->m_Bricks.swap(replacement.m_Bricks);
+        replacement.m_DDF = 0;
+        dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
+        return dmResource::RESULT_OK;
+    }
+
+    static ResourceResult RegisterVolume(HResourceTypeContext context, HResourceType type)
+    {
+        return (ResourceResult) dmResource::SetupType(
+                context, type, 0, VolumePreload, VolumeCreate, 0,
+                VolumeDestroy, VolumeRecreate);
+    }
+
+    static void AxisWeights(
+            float value,
+            float minimum,
+            float spacing,
+            uint32_t count,
+            uint32_t indices[2],
+            float weights[2])
+    {
+        if (count == 1 || spacing <= 0.0f)
+        {
+            indices[0] = indices[1] = 0;
+            weights[0] = 1.0f;
+            weights[1] = 0.0f;
+            return;
+        }
+        const float coordinate = std::max(0.0f, std::min(
+                (float) count - 1.0f, (value - minimum) / spacing));
+        uint32_t lower = (uint32_t) std::floor(coordinate);
+        if (lower >= count - 1)
+            lower = count - 2;
+        const float fraction = coordinate - lower;
+        indices[0] = lower;
+        indices[1] = lower + 1;
+        weights[0] = 1.0f - fraction;
+        weights[1] = fraction;
+    }
+
+    static const dmLightbakerDDF::ProbeBrick* BrickForZ(
+            const ProbeVolumeResource* resource,
+            uint32_t z,
+            uint32_t* local_z)
+    {
+        const uint32_t brick_index = std::min(
+                z / resource->m_DDF->m_BrickDepth,
+                (uint32_t) resource->m_Bricks.size() - 1u);
+        const dmLightbakerDDF::ProbeBrick* brick =
+                resource->m_Bricks[brick_index]->m_DDF;
+        *local_z = z - brick->m_StartZ;
+        return brick;
+    }
+
+    static void SetFallback(
+            const dmLightbakerDDF::ProbeVolume* volume,
+            ProbeInterpolation* result)
+    {
+        for (uint32_t channel = 0; channel < 3; ++channel)
+        {
+            result->m_SH[channel] = dmVMath::Vector4(
+                    volume->m_FallbackIrradiance[channel] / Y00,
+                    0.0f, 0.0f, 0.0f) * volume->m_Intensity;
+        }
+        result->m_Fallback = true;
+    }
+
+    bool SampleProbeVolume(
+            const ProbeVolumeResource* resource,
+            const dmVMath::Vector3& world_position,
+            ProbeInterpolation* result)
+    {
+        *result = ProbeInterpolation();
+        if (!resource || !ValidateVolume(resource))
+            return false;
+        const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
+        dmVMath::Vector3 position = world_position;
+        bool inside = true;
+        for (uint32_t axis = 0; axis < 3; ++axis)
+        {
+            const float value = position.getElem(axis);
+            if (value < volume->m_BoundsMin[axis] || value > volume->m_BoundsMax[axis])
+                inside = false;
+        }
+        result->m_Inside = inside;
+        if (!inside && volume->m_OutsideVolumeMode ==
+                dmLightbakerDDF::PROBE_OUTSIDE_VOLUME_MODE_FALLBACK)
+        {
+            SetFallback(volume, result);
+            return true;
+        }
+        if (!inside)
+        {
+            position = dmVMath::Vector3(
+                    std::max(volume->m_BoundsMin[0], std::min(
+                            volume->m_BoundsMax[0], position.getX())),
+                    std::max(volume->m_BoundsMin[1], std::min(
+                            volume->m_BoundsMax[1], position.getY())),
+                    std::max(volume->m_BoundsMin[2], std::min(
+                            volume->m_BoundsMax[2], position.getZ())));
+        }
+
+        uint32_t indices[3][2];
+        float weights[3][2];
+        const uint32_t counts[3] = {volume->m_GridX, volume->m_GridY, volume->m_GridZ};
+        for (uint32_t axis = 0; axis < 3; ++axis)
+        {
+            AxisWeights(position.getElem(axis), volume->m_BoundsMin[axis],
+                    volume->m_Spacing[axis], counts[axis], indices[axis], weights[axis]);
+        }
+
+        float total_weight = 0.0f;
+        float coefficients[L1_COEFFICIENT_COUNT] = {};
+        for (uint32_t iz = 0; iz < 2; ++iz)
+        {
+            for (uint32_t iy = 0; iy < 2; ++iy)
+            {
+                for (uint32_t ix = 0; ix < 2; ++ix)
+                {
+                    uint32_t local_z = 0;
+                    const dmLightbakerDDF::ProbeBrick* brick = BrickForZ(
+                            resource, indices[2][iz], &local_z);
+                    const uint32_t local_index = (local_z * volume->m_GridY +
+                            indices[1][iy]) * volume->m_GridX + indices[0][ix];
+                    if (!IsUsable(brick->m_Validity[local_index]))
+                        continue;
+                    const uint32_t corner[3] = {
+                        indices[0][ix], indices[1][iy], indices[2][iz]
+                    };
+                    float weight = 1.0f;
+                    for (uint32_t axis = 0; axis < 3; ++axis)
+                    {
+                        if (counts[axis] == 1 || volume->m_Spacing[axis] <= 0.0f)
+                            continue;
+                        const float nominal = volume->m_BoundsMin[axis] +
+                                corner[axis] * volume->m_Spacing[axis];
+                        const float relocated = nominal +
+                                brick->m_RelocationOffsets[local_index * 3u + axis];
+                        const float distance = std::fabs(
+                                position.getElem(axis) - relocated);
+                        weight *= std::max(0.0f,
+                                1.0f - distance / volume->m_Spacing[axis]);
+                    }
+                    if (weight <= 0.0f)
+                        continue;
+                    for (uint32_t coefficient = 0;
+                            coefficient < L1_COEFFICIENT_COUNT;
+                            ++coefficient)
+                    {
+                        coefficients[coefficient] +=
+                                brick->m_ShCoefficients[local_index *
+                                    L1_COEFFICIENT_COUNT + coefficient] * weight;
+                    }
+                    total_weight += weight;
+                }
+            }
+        }
+        if (total_weight <= 1.0e-8f)
+        {
+            SetFallback(volume, result);
+            return true;
+        }
+        const float scale = volume->m_Intensity / total_weight;
+        for (uint32_t channel = 0; channel < 3; ++channel)
+        {
+            const uint32_t offset = channel * 4;
+            result->m_SH[channel] = dmVMath::Vector4(
+                    coefficients[offset], coefficients[offset + 1],
+                    coefficients[offset + 2], coefficients[offset + 3]) * scale;
+        }
+        return true;
+    }
+
+    static dmGameObject::CreateResult ProbeVolumeComponentCreate(
+            const dmGameObject::ComponentCreateParams& params)
+    {
+        (void) params;
+        return dmGameObject::CREATE_RESULT_OK;
+    }
+
+    static dmGameObject::CreateResult ProbeVolumeComponentDestroy(
+            const dmGameObject::ComponentDestroyParams& params)
+    {
+        (void) params;
+        return dmGameObject::CREATE_RESULT_OK;
+    }
+
+    static dmGameObject::Result RegisterProbeVolumeComponent(
+            const dmGameObject::ComponentTypeCreateCtx* context,
+            dmGameObject::HComponentType type)
+    {
+        (void) context;
+        dmGameObject::ComponentTypeSetCreateFn(type, ProbeVolumeComponentCreate);
+        dmGameObject::ComponentTypeSetDestroyFn(type, ProbeVolumeComponentDestroy);
+        return dmGameObject::RESULT_OK;
+    }
+}
+
+DM_DECLARE_RESOURCE_TYPE(
+        ResourceTypeProbeBrickExt,
+        "probebrickc",
+        dmLightbaker::RegisterBrick,
+        0);
+
+DM_DECLARE_RESOURCE_TYPE(
+        ResourceTypeProbeVolumeExt,
+        "probevolumec",
+        dmLightbaker::RegisterVolume,
+        0);
+
+// A volume may be attached as a data-only game-object component. This makes
+// its compiled resource and brick references reachable from the normal Defold
+// collection build graph; sampling remains explicit through the Lua API.
+DM_DECLARE_COMPONENT_TYPE(
+        ComponentTypeProbeVolumeExt,
+        "probevolumec",
+        dmLightbaker::RegisterProbeVolumeComponent,
+        0);

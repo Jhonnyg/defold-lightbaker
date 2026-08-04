@@ -60,7 +60,8 @@ mkdir -p "${BUILD_DIR}/generated" "${BUILD_DIR}/classes"
     "--proto_path=${SDK_ROOT}/ext/include" \
     "--java_out=${BUILD_DIR}/generated" \
     lightmap_ddf.proto \
-    lightbaker_ddf.proto
+    lightbaker_ddf.proto \
+    probevolume_ddf.proto
 
 JAVA_SOURCES=()
 while IFS= read -r java_source; do

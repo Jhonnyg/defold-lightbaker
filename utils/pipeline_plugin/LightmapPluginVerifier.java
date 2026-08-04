@@ -27,6 +27,8 @@ import com.google.protobuf.TextFormat;
 public final class LightmapPluginVerifier {
     private static final String BUILDER_CLASS =
             "com.defold.extension.pipeline.LightmapBuilder";
+    private static final String PROBE_BUILDER_CLASS =
+            "com.defold.extension.pipeline.ProbeVolumeBuilder";
 
     private static void require(boolean condition, String message) {
         if (!condition) {
@@ -240,6 +242,163 @@ public final class LightmapPluginVerifier {
                         && vertexText.contains("in mediump vec4 lightmap_scale_offset;")
                         && vertexText.contains("lightmap_scale_offset_fallback"),
                 "Lightmapped vertex program does not consume the instance attributes");
+    }
+
+    private static void verifyProbeReceiver(Project project) throws Exception {
+        IResource material = project.getResource("lightbaker/assets/probe_lit.material");
+        IResource vertex = project.getResource("lightbaker/assets/probe_lit.vp");
+        IResource fragment = project.getResource("lightbaker/assets/probe_lit.fp");
+        IResource controller = project.getResource(
+                "lightbaker/assets/probe_volume_receiver.script");
+        IResource model = project.getResource("fixtures/minimal/probe_receiver.model");
+        IResource collection = project.getResource("fixtures/minimal/minimal.collection");
+        require(material.exists() && vertex.exists() && fragment.exists()
+                        && controller.exists() && model.exists() && collection.exists(),
+                "Missing reusable probe receiver assets");
+        String fragmentText = new String(fragment.getContent(), StandardCharsets.UTF_8);
+        String controllerText = new String(controller.getContent(), StandardCharsets.UTF_8);
+        String modelText = new String(model.getContent(), StandardCharsets.UTF_8);
+        String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
+        require(fragmentText.contains("probe_sh_r")
+                        && fragmentText.contains("probe_sh_g")
+                        && fragmentText.contains("probe_sh_b")
+                        && fragmentText.contains("lighting.glsl")
+                        && fragmentText.contains("0.4886025119"),
+                "Probe receiver shader does not evaluate world-space L1 SH plus dynamic light");
+        require(controllerText.contains("lightbaker.sample_probe_volume")
+                        && controllerText.contains("go.get_world_position()")
+                        && controllerText.contains("probe_sh_r"),
+                "Probe receiver controller does not update interpolated SH constants");
+        require(modelText.contains("/lightbaker/assets/probe_lit.material"),
+                "Animated receiver does not use the reusable probe material");
+        require(collectionText.contains("probe_volume_receiver.script")
+                        && collectionText.contains("minimal.probevolumec")
+                        && collectionText.contains(
+                                "component: \\\"/fixtures/minimal/minimal.probevolume\\\""),
+                "Cornell fixture does not attach the compiled probe volume to its receiver");
+
+        Class<? extends Builder> collectionBuilderClass =
+                project.getBuilderFromExtension(collection);
+        require(collectionBuilderClass != null, "Bob did not register the collection builder");
+        Builder collectionBuilder = collectionBuilderClass.getDeclaredConstructor().newInstance();
+        collectionBuilder.setProject(project);
+        Task collectionTask = collectionBuilder.create(collection);
+        boolean reachable = false;
+        for (IResource gameObject : collectionTask.getInputs()) {
+            if (!gameObject.getPath().endsWith(".goc")) {
+                continue;
+            }
+            Task producer = findProducer(project, gameObject);
+            if (producer != null && containsPathEnding(
+                    resourcePaths(producer.getInputs()), "minimal.probevolumec")) {
+                reachable = true;
+                break;
+            }
+        }
+        require(reachable,
+                "Cornell collection build graph does not retain minimal.probevolumec");
+
+        Class<? extends Builder> materialBuilderClass =
+                project.getBuilderFromExtension(material);
+        require(materialBuilderClass != null, "Bob did not register the material builder");
+        Builder materialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
+        materialBuilder.setProject(project);
+        Task materialTask = materialBuilder.create(material);
+        buildRecursively(project, materialTask, new HashSet<>());
+
+        Class<? extends Builder> scriptBuilderClass =
+                project.getBuilderFromExtension(controller);
+        require(scriptBuilderClass != null, "Bob did not register the script builder");
+        Builder scriptBuilder = scriptBuilderClass.getDeclaredConstructor().newInstance();
+        scriptBuilder.setProject(project);
+        Task scriptTask = scriptBuilder.create(controller);
+        require(scriptTask.output(0).getPath().endsWith(
+                        "probe_volume_receiver.scriptc"),
+                "Probe receiver controller did not produce a script task");
+    }
+
+    private static void verifyProbeVolume(Project project) throws Exception {
+        IResource source = project.getResource("fixtures/minimal/minimal.probevolume");
+        require(source.exists(), "Missing fixtures/minimal/minimal.probevolume");
+        Class<? extends Builder> builderClass = project.getBuilderFromExtension(source);
+        require(builderClass != null, "Bob did not register a builder for .probevolume");
+        require(PROBE_BUILDER_CLASS.equals(builderClass.getName()),
+                "Unexpected probe builder: " + builderClass.getName());
+        BuilderParams params = builderClass.getAnnotation(BuilderParams.class);
+        require(params != null && ".probevolumec".equals(params.outExt())
+                        && params.isCacheble(),
+                "Probe builder must be a cacheable .probevolumec builder");
+
+        Builder builder = builderClass.getDeclaredConstructor().newInstance();
+        builder.setProject(project);
+        Task task = builder.create(source);
+        List<String> inputs = resourcePaths(task.getInputs());
+        require(containsPathEnding(inputs, "fixtures/minimal/minimal.collection")
+                        && containsPathEnding(inputs, "fixtures/minimal/minimal.model")
+                        && containsPathEnding(inputs, "fixtures/minimal/minimal.meshsetc")
+                        && containsPathEnding(inputs, "fixtures/minimal/red_wall.material")
+                        && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
+                "PV-025 task dependencies are incomplete: " + inputs);
+        require(task.getOutputs().size() == 4,
+                "Five Z layers must emit metadata, two bricks, and diagnostics");
+        require(task.output(0).getPath().endsWith("minimal.probevolumec")
+                        && task.output(1).getPath().endsWith(
+                                "minimal_probe_brick_0.probebrickc")
+                        && task.output(2).getPath().endsWith(
+                                "minimal_probe_brick_1.probebrickc")
+                        && task.output(3).getPath().endsWith(
+                                "minimal_probe_diagnostics.json"),
+                "Probe output names are unstable");
+
+        // The primary lightmap task built the same Cornell MeshSet and
+        // material dependencies earlier in this verifier. Reuse those output
+        // resources here, matching Bob's shared task graph behavior.
+        builder.build(task);
+        for (IResource output : task.getOutputs()) {
+            require(output.getContent() != null && output.getContent().length > 0,
+                    "Probe builder emitted an empty output: " + output.getPath());
+        }
+
+        ClassLoader loader = builderClass.getClassLoader();
+        Class<?> volumeClass = Class.forName(
+                "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeVolume", true, loader);
+        Object volume = volumeClass.getMethod("parseFrom", byte[].class)
+                .invoke(null, (Object) task.output(0).getContent());
+        require(((Integer) volumeClass.getMethod("getFormatVersion").invoke(volume)) == 1,
+                "Runtime probe metadata has the wrong format version");
+        require(((Integer) volumeClass.getMethod("getGridX").invoke(volume)) == 5
+                        && ((Integer) volumeClass.getMethod("getGridY").invoke(volume)) == 5
+                        && ((Integer) volumeClass.getMethod("getGridZ").invoke(volume)) == 5,
+                "Runtime probe metadata has the wrong grid");
+        @SuppressWarnings("unchecked")
+        List<Object> refs = (List<Object>) volumeClass.getMethod("getBricksList")
+                .invoke(volume);
+        require(refs.size() == 2, "Runtime metadata must reference two probe bricks");
+
+        Class<?> brickClass = Class.forName(
+                "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeBrick", true, loader);
+        int[] expectedDepths = {4, 1};
+        for (int index = 0; index < expectedDepths.length; index++) {
+            Object brick = brickClass.getMethod("parseFrom", byte[].class)
+                    .invoke(null, (Object) task.output(index + 1).getContent());
+            int depth = (Integer) brickClass.getMethod("getGridZ").invoke(brick);
+            require(depth == expectedDepths[index], "Probe brick has the wrong Z depth");
+            int probeCount = 5 * 5 * depth;
+            require(((Integer) brickClass.getMethod("getShCoefficientsCount").invoke(brick))
+                            == probeCount * 12
+                            && ((Integer) brickClass.getMethod("getRelocationOffsetsCount")
+                                    .invoke(brick)) == probeCount * 3
+                            && ((Integer) brickClass.getMethod("getValidityCount").invoke(brick))
+                                    == probeCount,
+                    "Probe brick arrays do not match their topology");
+        }
+        String diagnostics = new String(task.output(3).getContent(), StandardCharsets.UTF_8);
+        require(diagnostics.contains("\"brick_count\": 2")
+                        && diagnostics.contains("\"traced_rays\":")
+                        && diagnostics.contains("\"cache\":"),
+                "Combined probe diagnostics are incomplete: " + diagnostics);
+        verifyProbeReceiver(project);
+        System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
     }
 
     private static List<?> extractModels(
@@ -816,11 +975,12 @@ public final class LightmapPluginVerifier {
             verifySettingsValidation(builderClass, source);
             verifyDenoiserComparison(project, builderClass);
             verifyMultiAtlas(project, builderClass);
+            verifyProbeVolume(project);
 
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
             System.out.println(
-                    "Verified traversal, lights, texture-aware OIDN host bake, multi-atlas runtime batches, texture compilation, preview, diagnostics, runtime metadata, controller, settings validation and dependencies");
+                    "Verified traversal, lights, lightmaps, probe bricks, probe metadata, CPU receiver assets, host caches, diagnostics, settings and dependencies");
         }
     }
 }

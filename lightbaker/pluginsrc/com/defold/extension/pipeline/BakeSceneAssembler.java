@@ -22,6 +22,7 @@ import com.defold.lightbaker.proto.LightmapDDF.AtlasSizingMode;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapModel;
 import com.defold.lightbaker.proto.LightmapDDF.UvGenerationMode;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.fs.IResource;
@@ -142,6 +143,75 @@ public final class BakeSceneAssembler {
                     lastModel));
         }
         return new Result(atlases);
+    }
+
+    /** PV-023 scene assembly: shared materials/textures/lights without UV1. */
+    public static BakeScene assembleProbeScene(
+            Project project,
+            IResource owner,
+            ProbeVolumeDesc descriptor,
+            SceneDiscovery.Result discovery,
+            List<ModelExtractor.ModelData> models) throws CompileExceptionError {
+        if (models.isEmpty()) {
+            throw error(owner, "Probe volume contains no included contributor models");
+        }
+        BakeScene.Builder scene = BakeScene.newBuilder()
+                .setFormatVersion(1)
+                .setSourceCollection(descriptor.getCollection());
+        TextureExtractor.Table textures = new TextureExtractor.Table(project, owner);
+        for (SceneDiscovery.LightInstance light : discovery.getLights()) {
+            scene.addLights(BakeLightInstance.newBuilder()
+                    .setComponentPath(light.getComponentPath())
+                    .addAllWorldTransform(floats(light.getWorldTransform()))
+                    .setLight(light.getLight()));
+        }
+        for (ModelExtractor.ModelData model : models) {
+            int materialBase = scene.getMaterialsCount();
+            for (ModelExtractor.MaterialData material : model.getMaterials()) {
+                BakeMaterial source = material.getBakeMaterial();
+                BakeMaterial.Builder output = source.toBuilder().setId(source.getId());
+                BakeTextureBinding baseColor = textures.add(
+                        model, material.getBaseColorTexture());
+                if (baseColor != null) {
+                    output.setBaseColorTexture(baseColor.getTexture());
+                    output.setBaseColorBinding(baseColor);
+                }
+                BakeTextureBinding emissive = textures.add(
+                        model, material.getEmissiveTexture());
+                if (emissive != null) {
+                    output.setEmissiveBinding(emissive);
+                }
+                scene.addMaterials(output.build());
+            }
+
+            Matrix4d componentTransform = matrix(model.getWorldTransform());
+            Rig.MeshSet meshSet = model.getMeshSet();
+            for (int nodeIndex = 0; nodeIndex < meshSet.getModelsCount(); nodeIndex++) {
+                Rig.Model node = meshSet.getModels(nodeIndex);
+                Matrix4d worldTransform = new Matrix4d();
+                worldTransform.mul(componentTransform, transform(node.getLocal()));
+                for (int primitiveIndex = 0;
+                        primitiveIndex < node.getMeshesCount();
+                        primitiveIndex++) {
+                    Rig.Mesh source = node.getMeshes(primitiveIndex);
+                    int meshIndex = scene.getMeshesCount();
+                    scene.addMeshes(createProbeMesh(
+                            owner,
+                            model,
+                            source,
+                            nodeIndex,
+                            primitiveIndex,
+                            materialBase));
+                    scene.addMeshInstances(BakeMeshInstance.newBuilder()
+                            .setComponentPath(model.getComponentPath())
+                            .setMeshIndex(meshIndex)
+                            .addAllWorldTransform(floats(toColumnMajor(worldTransform)))
+                            .setReceivesLightmap(false));
+                }
+            }
+        }
+        scene.addAllTextures(textures.getTextures());
+        return scene.build();
     }
 
     private static Result.Atlas assembleAtlas(
@@ -323,6 +393,48 @@ public final class BakeSceneAssembler {
         }
         if (mesh.getIndicesCount() == 0 || mesh.getIndicesCount() % 3 != 0) {
             throw error(owner, "Mesh indices must contain triangles on " + model.getComponentPath());
+        }
+        return mesh.build();
+    }
+
+    private static BakeMesh createProbeMesh(
+            IResource owner,
+            ModelExtractor.ModelData model,
+            Rig.Mesh source,
+            int nodeIndex,
+            int primitiveIndex,
+            int materialBase) throws CompileExceptionError {
+        int vertexCount = source.getPositionsCount() / 3;
+        if (vertexCount == 0 || source.getPositionsCount() != vertexCount * 3) {
+            throw error(owner, "Invalid positions on " + model.getComponentPath());
+        }
+        if (source.getNormalsCount() != 0 && source.getNormalsCount() != vertexCount * 3) {
+            throw error(owner, "Invalid normals on " + model.getComponentPath());
+        }
+        int uv0Components = Math.max(2, source.getNumTexcoord0Components());
+        BakeMesh.Builder mesh = BakeMesh.newBuilder()
+                .setId(model.getComponentPath() + "/" + nodeIndex + "/" + primitiveIndex)
+                .addAllPositions(source.getPositionsList())
+                .setMaterialIndex(materialBase + source.getMaterialIndex());
+        if (source.getNormalsCount() > 0) {
+            mesh.addAllNormals(source.getNormalsList());
+        }
+        for (int vertex = 0; vertex < vertexCount; vertex++) {
+            if (source.getTexcoord0Count() >= (vertex + 1) * uv0Components) {
+                mesh.addTexcoord0(source.getTexcoord0(vertex * uv0Components));
+                mesh.addTexcoord0(1.0f
+                        - source.getTexcoord0(vertex * uv0Components + 1));
+            }
+        }
+        for (int index : indices(owner, source)) {
+            if (index < 0 || index >= vertexCount) {
+                throw error(owner, "Mesh index out of range on " + model.getComponentPath());
+            }
+            mesh.addIndices(index);
+        }
+        if (mesh.getIndicesCount() == 0 || mesh.getIndicesCount() % 3 != 0) {
+            throw error(owner, "Mesh indices must contain triangles on "
+                    + model.getComponentPath());
         }
         return mesh.build();
     }

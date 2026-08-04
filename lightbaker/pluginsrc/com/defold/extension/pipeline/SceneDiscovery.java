@@ -22,6 +22,7 @@ import javax.vecmath.Vector3d;
 
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.defold.lightbaker.proto.LightmapDDF.MaterialOverride;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.fs.IResource;
@@ -207,21 +208,50 @@ public final class SceneDiscovery {
 
         private Scanner(Project project, IResource owner, LightmapDesc descriptor)
                 throws CompileExceptionError {
-            this.project = project;
-            this.owner = owner;
-            this.includes = compilePatterns(
+            this(
+                    project,
+                    owner,
                     descriptor.getIncludeComponentPathsList(),
-                    "include_component_paths",
-                    owner);
-            this.excludes = compilePatterns(
-                    descriptor.getExcludeComponentPathsList(),
-                    "exclude_component_paths",
-                    owner);
+                    descriptor.getExcludeComponentPathsList());
             validateMaterialOverrides(descriptor, owner);
         }
 
+        private Scanner(Project project, IResource owner, ProbeVolumeDesc descriptor)
+                throws CompileExceptionError {
+            this(
+                    project,
+                    owner,
+                    descriptor.getIncludeComponentPathsList(),
+                    descriptor.getExcludeComponentPathsList());
+        }
+
+        private Scanner(
+                Project project,
+                IResource owner,
+                List<String> includePatterns,
+                List<String> excludePatterns) throws CompileExceptionError {
+            this.project = project;
+            this.owner = owner;
+            this.includes = compilePatterns(
+                    includePatterns,
+                    "include_component_paths",
+                    owner);
+            this.excludes = compilePatterns(
+                    excludePatterns,
+                    "exclude_component_paths",
+                    owner);
+        }
+
         private Result scan(LightmapDesc descriptor) throws IOException, CompileExceptionError {
-            IResource collection = requireResource(descriptor.getCollection(), "collection");
+            return scan(descriptor.getCollection());
+        }
+
+        private Result scan(ProbeVolumeDesc descriptor) throws IOException, CompileExceptionError {
+            return scan(descriptor.getCollection());
+        }
+
+        private Result scan(String collectionPath) throws IOException, CompileExceptionError {
+            IResource collection = requireResource(collectionPath, "collection");
             requireExtension(collection.getPath(), ".collection", "collection");
             scanCollection(collection, "", identity());
 
@@ -623,6 +653,11 @@ public final class SceneDiscovery {
     }
 
     public static Result scan(Project project, IResource owner, LightmapDesc descriptor)
+            throws IOException, CompileExceptionError {
+        return new Scanner(project, owner, descriptor).scan(descriptor);
+    }
+
+    public static Result scan(Project project, IResource owner, ProbeVolumeDesc descriptor)
             throws IOException, CompileExceptionError {
         return new Scanner(project, owner, descriptor).scan(descriptor);
     }

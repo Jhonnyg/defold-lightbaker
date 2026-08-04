@@ -6,9 +6,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
 BAKE_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
 LIGHTMAP_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightmap_ddf.proto"
+PROBEVOLUME_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/probevolume_ddf.proto"
 BAKE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
 PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto"
 OBSTRUCTED_PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto"
+PROBEVOLUME_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.probevolume"
 LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
 OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_oidn.lightmap"
 NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_no_denoise.lightmap"
@@ -65,12 +67,14 @@ PROTO_ARGS=(
     --descriptor_set_out="${VALIDATION_DIR}/lightbaker.desc" \
     --include_imports \
     "${BAKE_SCHEMA}" \
-    "${LIGHTMAP_SCHEMA}"
+    "${LIGHTMAP_SCHEMA}" \
+    "${PROBEVOLUME_SCHEMA}"
 
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --cpp_out="${VALIDATION_DIR}/cpp" \
     "lightbaker_ddf.proto" \
     "lightmap_ddf.proto" \
+    "probevolume_ddf.proto" \
     "gamesys/data_ddf.proto" \
     "ddf/ddf_struct.proto" \
     "ddf/ddf_extensions.proto"
@@ -81,7 +85,8 @@ PROTO_ARGS=(
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --java_out="${VALIDATION_DIR}/java" \
     "lightbaker_ddf.proto" \
-    "lightmap_ddf.proto"
+    "lightmap_ddf.proto" \
+    "probevolume_ddf.proto"
 
 # Standard protoc accepts forward references that Defold's C++ DDF generator
 # cannot always compile. Generate the native extension representation too and,
@@ -97,7 +102,7 @@ if [[ ! -f "${DDFC_CXX}" ]]; then
 fi
 
 DDFC_PYTHONPATH="${SDK_ROOT}/ext/lib/python:${SDK_ROOT}/lib/python:${SDK_ROOT}/bin"
-for ddf_schema in lightbaker_ddf.proto lightmap_ddf.proto; do
+for ddf_schema in lightbaker_ddf.proto lightmap_ddf.proto probevolume_ddf.proto; do
     # Defold invokes its DDF plugin once per source schema. The generator emits
     # only the first file when protoc receives multiple input files at once.
     PYTHONPATH="${DDFC_PYTHONPATH}${PYTHONPATH:+:${PYTHONPATH}}" \
@@ -109,7 +114,7 @@ done
 
 if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
     CXX_BIN="${CXX:-c++}"
-    for generated_source in lightbaker_ddf lightmap_ddf; do
+    for generated_source in lightbaker_ddf lightmap_ddf probevolume_ddf; do
         "${CXX_BIN}" -std=c++11 -DDDF_EXPOSE_DESCRIPTORS \
             -I"${VALIDATION_DIR}/ddf" \
             -I"${SDK_ROOT}/include" \
@@ -122,6 +127,7 @@ if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
     # catches SDK API and generated-layout drift without requiring Extender.
     for extension_source in \
         "${REPO_ROOT}/lightbaker/src/res_lightmap.cpp" \
+        "${REPO_ROOT}/lightbaker/src/res_probevolume.cpp" \
         "${REPO_ROOT}/lightbaker/src/extension.cpp"; do
         "${CXX_BIN}" -std=c++11 -fsyntax-only \
             -I"${VALIDATION_DIR}/ddf" \
@@ -166,6 +172,8 @@ round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${PROBE_FIXTURE}" probe-request
 round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${OBSTRUCTED_PROBE_FIXTURE}" obstructed-probe-request
+round_trip dmLightbakerDDF.ProbeVolumeDesc \
+    "${PROBEVOLUME_SCHEMA}" "${PROBEVOLUME_FIXTURE}" minimal-probevolume
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${LIGHTMAP_FIXTURE}" minimal-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
@@ -177,4 +185,4 @@ round_trip dmLightbakerDDF.LightmapDesc \
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${MULTI_ATLAS_LIGHTMAP_FIXTURE}" multi-atlas-lightmap
 
-echo "Validated protobuf/DDF bindings, native runtime sources, generated Java bindings, and bake/lightmap fixtures"
+echo "Validated protobuf/DDF bindings, native runtime sources, generated Java bindings, and bake/lightmap/probe-volume fixtures"

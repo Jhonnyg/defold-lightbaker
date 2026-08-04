@@ -10,6 +10,12 @@ LB-020. Its settings drive collection traversal and baking but are not shipped
 as runtime atlas metadata. See `LIGHTMAP_RESOURCE.md` for its path matching,
 atlas sizing, material override, and UV-generation semantics.
 
+`probevolume_ddf.proto` defines the author-facing `.probevolume` source
+resource for PV-020. It embeds `ProbeBakeSettings` from the interchange schema
+so bounds, placement, transport, repair, and filtering cannot drift between
+authoring and host requests. See `PROBEVOLUME_RESOURCE.md` for contributor and
+runtime fallback semantics.
+
 ## Version 1 invariants
 
 - Material color factors are linear. Texture RGB carries its declared transfer
@@ -48,5 +54,5 @@ DYNAMO_HOME=/path/to/dynamo_home ./utils/validate_schema.sh
 
 The check resolves all Defold imports, generates temporary protobuf C++ and
 Java bindings, generates and compiles Defold's native DDF C++, and binary-round-
-trips the bake-scene fixture plus both checked-in `.lightmap` resources.
+trips the bake-scene, probe-request, `.lightmap`, and `.probevolume` fixtures.
 Generated sources are build artifacts and are not committed.

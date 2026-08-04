@@ -1,0 +1,42 @@
+format_version: 1
+collection: "/fixtures/minimal/minimal.collection"
+settings {
+  bounds_min: -1.5
+  bounds_min: 0.3
+  bounds_min: -3.5
+  bounds_max: 1.5
+  bounds_max: 3.3
+  bounds_max: -0.5
+
+  grid_x: 5
+  grid_y: 5
+  grid_z: 5
+  boundary_margin: 0.1
+
+  samples_per_probe: 64
+  max_bounces: 2
+  random_seed: 1
+  firefly_clamp: 32.0
+
+  classification_rays: 64
+  backface_threshold: 0.75
+  relocate_obstructed: true
+  relocation_attempts: 64
+
+  repair_iterations: 4
+  filter_iterations: 1
+  filter_strength: 0.35
+  variance_warning_threshold: 0.25
+}
+
+# The animated receiver demonstrates runtime interpolation and must not become
+# static bake geometry. Everything else in the Cornell fixture contributes.
+exclude_component_paths: "/probe_receiver#model"
+
+runtime {
+  fallback_irradiance: 0.03
+  fallback_irradiance: 0.03
+  fallback_irradiance: 0.03
+  intensity: 1.0
+  outside_volume_mode: PROBE_OUTSIDE_VOLUME_MODE_FALLBACK
+}

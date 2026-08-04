@@ -65,6 +65,15 @@ $TOOL --bake-probes fixtures/minimal/minimal.gltf \
     --repair-iterations 4 --filter-iterations 1 --filter-strength 0.35
 ```
 
+PV-020 adds the versioned author-facing
+`fixtures/minimal/minimal.probevolume` descriptor. It references the source
+collection, reuses the host probe settings above, excludes dynamic receivers
+from baked contributor geometry, and defines runtime fallback irradiance.
+PV-021 through PV-032 complete Cut 2: Bob reuses Defold collection, model,
+material, texture, and light extraction, bakes independently cached Z bricks,
+emits `.probevolumec` metadata plus `.probebrickc` coefficient payloads, and
+ships native CPU interpolation with a reusable moving-model receiver shader.
+
 ## Test scenes
 
 - `/fixtures/minimal/minimal.collection` is the deterministic development
@@ -186,15 +195,20 @@ Build and verify the complete Bob bake path with:
 DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
 ```
 
-For a normal Bob application build, add each `.lightmap` as a build input. The
-runtime controller currently names the compiled resource with a hash property,
-so Bob cannot discover that root from `game.project` alone:
+For a normal Bob application build, add each standalone `.lightmap` as a build
+input. The Cornell probe volume is attached as a data-only component, so its
+metadata and brick references are reachable from `game.project` automatically:
 
 ```sh
 java -jar "$DYNAMO_HOME/share/java/bob.jar" \
   --build-input game.project \
   --build-input fixtures/minimal/minimal.lightmap build
 ```
+
+The 5×5×5 Cornell grid emits two four-layer/one-layer bricks.
+`lightbaker.sample_probe_volume()` interpolates their world-space L1 SH on the
+CPU and the reusable probe material combines the result with dynamic Defold
+lighting.
 
 To manually verify incremental baking, bake once, change a model in only one
 multi-atlas batch, and bake again. Open the generated

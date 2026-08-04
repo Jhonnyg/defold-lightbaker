@@ -14,6 +14,7 @@ import com.defold.lightbaker.proto.LightbakerDDF.BakeMaterial;
 import com.defold.lightbaker.proto.LightmapDDF.LightmapDesc;
 import com.defold.lightbaker.proto.LightmapDDF.MaterialAlphaMode;
 import com.defold.lightbaker.proto.LightmapDDF.MaterialOverride;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.Task;
@@ -243,6 +244,29 @@ public final class ModelExtractor {
             LightmapDesc descriptor,
             SceneDiscovery.Result discovery,
             Task task) throws IOException, CompileExceptionError {
+        return extract(
+                project,
+                owner,
+                descriptor.getMaterialOverridesList(),
+                discovery,
+                task);
+    }
+
+    public static List<ModelData> extract(
+            Project project,
+            IResource owner,
+            ProbeVolumeDesc descriptor,
+            SceneDiscovery.Result discovery,
+            Task task) throws IOException, CompileExceptionError {
+        return extract(project, owner, Collections.emptyList(), discovery, task);
+    }
+
+    private static List<ModelData> extract(
+            Project project,
+            IResource owner,
+            List<MaterialOverride> materialOverrides,
+            SceneDiscovery.Result discovery,
+            Task task) throws IOException, CompileExceptionError {
         List<ModelData> result = new ArrayList<>();
         Map<String, MeshSet> meshSets = new HashMap<>();
         for (SceneDiscovery.ModelReference reference : discovery.getModelReferences()) {
@@ -270,7 +294,7 @@ public final class ModelExtractor {
             }
 
             List<MaterialData> materials = extractMaterials(
-                    owner, descriptor, reference, modelDesc, meshSet);
+                    owner, materialOverrides, reference, modelDesc, meshSet);
             validateMaterialIndices(owner, reference, meshSet, materials.size());
             result.add(new ModelData(reference, modelDesc, meshSet, materials));
         }
@@ -279,19 +303,19 @@ public final class ModelExtractor {
 
     private static List<MaterialData> extractMaterials(
             IResource owner,
-            LightmapDesc descriptor,
+            List<MaterialOverride> materialOverrides,
             SceneDiscovery.ModelReference reference,
             ModelDesc modelDesc,
             MeshSet meshSet) throws CompileExceptionError {
         List<MaterialData> materials = new ArrayList<>();
         if (meshSet.getMaterialsCount() == 0) {
             materials.add(createMaterial(
-                    owner, descriptor, reference, modelDesc, null, 0));
+                    owner, materialOverrides, reference, modelDesc, null, 0));
         } else {
             for (int index = 0; index < meshSet.getMaterialsCount(); index++) {
                 materials.add(createMaterial(
                         owner,
-                        descriptor,
+                        materialOverrides,
                         reference,
                         modelDesc,
                         meshSet.getMaterials(index),
@@ -303,7 +327,7 @@ public final class ModelExtractor {
 
     private static MaterialData createMaterial(
             IResource owner,
-            LightmapDesc descriptor,
+            List<MaterialOverride> materialOverrides,
             SceneDiscovery.ModelReference reference,
             ModelDesc modelDesc,
             Rig.Material source,
@@ -364,7 +388,7 @@ public final class ModelExtractor {
         }
 
         String overrideTexturePath = "";
-        for (MaterialOverride override : descriptor.getMaterialOverridesList()) {
+        for (MaterialOverride override : materialOverrides) {
             if (!SceneDiscovery.matches(override.getComponentPath(), reference.getComponentPath())
                     || (override.hasMaterialSlot() && !override.getMaterialSlot().equals(slot))) {
                 continue;
