@@ -2,7 +2,7 @@ format_version: 1
 collection: "/fixtures/minimal/minimal.collection"
 settings {
   bounds_min: -1.5
-  bounds_min: 0.3
+  bounds_min: 0.0
   bounds_min: -3.5
   bounds_max: 1.5
   bounds_max: 3.3
@@ -39,4 +39,19 @@ runtime {
   fallback_irradiance: 0.03
   intensity: 1.0
   outside_volume_mode: PROBE_OUTSIDE_VOLUME_MODE_FALLBACK
+}
+
+editor {
+  show_bounds: true
+  show_grid: true
+  show_probe_diagnostics: true
+  preview_direction: PROBE_PREVIEW_DIRECTION_AMBIENT
+  preview_normal: 0.0
+  preview_normal: 1.0
+  preview_normal: 0.0
+  receiver_preview_position: -1.25
+  receiver_preview_position: 0.32
+  receiver_preview_position: -0.65
+  probe_point_size: 5.0
+  receiver_point_size: 11.0
 }

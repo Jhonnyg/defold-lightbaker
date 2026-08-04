@@ -57,8 +57,47 @@ local sample = lightbaker.sample_probe_volume(
 
 `lightbaker/assets/probe_volume_receiver.script` applies those vectors to
 `lightbaker/assets/probe_lit.material` each frame. Its model does not need
-lightmap UVs. A `.probevolume` may also be attached to a game object as a
+lightmap UVs. `probe_params.z` controls display exposure and `probe_params.w`
+enables the material's ACES-style tone mapping; the reusable material defaults
+to 0.35 exposure with tone mapping enabled so HDR probe values do not clip in
+the default render pipeline. A `.probevolume` may also be attached to a game object as a
 data-only component; this keeps the compiled metadata and bricks in the normal
-collection build graph without adding per-frame component behavior.
+collection build graph without adding per-frame component behavior. Because
+Cut 2 stores bounds in collection-root space and emits an identity volume
+transform, attach that data-only component to an identity-transform game
+object. Receiver objects should only reference the compiled resource.
+
+## Editor authoring and diagnostics
+
+PV-040 through PV-045 register `.probevolume` as a typed Editor component
+resource. The form exposes collection, bounds, explicit grid or spacing,
+transport, placement, repair/filtering, contributor filters, runtime fallback,
+and preview controls. The bounds section reports the resolved probe/brick count
+and an estimated runtime memory footprint.
+
+Create one with **New... > Probe Volume**. The supplied template starts with a
+10-unit cube and one-unit cell spacing; select its Collection and adjust the
+bounds before the first bake.
+
+Select a descriptor in Assets and choose **Bake Probe Volume**. This explicit
+operation runs Bob with normal Editor progress and cancellation, then publishes:
+
+- `<name>_probe_preview.png`, containing irradiance, validity, relocation
+  distance, and sample-variance panels.
+- `<name>_probe_report.json`, containing per-probe placement data plus probe
+  count, invalid percentage, relocation statistics, elapsed bake time, cache
+  hits, brick sizes, receiver sample, and estimated runtime memory.
+
+The first preview panel evaluates L1 SH using the selected ambient, axis, or
+custom-normal mode. In the scene editor, the descriptor draws its bounds and
+density grid. After a bake it also draws valid (green), relocated (cyan),
+repaired (blue), unusable (red), and high-variance (yellow) probes, plus a
+movable white receiver marker configured by the preview XYZ fields.
+
+An ordinary Editor build intentionally does not start an expensive bake. It
+packages the most recent explicit bake through `.probevolumec` and
+`.probebrickc` build targets. If the descriptor has never been baked, or its
+grid now needs a different number of bricks, Build Errors asks the author to
+run **Bake Probe Volume** first.
 
 See `fixtures/minimal/minimal.probevolume` for the Cornell-box example.

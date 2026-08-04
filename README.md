@@ -210,6 +210,32 @@ The 5×5×5 Cornell grid emits two four-layer/one-layer bricks.
 CPU and the reusable probe material combines the result with dynamic Defold
 lighting.
 
+## Probe Volume Cut 3 Editor workflow
+
+PV-040 through PV-045 are implemented as an explicit authoring workflow:
+
+- Create a descriptor from **New... > Probe Volume**, then select the source
+  collection before baking.
+- Open a `.probevolume` for typed collection, bounds/density, transport,
+  placement/filtering, contributor, fallback, and preview settings.
+- The scene view draws bounds, the resolved lattice, five diagnostic probe
+  classes, and a configurable receiver marker. The form reports probe/brick
+  count and estimated runtime memory.
+- Right-click one or more descriptors and choose **Bake Probe Volume**. Bob's
+  progress dialog supplies progress and cancellation. Errors appear in Build
+  Errors or the Console.
+- Right-click one descriptor and choose **Bake and Show Probe Volume Preview**
+  to open its combined irradiance, validity, relocation, and variance image.
+- The bake publishes `<name>_probe_preview.png` and
+  `<name>_probe_report.json` beside the descriptor. The report includes
+  per-probe states, invalid percentage, relocation distances, elapsed time,
+  cache hits, brick sizes, receiver irradiance, and runtime-memory estimate.
+
+Probe baking remains explicit by design. A normal Editor build consumes the
+last successful `.probevolumec`/`.probebrickc` artifacts and never launches a
+long bake unexpectedly. On a fresh checkout—or after changing the grid's brick
+count—run **Bake Probe Volume** once before Build.
+
 To manually verify incremental baking, bake once, change a model in only one
 multi-atlas batch, and bake again. Open the generated
 `*_lightmap_diagnostics.json` files: unchanged atlases should say

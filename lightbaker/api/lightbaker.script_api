@@ -1,0 +1,44 @@
+- name: lightbaker
+  type: table
+  desc: Baked lightmap and irradiance probe-volume runtime access.
+
+  members:
+
+  - name: get
+    type: function
+    desc: Loads compiled lightmap metadata.
+    parameters:
+      - name: resource
+        type: hash|string
+        desc: Path to a compiled lightmap resource.
+    return:
+      - name: lightmap
+        type: table
+        desc: Lightmap dimensions, texture, model mappings, and atlas batches.
+
+  - name: get_probe_volume
+    type: function
+    desc: Loads compiled irradiance probe-volume metadata.
+    parameters:
+      - name: resource
+        type: hash|string
+        desc: Path to a compiled probe-volume resource.
+    return:
+      - name: probe_volume
+        type: table
+        desc: Bounds, grid, spacing, brick count, fallback, and runtime policy.
+
+  - name: sample_probe_volume
+    type: function
+    desc: Interpolates the probe volume at a world-space position.
+    parameters:
+      - name: resource
+        type: hash|string
+        desc: Path to a compiled probe-volume resource.
+      - name: position
+        type: vmath.vector3
+        desc: World-space receiver position.
+    return:
+      - name: sample
+        type: table
+        desc: SH vectors plus inside and fallback flags.

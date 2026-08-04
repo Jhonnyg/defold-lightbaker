@@ -3,7 +3,10 @@ syntax = "proto2";
 package dmLightbakerDDF;
 
 import "ddf/ddf_extensions.proto";
-import "lightbaker_ddf.proto";
+// Extender invokes protoc with the project root as its local import root.
+// Keep extension-owned imports project-relative so native cloud builds and
+// local Bob/plugin generation resolve the same schema identity.
+import "lightbaker/commonsrc/lightbaker_ddf.proto";
 
 option java_package = "com.defold.lightbaker.proto";
 option java_outer_classname = "ProbeVolumeDDF";
@@ -33,6 +36,43 @@ message ProbeRuntimeSettings
         [default = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK];
 }
 
+// Editor-only preview direction used by PV-044. Changing this setting rebuilds
+// the inexpensive combined preview, but the brick requests deliberately omit
+// it so their content-addressed transport cache remains valid.
+enum ProbePreviewDirection
+{
+    PROBE_PREVIEW_DIRECTION_AMBIENT = 0;
+    PROBE_PREVIEW_DIRECTION_POSITIVE_X = 1;
+    PROBE_PREVIEW_DIRECTION_POSITIVE_Y = 2;
+    PROBE_PREVIEW_DIRECTION_POSITIVE_Z = 3;
+    PROBE_PREVIEW_DIRECTION_NEGATIVE_X = 4;
+    PROBE_PREVIEW_DIRECTION_NEGATIVE_Y = 5;
+    PROBE_PREVIEW_DIRECTION_NEGATIVE_Z = 6;
+    PROBE_PREVIEW_DIRECTION_CUSTOM = 7;
+}
+
+message ProbeEditorSettings
+{
+    optional bool show_bounds = 1 [default = true];
+    optional bool show_grid = 2 [default = true];
+    optional bool show_probe_diagnostics = 3 [default = true];
+
+    optional ProbePreviewDirection preview_direction = 4
+        [default = PROBE_PREVIEW_DIRECTION_AMBIENT];
+
+    // Used when preview_direction is CUSTOM. Empty selects +Y. When present,
+    // this must contain exactly three finite values and have non-zero length.
+    repeated float preview_normal = 5 [packed = true];
+
+    // The Editor scene renders and samples a movable receiver marker here.
+    // Empty uses the center of the resolved volume. When present, this must
+    // contain exactly three finite world-space XYZ values.
+    repeated float receiver_preview_position = 6 [packed = true];
+
+    optional float probe_point_size = 7 [default = 5.0];
+    optional float receiver_point_size = 8 [default = 11.0];
+}
+
 // Versioned authoring descriptor consumed by the PV-021 Bob builder.
 //
 // ProbeBakeSettings is shared with ProbeBakeRequest so placement and transport
@@ -55,6 +95,10 @@ message ProbeVolumeDesc
     repeated string exclude_component_paths = 5;
 
     optional ProbeRuntimeSettings runtime = 6;
+
+    // Authoring and diagnostic presentation only; never copied into the
+    // runtime resource or host probe-bake request.
+    optional ProbeEditorSettings editor = 7;
 }
 
 enum ProbeCoefficientFormat
@@ -79,12 +123,19 @@ message ProbeBrick
 
     // X-fastest, then Y, then local Z. Each probe contributes 12 SH floats,
     // three relocation floats, and one ProbeValidity enum value.
-    repeated float sh_coefficients = 9 [packed = true];
-    repeated float relocation_offsets = 10 [packed = true];
+    // Keep runtime scalar arrays unpacked. Defold's native dmDDF decoder does
+    // not accept protobuf's packed wire representation for repeated scalars.
+    repeated float sh_coefficients = 9;
+    repeated float relocation_offsets = 10;
     // Numeric ProbeValidity values. Defold's native DDF generator does not
     // support repeated enum fields, so the runtime wire format stores the
     // stable enum numbers as packed uint32 values.
-    repeated uint32 validity = 11 [packed = true];
+    repeated uint32 validity = 11;
+
+    // PV-043 diagnostics retained outside the runtime sampling hot path.
+    // Older runtimes safely ignore these optional diagnostic arrays.
+    repeated uint32 initial_validity = 12;
+    repeated float sample_variance = 13;
 }
 
 message ProbeBrickRef
@@ -102,24 +153,24 @@ message ProbeVolume
     required uint32 format_version = 1;
     optional string source_collection = 2;
 
-    repeated float bounds_min = 3 [packed = true];
-    repeated float bounds_max = 4 [packed = true];
+    repeated float bounds_min = 3;
+    repeated float bounds_max = 4;
     required uint32 grid_x = 5;
     required uint32 grid_y = 6;
     required uint32 grid_z = 7;
-    repeated float spacing = 8 [packed = true];
+    repeated float spacing = 8;
 
     // Column-major local-to-world transform. Cut 2 emits identity because the
     // descriptor bounds are collection-root-space; the field is reserved for
     // mounted/nested volume transforms.
-    repeated float volume_transform = 9 [packed = true];
+    repeated float volume_transform = 9;
     optional uint32 brick_depth = 10 [default = 4];
     optional ProbeCoefficientFormat coefficient_format = 11
         [default = PROBE_COEFFICIENT_FORMAT_FLOAT32_L1];
     required uint32 sh_order = 12;
     repeated ProbeBrickRef bricks = 13;
 
-    repeated float fallback_irradiance = 14 [packed = true];
+    repeated float fallback_irradiance = 14;
     optional float intensity = 15 [default = 1.0];
     optional ProbeOutsideVolumeMode outside_volume_mode = 16
         [default = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK];

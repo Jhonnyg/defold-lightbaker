@@ -4,6 +4,8 @@ import java.util.Locale;
 
 import com.defold.lightbaker.proto.LightbakerDDF.ProbeBakeSettings;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeRuntimeSettings;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeEditorSettings;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbePreviewDirection;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.fs.IResource;
@@ -166,6 +168,29 @@ public final class ProbeVolumeUtil {
             requireNonNegativeFinite(owner, "Fallback irradiance", value);
         }
         requireNonNegativeFinite(owner, "Runtime intensity", runtime.getIntensity());
+
+        ProbeEditorSettings editor = descriptor.getEditor();
+        if (editor.getPreviewNormalCount() != 0 && editor.getPreviewNormalCount() != 3) {
+            throw error(owner, "Custom preview normal must contain exactly three values");
+        }
+        float previewLengthSq = 0.0f;
+        for (float value : editor.getPreviewNormalList()) {
+            requireFinite(owner, "Custom preview normal", value);
+            previewLengthSq += value * value;
+        }
+        if (editor.getPreviewDirection() == ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_CUSTOM
+                && editor.getPreviewNormalCount() == 3 && !(previewLengthSq > 1.0e-12f)) {
+            throw error(owner, "Custom preview normal must have non-zero length");
+        }
+        if (editor.getReceiverPreviewPositionCount() != 0
+                && editor.getReceiverPreviewPositionCount() != 3) {
+            throw error(owner, "Receiver preview position must contain exactly three values");
+        }
+        for (float value : editor.getReceiverPreviewPositionList()) {
+            requireFinite(owner, "Receiver preview position", value);
+        }
+        requireNonNegativeFinite(owner, "Probe diagnostic point size", editor.getProbePointSize());
+        requireNonNegativeFinite(owner, "Receiver preview point size", editor.getReceiverPointSize());
         return new ResolvedGrid(innerMin, innerMax, gridX, gridY, gridZ);
     }
 
@@ -175,6 +200,10 @@ public final class ProbeVolumeUtil {
 
     public static String diagnosticsSuffix() {
         return "_probe_diagnostics.json";
+    }
+
+    public static String previewSuffix() {
+        return "_probe_preview.png";
     }
 
     private static int checkedInt(IResource owner, String field, long value)

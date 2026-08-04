@@ -1,10 +1,15 @@
 package com.defold.extension.pipeline;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
+import javax.imageio.ImageIO;
 
 import com.defold.lightbaker.proto.LightbakerDDF.BakeScene;
 import com.defold.lightbaker.proto.LightbakerDDF.ProbeBakeRequest;
@@ -15,6 +20,9 @@ import com.defold.lightbaker.proto.LightbakerDDF.ProbeVolumeData;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeBrick;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeBrickRef;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeCoefficientFormat;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeEditorSettings;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeOutsideVolumeMode;
+import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbePreviewDirection;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeRuntimeSettings;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolume;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
@@ -40,11 +48,17 @@ public final class ProbeVolumeAssembler {
     public static final class Result {
         private final ProbeVolume volume;
         private final List<BrickOutput> bricks;
+        private final byte[] preview;
         private final byte[] diagnostics;
 
-        private Result(ProbeVolume volume, List<BrickOutput> bricks, String diagnostics) {
+        private Result(
+                ProbeVolume volume,
+                List<BrickOutput> bricks,
+                byte[] preview,
+                String diagnostics) {
             this.volume = volume;
             this.bricks = Collections.unmodifiableList(new ArrayList<>(bricks));
+            this.preview = preview;
             this.diagnostics = (diagnostics + "\n").getBytes(StandardCharsets.UTF_8);
         }
 
@@ -54,6 +68,10 @@ public final class ProbeVolumeAssembler {
 
         public List<BrickOutput> getBricks() {
             return bricks;
+        }
+
+        public byte[] getPreview() {
+            return preview;
         }
 
         public byte[] getDiagnostics() {
@@ -72,8 +90,21 @@ public final class ProbeVolumeAssembler {
         int relocated;
         int repaired;
         int unusable;
+        int highVariance;
+        long elapsedMillis;
+        int serializedBytes;
         String cacheStatus;
         String cacheKey;
+        byte[] preview;
+        final List<ProbeDiagnosticEntry> probes = new ArrayList<>();
+    }
+
+    private static final class ProbeDiagnosticEntry {
+        int index;
+        int x;
+        int y;
+        int z;
+        ProbeData probe;
     }
 
     private ProbeVolumeAssembler() {
@@ -151,6 +182,8 @@ public final class ProbeVolumeAssembler {
             diagnostic.tracedRays = host.getTracedRays();
             diagnostic.cacheStatus = baked.getCacheStatus();
             diagnostic.cacheKey = baked.getCacheKey();
+            diagnostic.elapsedMillis = baked.getElapsedMillis();
+            diagnostic.preview = baked.getPreview();
             int layerSize = grid.gridX * grid.gridY;
             for (int localZ = 0; localZ < outputGridZ; localZ++) {
                 int sourceBase = (cropStart + localZ) * layerSize;
@@ -159,6 +192,20 @@ public final class ProbeVolumeAssembler {
                     payload.addAllShCoefficients(probe.getShCoefficientsList());
                     payload.addAllRelocationOffsets(probe.getRelocationOffsetList());
                     payload.addValidity(probe.getValidity().getNumber());
+                    payload.addInitialValidity(probe.getInitialValidity().getNumber());
+                    payload.addSampleVariance(probe.getSampleVariance());
+                    ProbeDiagnosticEntry entry = new ProbeDiagnosticEntry();
+                    entry.index = ((outputStartZ + localZ) * grid.gridY
+                            + index / grid.gridX) * grid.gridX + index % grid.gridX;
+                    entry.x = index % grid.gridX;
+                    entry.y = index / grid.gridX;
+                    entry.z = outputStartZ + localZ;
+                    entry.probe = probe;
+                    diagnostic.probes.add(entry);
+                    if (probe.getSampleVariance()
+                            > descriptor.getSettings().getVarianceWarningThreshold()) {
+                        diagnostic.highVariance++;
+                    }
                     switch (probe.getValidity()) {
                         case PROBE_VALIDITY_VALID: diagnostic.valid++; break;
                         case PROBE_VALIDITY_RELOCATED: diagnostic.relocated++; break;
@@ -168,6 +215,7 @@ public final class ProbeVolumeAssembler {
                 }
             }
             ProbeBrick brick = payload.build();
+            diagnostic.serializedBytes = brick.getSerializedSize();
             brickOutputs.add(new BrickOutput(brick));
             diagnostics.add(diagnostic);
             runtime.addBricks(ProbeBrickRef.newBuilder()
@@ -176,7 +224,8 @@ public final class ProbeVolumeAssembler {
                     .setStartZ(outputStartZ)
                     .setGridZ(outputGridZ));
         }
-        return new Result(runtime.build(), brickOutputs,
+        byte[] preview = combinedPreview(owner, descriptor, grid, diagnostics);
+        return new Result(runtime.build(), brickOutputs, preview,
                 diagnosticsJson(descriptor, grid, diagnostics));
     }
 
@@ -250,17 +299,48 @@ public final class ProbeVolumeAssembler {
             ProbeVolumeUtil.ResolvedGrid grid,
             List<BrickDiagnostic> bricks) {
         long rays = 0;
+        long elapsedMillis = 0;
+        long payloadBytes = 0;
         int valid = 0;
         int relocated = 0;
         int repaired = 0;
         int unusable = 0;
+        int highVariance = 0;
+        int cacheHits = 0;
+        int cacheMisses = 0;
+        float maxRelocation = 0.0f;
+        float relocationSum = 0.0f;
+        int relocatedCount = 0;
+        List<ProbeDiagnosticEntry> probes = new ArrayList<>();
         for (BrickDiagnostic brick : bricks) {
             rays += brick.tracedRays;
+            elapsedMillis += brick.elapsedMillis;
+            payloadBytes += brick.serializedBytes;
             valid += brick.valid;
             relocated += brick.relocated;
             repaired += brick.repaired;
             unusable += brick.unusable;
+            highVariance += brick.highVariance;
+            if ("hit".equals(brick.cacheStatus)) {
+                cacheHits++;
+            } else {
+                cacheMisses++;
+            }
+            probes.addAll(brick.probes);
+            for (ProbeDiagnosticEntry entry : brick.probes) {
+                float distance = relocationDistance(entry.probe);
+                maxRelocation = Math.max(maxRelocation, distance);
+                if (distance > 0.0f) {
+                    relocationSum += distance;
+                    relocatedCount++;
+                }
+            }
         }
+        int total = grid.probeCount();
+        double invalidPercent = total == 0 ? 0.0 : unusable * 100.0 / total;
+        long runtimeBytes = payloadBytes + 128L + bricks.size() * 64L;
+        float[] receiverPosition = receiverPreviewPosition(descriptor, grid);
+        float[] receiverIrradiance = sampleReceiver(descriptor, grid, probes, receiverPosition);
         StringBuilder json = new StringBuilder();
         json.append("{\n  \"status\": \"ok\",\n")
                 .append("  \"format_version\": 1,\n")
@@ -268,13 +348,32 @@ public final class ProbeVolumeAssembler {
                 .append(escape(descriptor.getCollection())).append("\",\n")
                 .append("  \"grid\": [").append(grid.gridX).append(',')
                 .append(grid.gridY).append(',').append(grid.gridZ).append("],\n")
+                .append("  \"bounds_min\": ").append(vectorJson(grid.boundsMin)).append(",\n")
+                .append("  \"bounds_max\": ").append(vectorJson(grid.boundsMax)).append(",\n")
                 .append("  \"brick_depth\": ").append(ProbeVolumeUtil.BRICK_DEPTH)
                 .append(",\n  \"brick_count\": ").append(bricks.size()).append(",\n")
+                .append("  \"probe_count\": ").append(total).append(",\n")
                 .append("  \"traced_rays\": ").append(rays).append(",\n")
+                .append("  \"bake_time_ms\": ").append(elapsedMillis).append(",\n")
+                .append("  \"runtime_memory_bytes\": ").append(runtimeBytes).append(",\n")
+                .append("  \"invalid_percentage\": ").append(format(invalidPercent)).append(",\n")
                 .append("  \"counts\": {\"valid\": ").append(valid)
                 .append(", \"relocated\": ").append(relocated)
                 .append(", \"repaired\": ").append(repaired)
-                .append(", \"unusable\": ").append(unusable).append("},\n")
+                .append(", \"unusable\": ").append(unusable)
+                .append(", \"high_variance\": ").append(highVariance).append("},\n")
+                .append("  \"relocation\": {\"maximum\": ").append(format(maxRelocation))
+                .append(", \"mean_nonzero\": ")
+                .append(format(relocatedCount == 0 ? 0.0 : relocationSum / relocatedCount))
+                .append("},\n")
+                .append("  \"cache\": {\"hits\": ").append(cacheHits)
+                .append(", \"misses\": ").append(cacheMisses).append("},\n")
+                .append("  \"preview\": {\"direction\": \"")
+                .append(previewDirectionName(descriptor.getEditor().getPreviewDirection()))
+                .append("\", \"panels\": [\"irradiance\",\"validity\",\"relocation_distance\",\"sample_variance\"]},\n")
+                .append("  \"receiver_preview\": {\"position\": ")
+                .append(vectorJson(receiverPosition)).append(", \"irradiance\": ")
+                .append(vectorJson(receiverIrradiance)).append("},\n")
                 .append("  \"bricks\": [\n");
         for (int index = 0; index < bricks.size(); index++) {
             BrickDiagnostic brick = bricks.get(index);
@@ -286,9 +385,282 @@ public final class ProbeVolumeAssembler {
                     .append(", \"cache\": \"").append(escape(brick.cacheStatus))
                     .append("\", \"cache_key\": \"").append(escape(brick.cacheKey))
                     .append("\", \"traced_rays\": ").append(brick.tracedRays)
+                    .append(", \"bake_time_ms\": ").append(brick.elapsedMillis)
+                    .append(", \"payload_bytes\": ").append(brick.serializedBytes)
                     .append('}').append(index + 1 == bricks.size() ? "\n" : ",\n");
         }
+        json.append("  ],\n  \"probes\": [\n");
+        for (int index = 0; index < probes.size(); index++) {
+            ProbeDiagnosticEntry entry = probes.get(index);
+            ProbeData probe = entry.probe;
+            float[] preview = scaleIrradiance(
+                    evaluatePreview(descriptor.getEditor(), probe.getShCoefficientsList()),
+                    descriptor.getRuntime().getIntensity());
+            json.append("    {\"index\": ").append(entry.index)
+                    .append(", \"grid_position\": ")
+                    .append(vectorJson(gridPosition(grid, entry.x, entry.y, entry.z)))
+                    .append(", \"relocation_offset\": ")
+                    .append(vectorJson(probe.getRelocationOffsetList()))
+                    .append(", \"relocation_distance\": ")
+                    .append(format(relocationDistance(probe)))
+                    .append(", \"validity\": \"").append(validityName(probe.getValidity()))
+                    .append("\", \"initial_validity\": \"")
+                    .append(validityName(probe.getInitialValidity()))
+                    .append("\", \"sample_variance\": ")
+                    .append(format(probe.getSampleVariance()))
+                    .append(", \"high_variance\": ")
+                    .append(probe.getSampleVariance()
+                            > descriptor.getSettings().getVarianceWarningThreshold())
+                    .append(", \"preview_irradiance\": ").append(vectorJson(preview))
+                    .append('}').append(index + 1 == probes.size() ? "\n" : ",\n");
+        }
         return json.append("  ]\n}").toString();
+    }
+
+    private static byte[] combinedPreview(
+            IResource owner,
+            ProbeVolumeDesc descriptor,
+            ProbeVolumeUtil.ResolvedGrid grid,
+            List<BrickDiagnostic> bricks) throws CompileExceptionError {
+        try {
+            BufferedImage first = ImageIO.read(new ByteArrayInputStream(bricks.get(0).preview));
+            if (first == null || first.getHeight() % (grid.gridY * 4) != 0) {
+                throw new IOException("host preview has an invalid layout");
+            }
+            int scale = first.getHeight() / (grid.gridY * 4);
+            int width = grid.gridX * grid.gridZ * scale;
+            int height = grid.gridY * scale * 4;
+            BufferedImage output = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            for (BrickDiagnostic brick : bricks) {
+                BufferedImage source = ImageIO.read(new ByteArrayInputStream(brick.preview));
+                if (source == null || source.getHeight() != height
+                        || source.getWidth() != grid.gridX * brick.requestGridZ * scale) {
+                    throw new IOException("host brick preview topology does not match its request");
+                }
+                int cropX = (brick.startZ - brick.requestStartZ) * grid.gridX * scale;
+                int copyWidth = brick.gridZ * grid.gridX * scale;
+                int destinationX = brick.startZ * grid.gridX * scale;
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < copyWidth; x++) {
+                        output.setRGB(destinationX + x, y, source.getRGB(cropX + x, y));
+                    }
+                }
+                // Re-evaluate the first panel from the retained SH coefficients
+                // so the author can choose ambient, axes, or a custom normal
+                // without invalidating any host brick cache entry.
+                for (ProbeDiagnosticEntry entry : brick.probes) {
+                    int argb = previewArgb(scaleIrradiance(
+                            evaluatePreview(
+                                    descriptor.getEditor(),
+                                    entry.probe.getShCoefficientsList()),
+                            descriptor.getRuntime().getIntensity()));
+                    int tileX = (entry.z * grid.gridX + entry.x) * scale;
+                    int tileY = (grid.gridY - 1 - entry.y) * scale;
+                    for (int py = 0; py < scale; py++) {
+                        for (int px = 0; px < scale; px++) {
+                            output.setRGB(tileX + px, tileY + py, argb);
+                        }
+                    }
+                }
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (!ImageIO.write(output, "png", bytes)) {
+                throw new IOException("PNG writer is unavailable");
+            }
+            return bytes.toByteArray();
+        } catch (IOException exception) {
+            throw new CompileExceptionError(owner, 0,
+                    "Unable to assemble probe preview: " + exception.getMessage(), exception);
+        }
+    }
+
+    private static int previewArgb(float[] value) {
+        int r = previewChannel(value[0]);
+        int g = previewChannel(value[1]);
+        int b = previewChannel(value[2]);
+        return 0xff000000 | r << 16 | g << 8 | b;
+    }
+
+    private static int previewChannel(float value) {
+        float nonNegative = Math.max(0.0f, value);
+        float mapped = nonNegative / (1.0f + nonNegative);
+        float srgb = (float) Math.pow(mapped, 1.0 / 2.2);
+        return Math.max(0, Math.min(255, Math.round(srgb * 255.0f)));
+    }
+
+    private static float[] evaluatePreview(ProbeEditorSettings editor, List<Float> coefficients) {
+        float[] normal = previewNormal(editor);
+        float y00 = 0.28209479177387814f;
+        float y1 = 0.48860251190291992f;
+        float[] basis = editor.getPreviewDirection()
+                == ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_AMBIENT
+                ? new float[] {y00, 0.0f, 0.0f, 0.0f}
+                : new float[] {y00, y1 * normal[0], y1 * normal[1], y1 * normal[2]};
+        float[] result = new float[3];
+        for (int channel = 0; channel < 3; channel++) {
+            for (int coefficient = 0; coefficient < 4; coefficient++) {
+                result[channel] += coefficients.get(channel * 4 + coefficient)
+                        * basis[coefficient];
+            }
+            result[channel] = Math.max(0.0f, result[channel]);
+        }
+        return result;
+    }
+
+    private static float[] previewNormal(ProbeEditorSettings editor) {
+        switch (editor.getPreviewDirection()) {
+            case PROBE_PREVIEW_DIRECTION_POSITIVE_X: return new float[] {1, 0, 0};
+            case PROBE_PREVIEW_DIRECTION_POSITIVE_Y: return new float[] {0, 1, 0};
+            case PROBE_PREVIEW_DIRECTION_POSITIVE_Z: return new float[] {0, 0, 1};
+            case PROBE_PREVIEW_DIRECTION_NEGATIVE_X: return new float[] {-1, 0, 0};
+            case PROBE_PREVIEW_DIRECTION_NEGATIVE_Y: return new float[] {0, -1, 0};
+            case PROBE_PREVIEW_DIRECTION_NEGATIVE_Z: return new float[] {0, 0, -1};
+            case PROBE_PREVIEW_DIRECTION_CUSTOM:
+                if (editor.getPreviewNormalCount() == 3) {
+                    float x = editor.getPreviewNormal(0);
+                    float y = editor.getPreviewNormal(1);
+                    float z = editor.getPreviewNormal(2);
+                    float length = (float) Math.sqrt(x * x + y * y + z * z);
+                    if (length > 1.0e-6f) {
+                        return new float[] {x / length, y / length, z / length};
+                    }
+                }
+                return new float[] {0, 1, 0};
+            default: return new float[] {0, 1, 0};
+        }
+    }
+
+    private static float[] receiverPreviewPosition(
+            ProbeVolumeDesc descriptor, ProbeVolumeUtil.ResolvedGrid grid) {
+        if (descriptor.getEditor().getReceiverPreviewPositionCount() == 3) {
+            return new float[] {
+                descriptor.getEditor().getReceiverPreviewPosition(0),
+                descriptor.getEditor().getReceiverPreviewPosition(1),
+                descriptor.getEditor().getReceiverPreviewPosition(2)};
+        }
+        return new float[] {
+            (grid.boundsMin[0] + grid.boundsMax[0]) * 0.5f,
+            (grid.boundsMin[1] + grid.boundsMax[1]) * 0.5f,
+            (grid.boundsMin[2] + grid.boundsMax[2]) * 0.5f};
+    }
+
+    private static float[] sampleReceiver(
+            ProbeVolumeDesc descriptor,
+            ProbeVolumeUtil.ResolvedGrid grid,
+            List<ProbeDiagnosticEntry> probes,
+            float[] position) {
+        boolean outside = false;
+        for (int i = 0; i < 3; i++) {
+            outside |= position[i] < grid.boundsMin[i] || position[i] > grid.boundsMax[i];
+        }
+        if (outside && descriptor.getRuntime().getOutsideVolumeMode()
+                == ProbeOutsideVolumeMode.PROBE_OUTSIDE_VOLUME_MODE_FALLBACK) {
+            return receiverFallback(descriptor);
+        }
+        float[] coefficients = new float[12];
+        float totalWeight = 0.0f;
+        float[] axis = new float[3];
+        int[] cell = new int[3];
+        for (int i = 0; i < 3; i++) {
+            int count = i == 0 ? grid.gridX : (i == 1 ? grid.gridY : grid.gridZ);
+            float min = grid.boundsMin[i];
+            float spacing = grid.spacing[i];
+            float coordinate = count <= 1 || spacing == 0.0f ? 0.0f
+                    : Math.max(0.0f, Math.min(count - 1.0f, (position[i] - min) / spacing));
+            cell[i] = Math.min(Math.max(0, (int) Math.floor(coordinate)), Math.max(0, count - 2));
+            axis[i] = count <= 1 ? 0.0f : coordinate - cell[i];
+        }
+        for (int dz = 0; dz <= (grid.gridZ > 1 ? 1 : 0); dz++) {
+            for (int dy = 0; dy <= (grid.gridY > 1 ? 1 : 0); dy++) {
+                for (int dx = 0; dx <= (grid.gridX > 1 ? 1 : 0); dx++) {
+                    int x = cell[0] + dx;
+                    int y = cell[1] + dy;
+                    int z = cell[2] + dz;
+                    int index = (z * grid.gridY + y) * grid.gridX + x;
+                    ProbeData probe = probes.get(index).probe;
+                    if (!usable(probe.getValidity())) {
+                        continue;
+                    }
+                    float weight = (dx == 0 ? 1.0f - axis[0] : axis[0])
+                            * (dy == 0 ? 1.0f - axis[1] : axis[1])
+                            * (dz == 0 ? 1.0f - axis[2] : axis[2]);
+                    for (int c = 0; c < 12; c++) {
+                        coefficients[c] += probe.getShCoefficients(c) * weight;
+                    }
+                    totalWeight += weight;
+                }
+            }
+        }
+        if (!(totalWeight > 0.0f)) {
+            return receiverFallback(descriptor);
+        }
+        List<Float> normalized = new ArrayList<>(12);
+        for (float coefficient : coefficients) {
+            normalized.add(coefficient / totalWeight);
+        }
+        return scaleIrradiance(
+                evaluatePreview(descriptor.getEditor(), normalized),
+                descriptor.getRuntime().getIntensity());
+    }
+
+    private static float[] receiverFallback(ProbeVolumeDesc descriptor) {
+        float[] fallback = new float[3];
+        if (descriptor.getRuntime().getFallbackIrradianceCount() == 3) {
+            fallback[0] = descriptor.getRuntime().getFallbackIrradiance(0);
+            fallback[1] = descriptor.getRuntime().getFallbackIrradiance(1);
+            fallback[2] = descriptor.getRuntime().getFallbackIrradiance(2);
+        }
+        return scaleIrradiance(fallback, descriptor.getRuntime().getIntensity());
+    }
+
+    private static float[] scaleIrradiance(float[] value, float intensity) {
+        return new float[] {
+            value[0] * intensity,
+            value[1] * intensity,
+            value[2] * intensity};
+    }
+
+    private static boolean usable(ProbeValidity validity) {
+        return validity == ProbeValidity.PROBE_VALIDITY_VALID
+                || validity == ProbeValidity.PROBE_VALIDITY_RELOCATED
+                || validity == ProbeValidity.PROBE_VALIDITY_REPAIRED;
+    }
+
+    private static float[] gridPosition(
+            ProbeVolumeUtil.ResolvedGrid grid, int x, int y, int z) {
+        return new float[] {
+            grid.boundsMin[0] + grid.spacing[0] * x,
+            grid.boundsMin[1] + grid.spacing[1] * y,
+            grid.boundsMin[2] + grid.spacing[2] * z};
+    }
+
+    private static float relocationDistance(ProbeData probe) {
+        float x = probe.getRelocationOffset(0);
+        float y = probe.getRelocationOffset(1);
+        float z = probe.getRelocationOffset(2);
+        return (float) Math.sqrt(x * x + y * y + z * z);
+    }
+
+    private static String validityName(ProbeValidity validity) {
+        return validity.name().replace("PROBE_VALIDITY_", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String previewDirectionName(ProbePreviewDirection direction) {
+        return direction.name().replace("PROBE_PREVIEW_DIRECTION_", "")
+                .toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String vectorJson(float[] values) {
+        return "[" + format(values[0]) + ',' + format(values[1]) + ','
+                + format(values[2]) + "]";
+    }
+
+    private static String vectorJson(List<Float> values) {
+        return vectorJson(new float[] {values.get(0), values.get(1), values.get(2)});
+    }
+
+    private static String format(double value) {
+        return String.format(java.util.Locale.ROOT, "%.9g", value);
     }
 
     private static String escape(String value) {

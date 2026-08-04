@@ -1,6 +1,7 @@
 local M = {}
 
 local LIGHTMAP_EXTENSION = ".lightmap"
+local PROBE_VOLUME_EXTENSION = ".probevolume"
 local GLB_EXTENSION = ".glb"
 
 local function ends_with(value, suffix)
@@ -31,6 +32,25 @@ local function selected_lightmaps(selection)
         end
         local path = editor.get(resource, "path")
         if not ends_with(path, LIGHTMAP_EXTENSION) then
+            return nil
+        end
+        paths[#paths + 1] = bob_path(path)
+    end
+    if #paths == 0 then
+        return nil
+    end
+    table.sort(paths)
+    return paths
+end
+
+local function selected_probe_volumes(selection)
+    local paths = {}
+    for _, resource in ipairs(selection_items(selection)) do
+        if not editor.can_get(resource, "path") then
+            return nil
+        end
+        local path = editor.get(resource, "path")
+        if not ends_with(path, PROBE_VOLUME_EXTENSION) then
             return nil
         end
         paths[#paths + 1] = bob_path(path)
@@ -95,14 +115,21 @@ local function published_preview_path(path)
         .. "_lightmap_preview.png"
 end
 
-local function publish_preview(path)
-    local source_path = lightmap_output_path(path, "_lightmap_preview.png")
+local function probe_output_path(path, suffix)
+    return "build/default/"
+        .. path:sub(1, #path - #PROBE_VOLUME_EXTENSION)
+        .. suffix
+end
+
+local function published_probe_path(path, suffix)
+    return path:sub(1, #path - #PROBE_VOLUME_EXTENSION) .. suffix
+end
+
+local function publish_file(source_path, destination, label)
     local source = editor.external_file_attributes(source_path)
     if not source.exists or not source.is_file then
-        error("Lightbaker: preview not found at " .. source_path)
+        error("Lightbaker: " .. label .. " not found at " .. source_path)
     end
-
-    local destination = published_preview_path(path)
     if editor.platform:sub(-#"win32") == "win32" then
         editor.execute(
             "cmd.exe", "/c", "copy", "/Y",
@@ -114,8 +141,26 @@ local function publish_preview(path)
             "cp", source.path, destination,
             {reload_resources = true, out = "discard"})
     end
-    print("Lightbaker: published Editor preview to " .. destination)
+    print("Lightbaker: published " .. label .. " to " .. destination)
     return destination
+end
+
+local function publish_preview(path)
+    local source_path = lightmap_output_path(path, "_lightmap_preview.png")
+    local destination = published_preview_path(path)
+    return publish_file(source_path, destination, "Editor preview")
+end
+
+local function publish_probe_outputs(path)
+    local preview = publish_file(
+        probe_output_path(path, "_probe_preview.png"),
+        published_probe_path(path, "_probe_preview.png"),
+        "probe preview")
+    local report = publish_file(
+        probe_output_path(path, "_probe_diagnostics.json"),
+        published_probe_path(path, "_probe_report.json"),
+        "probe bake report")
+    return preview, report
 end
 
 local function read_file(path)
@@ -221,8 +266,76 @@ local SHOW_LIGHTMAP_PREVIEW = editor.command({
     end
 })
 
+local BAKE_PROBE_VOLUMES = editor.command({
+    id = "lightbaker.bake-probe-volumes",
+    label = "Bake Probe Volume",
+    locations = {"Assets"},
+    query = {
+        selection = {
+            type = "resource",
+            cardinality = "many"
+        }
+    },
+    active = function(opts)
+        return selected_probe_volumes(opts.selection) ~= nil
+    end,
+    run = function(opts)
+        local paths = assert(selected_probe_volumes(opts.selection))
+        editor.save()
+        print(string.format(
+            "Lightbaker: baking %d probe volume%s; use the Editor progress UI to cancel",
+            #paths,
+            #paths == 1 and "" or "s"))
+        editor.bob({build_input = paths}, "build")
+        for _, path in ipairs(paths) do
+            local _, report = publish_probe_outputs(path)
+            local diagnostics = read_file(report)
+            if diagnostics then
+                print("Lightbaker probe report: " .. diagnostics)
+            end
+        end
+        print("Lightbaker: probe-volume bake completed; normal Editor builds now use these baked artifacts")
+    end
+})
+
+local SHOW_PROBE_VOLUME_PREVIEW = editor.command({
+    id = "lightbaker.show-probe-volume-preview",
+    label = "Bake and Show Probe Volume Preview",
+    locations = {"Assets"},
+    query = {
+        selection = {
+            type = "resource",
+            cardinality = "one"
+        }
+    },
+    active = function(opts)
+        return selected_probe_volumes(opts.selection) ~= nil
+    end,
+    run = function(opts)
+        local path = assert(selected_probe_volumes(opts.selection))[1]
+        editor.save()
+        editor.bob({build_input = {path}}, "build")
+        local preview_path, report_path = publish_probe_outputs(path)
+        local diagnostics = read_file(report_path)
+        if diagnostics then
+            print("Lightbaker probe report: " .. diagnostics)
+        end
+        local preview = editor.external_file_attributes(preview_path)
+        if not preview.exists or not preview.is_file then
+            error("Lightbaker: published probe preview not found at " .. preview_path)
+        end
+        editor.open_external_file(preview.path)
+    end
+})
+
 function M.get_commands()
-    return {BAKE_LIGHTMAPS, GENERATE_LIGHTMAP_UVS, SHOW_LIGHTMAP_PREVIEW}
+    return {
+        BAKE_LIGHTMAPS,
+        GENERATE_LIGHTMAP_UVS,
+        SHOW_LIGHTMAP_PREVIEW,
+        BAKE_PROBE_VOLUMES,
+        SHOW_PROBE_VOLUME_PREVIEW
+    }
 end
 
 return M

@@ -20,16 +20,26 @@ tall, narrow white box at the back-left. Both have authored non-overlapping
 lightmap UVs; rebake after changing the geometry to refresh the checked-in
 preview textures.
 
-## Irradiance-probe fixture (PV-001 through PV-032)
+## Irradiance-probe fixture (PV-001 through PV-045)
 
-`minimal.collection` also contains a small blue sphere named `probe_receiver`.
+`minimal.collection` also contains a small matte-white sphere named
+`probe_receiver`.
 It moves across the front of the room and is intentionally excluded from both
 static bake inputs. The model uses `probe_lit.material`, and
 `probe_volume_receiver.script` samples `/fixtures/minimal/minimal.probevolumec`
-at its world position every frame. It therefore demonstrates smooth indirect
-lighting without `TEXCOORD_1`. `minimal.probe_fixture.json` records the 5x5x5 probe bounds,
+at its world position every frame. The material uses probe-only lighting and a
+solid white albedo, making the red/green color bleeding easy to inspect without
+double-counting the dynamic lights. Its default 0.35 display exposure and
+ACES-style tone mapping preserve the HDR color gradients instead of clipping
+bright irradiance to white. It therefore demonstrates smooth indirect lighting
+without `TEXCOORD_1`. `minimal.probe_fixture.json` records the 5x5x5 probe bounds,
 the receiver track, a deliberately invalid point inside the closed static
 sphere, and inside/outside pairs for checking thin-wall leakage.
+
+The data-only `.probevolume` component is attached to the separate
+`probe_volume` game object at identity transform. Its authored bounds are in
+collection-root space, so attaching it to the moving/scaled receiver would
+also transform the Editor gizmo and make the preview misleading.
 
 The host tool can bake the first temporary probe dataset and a tiled Z-slice
 preview with:
@@ -80,3 +90,13 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" \
   --build-input game.project \
   --build-input fixtures/minimal/minimal.lightmap build
 ```
+
+For the Cut 3 Editor workflow, open `minimal.probevolume` to see the typed
+settings and bounds/density/receiver gizmos. Right-click it and choose **Bake
+Probe Volume** before the first project build. This publishes
+`minimal_probe_preview.png` and `minimal_probe_report.json` beside the
+descriptor and makes the `.probevolumec` plus two `.probebrickc` artifacts
+available to normal Editor builds. **Bake and Show Probe Volume Preview** opens
+the four-panel image. Change **Irradiance Direction** to inspect ambient, an
+axis, or a custom normal; move the Receiver X/Y/Z fields to inspect a different
+point in the generated report and scene marker.

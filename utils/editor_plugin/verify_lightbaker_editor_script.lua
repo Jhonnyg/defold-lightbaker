@@ -5,6 +5,7 @@ local opened_files = {}
 local save_calls = 0
 local real_io_open = io.open
 local single_lightmap_resource = io.stdout
+local single_probe_resource = io.stderr
 
 io.open = function(path, mode)
     if path == "/absolute/build/default/main/main_lightmap_diagnostics.json" then
@@ -20,6 +21,19 @@ io.open = function(path, mode)
             end
         }
     end
+    if path:match("^/absolute/.+_probe_report%.json$") then
+        local closed = false
+        return {
+            read = function(_, format)
+                assert(not closed)
+                assert(format == "*a")
+                return '{"status":"ok","probe_count":125,"invalid_percentage":2.4,"cache":{"hits":2,"misses":0}}\n'
+            end,
+            close = function()
+                closed = true
+            end
+        }
+    end
     return real_io_open(path, mode)
 end
 
@@ -29,12 +43,18 @@ editor = {
         if resource == single_lightmap_resource then
             return property == "path"
         end
+        if resource == single_probe_resource then
+            return property == "path"
+        end
         return property == "path" and type(resource.path) == "string"
     end,
     get = function(resource, property)
         assert(property == "path")
         if resource == single_lightmap_resource then
             return "/main/main.lightmap"
+        end
+        if resource == single_probe_resource then
+            return "/main/main.probevolume"
         end
         return resource.path
     end,
@@ -56,7 +76,11 @@ editor = {
         end
         if path:match("^build/default/.+_lightmap_preview%.png$")
             or path == "build/default/main/main_lightmap_diagnostics.json"
-            or path:match("^[^/].+_lightmap_preview%.png$") then
+            or path:match("^[^/].+_lightmap_preview%.png$")
+            or path:match("^build/default/.+_probe_preview%.png$")
+            or path:match("^build/default/.+_probe_diagnostics%.json$")
+            or path:match("^[^/].+_probe_preview%.png$")
+            or path:match("^[^/].+_probe_report%.json$") then
             return {exists = true, is_file = true, path = "/absolute/" .. path}
         end
         return {exists = false, is_file = false, path = "/absolute/" .. path}
@@ -73,7 +97,7 @@ editor = {
 
 local module = assert(dofile(script_path))
 local commands = assert(module.get_commands())
-assert(#commands == 3, "Expected LB-040 through LB-044 Editor commands")
+assert(#commands == 5, "Expected lightmap and PV-040 through PV-045 Editor commands")
 
 local bake = commands[1]
 assert(bake.id == "lightbaker.bake-lightmaps")
@@ -139,4 +163,40 @@ assert(bob_calls[2].options.build_input[1] == "main/main.lightmap")
 assert(#opened_files == 1)
 assert(opened_files[1] == "/absolute/main/main_lightmap_preview.png")
 
-print("Verified LB-040, LB-042, and LB-044 Editor commands")
+execute_calls = {}
+
+local bake_probes = commands[4]
+assert(bake_probes.id == "lightbaker.bake-probe-volumes")
+assert(bake_probes.label == "Bake Probe Volume")
+assert(bake_probes.query.selection.cardinality == "many")
+assert(not bake_probes.active({selection = {{path = "/main/main.lightmap"}}}))
+assert(bake_probes.active({selection = {{path = "/main/main.probevolume"}}}))
+bake_probes.run({selection = {
+    {path = "/z/last.probevolume"},
+    {path = "/a/first.probevolume"}
+}})
+assert(#bob_calls == 3)
+assert(save_calls == 3)
+assert(bob_calls[3].options.build_input[1] == "a/first.probevolume")
+assert(bob_calls[3].options.build_input[2] == "z/last.probevolume")
+assert(#execute_calls == 4)
+assert(execute_calls[1][3] == "a/first_probe_preview.png")
+assert(execute_calls[2][3] == "a/first_probe_report.json")
+assert(execute_calls[3][3] == "z/last_probe_preview.png")
+assert(execute_calls[4][3] == "z/last_probe_report.json")
+
+execute_calls = {}
+
+local probe_preview = commands[5]
+assert(probe_preview.id == "lightbaker.show-probe-volume-preview")
+assert(probe_preview.label == "Bake and Show Probe Volume Preview")
+assert(probe_preview.query.selection.cardinality == "one")
+assert(probe_preview.active({selection = single_probe_resource}))
+probe_preview.run({selection = single_probe_resource})
+assert(#bob_calls == 4)
+assert(save_calls == 4)
+assert(bob_calls[4].options.build_input[1] == "main/main.probevolume")
+assert(#execute_calls == 2)
+assert(opened_files[2] == "/absolute/main/main_probe_preview.png")
+
+print("Verified lightmap and PV-040 through PV-045 Editor commands")

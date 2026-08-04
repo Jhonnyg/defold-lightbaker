@@ -4,7 +4,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
-SCHEMA_ROOT="${REPO_ROOT}/lightbaker/commonsrc"
 PLUGIN_SRC="${REPO_ROOT}/lightbaker/pluginsrc"
 BUILD_DIR="${REPO_ROOT}/build/pipeline-plugin"
 PLUGIN_JAR="${BUILD_DIR}/pluginLightbakerExt.jar"
@@ -55,13 +54,13 @@ rm -rf "${BUILD_DIR}"
 mkdir -p "${BUILD_DIR}/generated" "${BUILD_DIR}/classes"
 
 "${PROTOC_BIN}" \
-    "--proto_path=${SCHEMA_ROOT}" \
+    "--proto_path=${REPO_ROOT}" \
     "--proto_path=${PROTO_ROOT}" \
     "--proto_path=${SDK_ROOT}/ext/include" \
     "--java_out=${BUILD_DIR}/generated" \
-    lightmap_ddf.proto \
-    lightbaker_ddf.proto \
-    probevolume_ddf.proto
+    lightbaker/commonsrc/lightmap_ddf.proto \
+    lightbaker/commonsrc/lightbaker_ddf.proto \
+    lightbaker/commonsrc/probevolume_ddf.proto
 
 JAVA_SOURCES=()
 while IFS= read -r java_source; do

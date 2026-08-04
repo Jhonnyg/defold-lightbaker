@@ -263,7 +263,10 @@ public final class LightmapPluginVerifier {
                         && fragmentText.contains("probe_sh_g")
                         && fragmentText.contains("probe_sh_b")
                         && fragmentText.contains("lighting.glsl")
-                        && fragmentText.contains("0.4886025119"),
+                        && fragmentText.contains("0.4886025119")
+                        && fragmentText.contains("tone_map_aces")
+                        && fragmentText.contains("probe_params.z")
+                        && fragmentText.contains("probe_params.w"),
                 "Probe receiver shader does not evaluate world-space L1 SH plus dynamic light");
         require(controllerText.contains("lightbaker.sample_probe_volume")
                         && controllerText.contains("go.get_world_position()")
@@ -339,15 +342,17 @@ public final class LightmapPluginVerifier {
                         && containsPathEnding(inputs, "fixtures/minimal/red_wall.material")
                         && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
                 "PV-025 task dependencies are incomplete: " + inputs);
-        require(task.getOutputs().size() == 4,
-                "Five Z layers must emit metadata, two bricks, and diagnostics");
+        require(task.getOutputs().size() == 5,
+                "Five Z layers must emit metadata, two bricks, diagnostics, and preview");
         require(task.output(0).getPath().endsWith("minimal.probevolumec")
                         && task.output(1).getPath().endsWith(
                                 "minimal_probe_brick_0.probebrickc")
                         && task.output(2).getPath().endsWith(
                                 "minimal_probe_brick_1.probebrickc")
                         && task.output(3).getPath().endsWith(
-                                "minimal_probe_diagnostics.json"),
+                                "minimal_probe_diagnostics.json")
+                        && task.output(4).getPath().endsWith(
+                                "minimal_probe_preview.png"),
                 "Probe output names are unstable");
 
         // The primary lightmap task built the same Cornell MeshSet and
@@ -389,14 +394,29 @@ public final class LightmapPluginVerifier {
                             && ((Integer) brickClass.getMethod("getRelocationOffsetsCount")
                                     .invoke(brick)) == probeCount * 3
                             && ((Integer) brickClass.getMethod("getValidityCount").invoke(brick))
-                                    == probeCount,
+                                    == probeCount
+                            && ((Integer) brickClass.getMethod("getInitialValidityCount")
+                                    .invoke(brick)) == probeCount
+                            && ((Integer) brickClass.getMethod("getSampleVarianceCount")
+                                    .invoke(brick)) == probeCount,
                     "Probe brick arrays do not match their topology");
         }
         String diagnostics = new String(task.output(3).getContent(), StandardCharsets.UTF_8);
         require(diagnostics.contains("\"brick_count\": 2")
                         && diagnostics.contains("\"traced_rays\":")
-                        && diagnostics.contains("\"cache\":"),
+                        && diagnostics.contains("\"cache\":")
+                        && diagnostics.contains("\"invalid_percentage\":")
+                        && diagnostics.contains("\"runtime_memory_bytes\":")
+                        && diagnostics.contains("\"receiver_preview\":")
+                        && diagnostics.contains("\"probes\":"),
                 "Combined probe diagnostics are incomplete: " + diagnostics);
+        byte[] preview = task.output(4).getContent();
+        require(preview.length > 8
+                        && (preview[0] & 0xff) == 0x89
+                        && preview[1] == 'P'
+                        && preview[2] == 'N'
+                        && preview[3] == 'G',
+                "Combined probe preview is not a PNG");
         verifyProbeReceiver(project);
         System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
     }

@@ -23,7 +23,7 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         outExt = ".probevolumec",
         isCacheble = true)
 public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Builder> {
-    private static final String PIPELINE_REVISION = "1-probe-bricks-f32-l1";
+    private static final String PIPELINE_REVISION = "2-probe-bricks-f32-l1-ddf-wire";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -39,6 +39,7 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
             taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.brickSuffix(brickIndex)));
         }
         taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.diagnosticsSuffix()));
+        taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.previewSuffix()));
 
         // The collection is consumed as source data by SceneDiscovery. Do not
         // create a compiled .collectionc dependency here: a .probevolume may
@@ -70,8 +71,10 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
             task.output(index + 1).setContent(
                     assembled.getBricks().get(index).getBrick().toByteArray());
         }
-        task.output(1 + assembled.getBricks().size()).setContent(
+        int diagnosticsIndex = 1 + assembled.getBricks().size();
+        task.output(diagnosticsIndex).setContent(
                 assembled.getDiagnostics());
+        task.output(diagnosticsIndex + 1).setContent(assembled.getPreview());
     }
 
     private void addModelDependencies(

@@ -32,18 +32,21 @@ public final class HostProbeBaker {
         private final String diagnostics;
         private final String cacheStatus;
         private final String cacheKey;
+        private final long elapsedMillis;
 
         private Result(
                 ProbeVolumeData volume,
                 byte[] preview,
                 String diagnostics,
                 String cacheStatus,
-                String cacheKey) {
+                String cacheKey,
+                long elapsedMillis) {
             this.volume = volume;
             this.preview = preview;
             this.diagnostics = diagnostics;
             this.cacheStatus = cacheStatus;
             this.cacheKey = cacheKey;
+            this.elapsedMillis = elapsedMillis;
         }
 
         public ProbeVolumeData getVolume() {
@@ -65,6 +68,10 @@ public final class HostProbeBaker {
         public String getCacheKey() {
             return cacheKey;
         }
+
+        public long getElapsedMillis() {
+            return elapsedMillis;
+        }
     }
 
     private static final class RawResult {
@@ -83,6 +90,19 @@ public final class HostProbeBaker {
     }
 
     public static Result bake(Project project, IResource owner, ProbeBakeRequest request)
+            throws IOException, CompileExceptionError {
+        long started = System.nanoTime();
+        Result result = bakeInternal(project, owner, request);
+        return new Result(
+                result.volume,
+                result.preview,
+                result.diagnostics,
+                result.cacheStatus,
+                result.cacheKey,
+                Math.max(0L, (System.nanoTime() - started) / 1_000_000L));
+    }
+
+    private static Result bakeInternal(Project project, IResource owner, ProbeBakeRequest request)
             throws IOException, CompileExceptionError {
         File executable = HostBaker.findExecutable(project);
         if (!executable.isFile()) {
@@ -173,7 +193,7 @@ public final class HostProbeBaker {
                     || volume.getShOrder() != 1) {
                 throw new IOException("unsupported format or SH order");
             }
-            return new Result(volume, raw.preview, raw.diagnostics, cacheStatus, cacheKey);
+            return new Result(volume, raw.preview, raw.diagnostics, cacheStatus, cacheKey, 0L);
         } catch (IOException exception) {
             throw error(owner, "Unable to parse host probe output: " + exception.getMessage());
         }

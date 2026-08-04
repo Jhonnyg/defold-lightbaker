@@ -1,4 +1,5 @@
 #include "res_probevolume.h"
+#include "runtime_ddf_compat.h"
 
 #include <dmsdk/gameobject/component.h>
 
@@ -12,6 +13,48 @@ namespace dmLightbaker
     static const uint32_t PROBE_BRICK_FORMAT_VERSION = 1;
     static const uint32_t L1_COEFFICIENT_COUNT = 12;
     static const float Y00 = 0.28209479177387814f;
+
+    static const RuntimeDDFScalarField PROBE_BRICK_SCALARS[] = {
+        {9, RUNTIME_DDF_FIXED32},
+        {10, RUNTIME_DDF_FIXED32},
+        {11, RUNTIME_DDF_VARINT},
+        {12, RUNTIME_DDF_VARINT},
+        {13, RUNTIME_DDF_FIXED32},
+    };
+    static const RuntimeDDFSchema PROBE_BRICK_WIRE_SCHEMA = {
+        PROBE_BRICK_SCALARS,
+        sizeof(PROBE_BRICK_SCALARS) / sizeof(PROBE_BRICK_SCALARS[0]),
+        0,
+        0,
+    };
+    static const RuntimeDDFScalarField PROBE_VOLUME_SCALARS[] = {
+        {3, RUNTIME_DDF_FIXED32},
+        {4, RUNTIME_DDF_FIXED32},
+        {8, RUNTIME_DDF_FIXED32},
+        {9, RUNTIME_DDF_FIXED32},
+        {14, RUNTIME_DDF_FIXED32},
+    };
+    static const RuntimeDDFSchema PROBE_VOLUME_WIRE_SCHEMA = {
+        PROBE_VOLUME_SCALARS,
+        sizeof(PROBE_VOLUME_SCALARS) / sizeof(PROBE_VOLUME_SCALARS[0]),
+        0,
+        0,
+    };
+
+    template <typename T>
+    static dmDDF::Result LoadProbeRuntimeMessage(
+            const void* buffer,
+            uint32_t buffer_size,
+            const RuntimeDDFSchema* schema,
+            T** message)
+    {
+        return LoadRuntimeDDF(
+                buffer,
+                buffer_size,
+                T::m_DDFDescriptor,
+                schema,
+                (void**) message);
+    }
 
     static bool IsUsable(uint32_t validity)
     {
@@ -96,7 +139,11 @@ namespace dmLightbaker
             const dmResource::ResourcePreloadParams* params)
     {
         dmLightbakerDDF::ProbeBrick* ddf = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+        if (LoadProbeRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &PROBE_BRICK_WIRE_SCHEMA,
+                &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         if (!ValidateBrick(ddf))
         {
@@ -131,7 +178,11 @@ namespace dmLightbaker
             const dmResource::ResourceRecreateParams* params)
     {
         dmLightbakerDDF::ProbeBrick* replacement = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &replacement) !=
+        if (LoadProbeRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &PROBE_BRICK_WIRE_SCHEMA,
+                &replacement) !=
                 dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         if (!ValidateBrick(replacement))
@@ -191,7 +242,11 @@ namespace dmLightbaker
             const dmResource::ResourcePreloadParams* params)
     {
         dmLightbakerDDF::ProbeVolume* ddf = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+        if (LoadProbeRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &PROBE_VOLUME_WIRE_SCHEMA,
+                &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         for (uint32_t index = 0; index < ddf->m_Bricks.m_Count; ++index)
             dmResource::PreloadHint(params->m_HintInfo, ddf->m_Bricks[index].m_ResourcePath);
@@ -232,7 +287,11 @@ namespace dmLightbaker
             const dmResource::ResourceRecreateParams* params)
     {
         dmLightbakerDDF::ProbeVolume* ddf = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+        if (LoadProbeRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &PROBE_VOLUME_WIRE_SCHEMA,
+                &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         ProbeVolumeResource replacement;
         replacement.m_DDF = ddf;

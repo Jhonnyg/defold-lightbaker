@@ -10,8 +10,9 @@ the conventions used by the official Spine and Rive integrations:
 - `plugins/bin/<host-platform>/` receives the host-side baker executable and
   dependency licenses.
 - `plugins/share/pluginLightbakerExt.jar` contains the Bob pipeline plugin.
-- `lightbaker.editor_script` contributes the Cut 3 bake, UV, and preview
-  commands; `editor/src/` registers the typed `.lightmap` form.
+- `lightbaker.editor_script` contributes lightmap and probe-volume bake, UV,
+  preview, and report commands; `editor/src/` registers typed `.lightmap` and
+  `.probevolume` resources plus probe scene diagnostics.
 
 The runtime extension registers compact `.lightmapc`, `.probevolumec`, and
 `.probebrickc` resources. It exposes `lightbaker.get()`,
@@ -110,6 +111,15 @@ the reusable probe receiver controller and textured model material. Its shader
 evaluates three world-space L1 SH vectors while retaining Defold's dynamic
 ambient and direct lighting. The Cornell example is
 `fixtures/minimal/minimal.probevolume`.
+PV-040 through PV-045 add the complete Editor authoring pass. `.probevolume`
+has a typed settings form, is a buildable data-only component after an explicit
+bake, and draws its bounds, density lattice, placement states, variance
+warnings, and receiver marker in the scene. **Bake Probe Volume** publishes a
+combined `_probe_preview.png` and `_probe_report.json`; **Bake and Show Probe
+Volume Preview** opens the four-panel preview. Ambient, six axis directions,
+and a custom normal can drive the SH irradiance panel. The report includes
+per-probe data, cache/brick statistics, invalid ratio, bake time,
+runtime-memory estimate, and the receiver preview sample.
 LB-052 adds component-level multi-atlas partitioning through
 `atlas.max_models_per_atlas`. The canonical model order is split into stable
 batches, but every host bake retains all scene geometry for visibility. Atlas
@@ -180,6 +190,14 @@ written to a sibling `_lightmapped.glb`; the source is never overwritten. A
 bake also copies its tone-mapped preview beside the descriptor as
 `<name>_lightmap_preview.png`, allowing a model texture slot to show the latest
 bake in the Editor build while the compiled HDR runtime path remains available.
+
+For probe volumes, open `fixtures/minimal/minimal.probevolume` to edit its typed
+settings. Right-click it and select **Bake Probe Volume** before the first
+normal project build. The explicit bake is cancellable through the Editor
+progress UI; subsequent project builds package the baked metadata and bricks
+without rebaking GI. Use **Bake and Show Probe Volume Preview** for the
+irradiance/validity/relocation/variance panels. The scene view refreshes with
+the latest color-coded probe states and receiver marker.
 
 Package the current host after building it:
 

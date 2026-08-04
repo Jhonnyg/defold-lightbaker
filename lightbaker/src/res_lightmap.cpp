@@ -1,7 +1,50 @@
 #include "res_lightmap.h"
+#include "runtime_ddf_compat.h"
 
 namespace dmLightbaker
 {
+    static const RuntimeDDFScalarField LIGHTMAP_MODEL_SCALARS[] = {
+        {2, RUNTIME_DDF_FIXED32},
+    };
+    static const RuntimeDDFSchema LIGHTMAP_MODEL_WIRE_SCHEMA = {
+        LIGHTMAP_MODEL_SCALARS,
+        sizeof(LIGHTMAP_MODEL_SCALARS) / sizeof(LIGHTMAP_MODEL_SCALARS[0]),
+        0,
+        0,
+    };
+    static const RuntimeDDFMessageField LIGHTMAP_ATLAS_MESSAGES[] = {
+        {4, &LIGHTMAP_MODEL_WIRE_SCHEMA},
+    };
+    static const RuntimeDDFSchema LIGHTMAP_ATLAS_WIRE_SCHEMA = {
+        0,
+        0,
+        LIGHTMAP_ATLAS_MESSAGES,
+        sizeof(LIGHTMAP_ATLAS_MESSAGES) / sizeof(LIGHTMAP_ATLAS_MESSAGES[0]),
+    };
+    static const RuntimeDDFMessageField LIGHTMAP_MESSAGES[] = {
+        {5, &LIGHTMAP_MODEL_WIRE_SCHEMA},
+        {6, &LIGHTMAP_ATLAS_WIRE_SCHEMA},
+    };
+    static const RuntimeDDFSchema LIGHTMAP_WIRE_SCHEMA = {
+        0,
+        0,
+        LIGHTMAP_MESSAGES,
+        sizeof(LIGHTMAP_MESSAGES) / sizeof(LIGHTMAP_MESSAGES[0]),
+    };
+
+    static dmDDF::Result LoadLightmapRuntimeMessage(
+            const void* buffer,
+            uint32_t buffer_size,
+            dmLightbakerDDF::Lightmap** message)
+    {
+        return LoadRuntimeDDF(
+                buffer,
+                buffer_size,
+                dmLightbakerDDF::Lightmap::m_DDFDescriptor,
+                &LIGHTMAP_WIRE_SCHEMA,
+                (void**) message);
+    }
+
     static void Release(dmResource::HFactory factory, LightmapResource* resource)
     {
         for (uint32_t index = 0; index < resource->m_Textures.size(); ++index)
@@ -40,7 +83,10 @@ namespace dmLightbaker
     static dmResource::Result Preload(const dmResource::ResourcePreloadParams* params)
     {
         dmLightbakerDDF::Lightmap* ddf = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+        if (LoadLightmapRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         if (ddf->m_Atlases.m_Count > 0)
         {
@@ -84,7 +130,10 @@ namespace dmLightbaker
     static dmResource::Result Recreate(const dmResource::ResourceRecreateParams* params)
     {
         dmLightbakerDDF::Lightmap* ddf = 0;
-        if (dmDDF::LoadMessage(params->m_Buffer, params->m_BufferSize, &ddf) != dmDDF::RESULT_OK)
+        if (LoadLightmapRuntimeMessage(
+                params->m_Buffer,
+                params->m_BufferSize,
+                &ddf) != dmDDF::RESULT_OK)
             return dmResource::RESULT_DDF_ERROR;
         LightmapResource replacement;
         replacement.m_DDF = ddf;

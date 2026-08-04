@@ -7,6 +7,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
 BAKE_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
 LIGHTMAP_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightmap_ddf.proto"
 PROBEVOLUME_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/probevolume_ddf.proto"
+EXTENSION_MANIFEST="${REPO_ROOT}/lightbaker/ext.manifest"
 BAKE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
 PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto"
 OBSTRUCTED_PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto"
@@ -57,24 +58,42 @@ VALIDATION_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lightbaker-schema.XXXXXX")"
 trap 'rm -rf "${VALIDATION_DIR}"' EXIT
 mkdir -p "${VALIDATION_DIR}/cpp" "${VALIDATION_DIR}/java" "${VALIDATION_DIR}/ddf"
 
+# Native resource and component registration functions are referenced only by
+# name. Extender needs every symbol in ext.manifest or the final linker can
+# dead-strip the declarations even though their source files were compiled.
+for registration_symbol in \
+    ResourceTypeLightmapExt \
+    ResourceTypeProbeBrickExt \
+    ResourceTypeProbeVolumeExt \
+    ComponentTypeProbeVolumeExt; do
+    if ! grep -q "\"${registration_symbol}\"" "${EXTENSION_MANIFEST}"; then
+        echo "Missing native registration symbol in ext.manifest: ${registration_symbol}" >&2
+        exit 1
+    fi
+done
+
 PROTO_ARGS=(
-    "--proto_path=${REPO_ROOT}/lightbaker/commonsrc"
+    "--proto_path=${REPO_ROOT}"
     "--proto_path=${PROTO_ROOT}"
     "--proto_path=${SDK_ROOT}/ext/include"
 )
 
+BAKE_SCHEMA_REL="lightbaker/commonsrc/lightbaker_ddf.proto"
+LIGHTMAP_SCHEMA_REL="lightbaker/commonsrc/lightmap_ddf.proto"
+PROBEVOLUME_SCHEMA_REL="lightbaker/commonsrc/probevolume_ddf.proto"
+
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --descriptor_set_out="${VALIDATION_DIR}/lightbaker.desc" \
     --include_imports \
-    "${BAKE_SCHEMA}" \
-    "${LIGHTMAP_SCHEMA}" \
-    "${PROBEVOLUME_SCHEMA}"
+    "${BAKE_SCHEMA_REL}" \
+    "${LIGHTMAP_SCHEMA_REL}" \
+    "${PROBEVOLUME_SCHEMA_REL}"
 
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --cpp_out="${VALIDATION_DIR}/cpp" \
-    "lightbaker_ddf.proto" \
-    "lightmap_ddf.proto" \
-    "probevolume_ddf.proto" \
+    "${BAKE_SCHEMA_REL}" \
+    "${LIGHTMAP_SCHEMA_REL}" \
+    "${PROBEVOLUME_SCHEMA_REL}" \
     "gamesys/data_ddf.proto" \
     "ddf/ddf_struct.proto" \
     "ddf/ddf_extensions.proto"
@@ -84,9 +103,9 @@ PROTO_ARGS=(
 # creating duplicate Defold classes for the future plugin JAR.
 "${PROTOC_BIN}" "${PROTO_ARGS[@]}" \
     --java_out="${VALIDATION_DIR}/java" \
-    "lightbaker_ddf.proto" \
-    "lightmap_ddf.proto" \
-    "probevolume_ddf.proto"
+    "${BAKE_SCHEMA_REL}" \
+    "${LIGHTMAP_SCHEMA_REL}" \
+    "${PROBEVOLUME_SCHEMA_REL}"
 
 # Standard protoc accepts forward references that Defold's C++ DDF generator
 # cannot always compile. Generate the native extension representation too and,
@@ -102,7 +121,7 @@ if [[ ! -f "${DDFC_CXX}" ]]; then
 fi
 
 DDFC_PYTHONPATH="${SDK_ROOT}/ext/lib/python:${SDK_ROOT}/lib/python:${SDK_ROOT}/bin"
-for ddf_schema in lightbaker_ddf.proto lightmap_ddf.proto probevolume_ddf.proto; do
+for ddf_schema in "${BAKE_SCHEMA_REL}" "${LIGHTMAP_SCHEMA_REL}" "${PROBEVOLUME_SCHEMA_REL}"; do
     # Defold invokes its DDF plugin once per source schema. The generator emits
     # only the first file when protoc receives multiple input files at once.
     PYTHONPATH="${DDFC_PYTHONPATH}${PYTHONPATH:+:${PYTHONPATH}}" \
@@ -111,6 +130,12 @@ for ddf_schema in lightbaker_ddf.proto lightmap_ddf.proto probevolume_ddf.proto;
         --ddf_out="${VALIDATION_DIR}/ddf" \
         "${ddf_schema}"
 done
+
+# Mirror Extender's extension-root layout for the forwarding header used by
+# generated cross-schema DDF includes.
+mkdir -p "${VALIDATION_DIR}/ddf/lightbaker/commonsrc"
+cp "${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.h" \
+    "${VALIDATION_DIR}/ddf/lightbaker/commonsrc/lightbaker_ddf.h"
 
 if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
     CXX_BIN="${CXX:-c++}"
@@ -126,6 +151,7 @@ if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
     # Compile the runtime sources against the same generated DDF headers. This
     # catches SDK API and generated-layout drift without requiring Extender.
     for extension_source in \
+        "${REPO_ROOT}/lightbaker/src/runtime_ddf_compat.cpp" \
         "${REPO_ROOT}/lightbaker/src/res_lightmap.cpp" \
         "${REPO_ROOT}/lightbaker/src/res_probevolume.cpp" \
         "${REPO_ROOT}/lightbaker/src/extension.cpp"; do

@@ -1,1 +1,6 @@
 name: LightbakerExt
+
+platforms:
+    common:
+        context:
+            symbols: ["ResourceTypeLightmapExt", "ResourceTypeProbeBrickExt", "ResourceTypeProbeVolumeExt", "ComponentTypeProbeVolumeExt"]
