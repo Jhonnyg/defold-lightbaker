@@ -47,4 +47,4 @@ jar --list \
     --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
     | grep -q 'com/defold/lightbaker/proto/ProbeVolumeDDF\$ProbeVolumeDesc.class'
 
-echo "Verified lightmap pipeline behavior plus PV-020 through PV-032 Cut 2 behavior"
+echo "Verified lightmap pipeline behavior plus PV-020 through PV-055 runtime and Editor assets"

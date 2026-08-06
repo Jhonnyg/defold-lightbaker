@@ -22,6 +22,13 @@ local function set_scale_offset(url, model)
     end
 end
 
+local function set_runtime_hdr_mode(url)
+    -- Preview materials default to decoding the reversible PNG representation
+    -- and applying the Editor-side ACES transform. Once the compiled HDR atlas
+    -- is installed, leave the surface linear for the runtime fullscreen pass.
+    pcall(go.set, url, "lightmap_display_params", vmath.vector4(0, 0, 0, 0))
+end
+
 function init(self)
     if self.lightmap == hash("") then
         return
@@ -40,6 +47,7 @@ function init(self)
             local url = component_url(model.component_path)
             go.set(url, "texture0", batch.texture)
             set_scale_offset(url, model)
+            set_runtime_hdr_mode(url)
         end
     end
 end

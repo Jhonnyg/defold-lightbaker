@@ -169,6 +169,8 @@ namespace lightbaker
         uint32_t padding = 4;
         uint32_t denoise_iterations = 2;
         float firefly_clamp = 32.0f;
+        float indirect_intensity = 1.0f;
+        float indirect_saturation = 1.0f;
         uint32_t seed = 1;
     };
 
@@ -205,10 +207,13 @@ namespace lightbaker
         uint32_t filter_iterations = 1;
         float filter_strength = 0.35f;
         float variance_warning_threshold = 0.25f;
+        uint32_t sh_order = 1;
         uint32_t samples = 64;
         uint32_t bounces = 2;
         uint32_t seed = 1;
         float firefly_clamp = 32.0f;
+        float indirect_intensity = 1.0f;
+        float indirect_saturation = 1.0f;
         uint32_t preview_scale = 16;
     };
 
@@ -228,7 +233,9 @@ namespace lightbaker
         Vec3 grid_position;
         Vec3 relocation_offset;
         Vec3 preview_irradiance;
-        std::array<float, 12> irradiance_sh = {};
+        // Internal storage always reserves the L2 maximum. Active coefficients
+        // are color-major with a fixed nine-float channel stride.
+        std::array<float, 27> irradiance_sh = {};
         ProbeValidity validity = ProbeValidity::Unknown;
         ProbeValidity initial_validity = ProbeValidity::Unknown;
         float nearest_distance = 0.0f;

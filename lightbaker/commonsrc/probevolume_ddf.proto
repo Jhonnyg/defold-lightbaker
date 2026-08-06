@@ -69,6 +69,8 @@ message ProbeEditorSettings
     // contain exactly three finite world-space XYZ values.
     repeated float receiver_preview_position = 6 [packed = true];
 
+    // Relative Editor glyph sizes. The field names remain stable for resource
+    // compatibility; the scene preview renders directional SH spheres.
     optional float probe_point_size = 7 [default = 5.0];
     optional float receiver_point_size = 8 [default = 11.0];
 }
@@ -106,6 +108,10 @@ enum ProbeCoefficientFormat
     // Twelve packed float32 values per probe, color-major as
     // R/G/B [L00, L1x, L1y, L1z].
     PROBE_COEFFICIENT_FORMAT_FLOAT32_L1 = 0;
+
+    // Twenty-seven packed float32 values per probe, color-major as R/G/B
+    // [L00,L1x,L1y,L1z,L2xy,L2yz,L2zz,L2xz,L2xx-yy].
+    PROBE_COEFFICIENT_FORMAT_FLOAT32_L2 = 1;
 }
 
 // Independently cacheable and loadable Z-slab payload emitted by PV-028.
@@ -121,8 +127,8 @@ message ProbeBrick
     optional ProbeCoefficientFormat coefficient_format = 8
         [default = PROBE_COEFFICIENT_FORMAT_FLOAT32_L1];
 
-    // X-fastest, then Y, then local Z. Each probe contributes 12 SH floats,
-    // three relocation floats, and one ProbeValidity enum value.
+    // X-fastest, then Y, then local Z. Each probe contributes either 12 L1
+    // or 27 L2 SH floats, three relocation floats, and one validity value.
     // Keep runtime scalar arrays unpacked. Defold's native dmDDF decoder does
     // not accept protobuf's packed wire representation for repeated scalars.
     repeated float sh_coefficients = 9;

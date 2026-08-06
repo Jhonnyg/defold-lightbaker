@@ -1,5 +1,9 @@
 [bootstrap]
-main_collection = /fixtures/minimal/minimal.collectionc
+main_collection = /fixtures/sponza/sponza.collectionc
+render = /lightbaker/assets/hdr.renderc
+
+[lightbaker]
+exposure = 0.35
 
 [script]
 shared_state = 1

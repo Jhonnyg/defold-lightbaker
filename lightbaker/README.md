@@ -16,7 +16,8 @@ the conventions used by the official Spine and Rive integrations:
 
 The runtime extension registers compact `.lightmapc`, `.probevolumec`, and
 `.probebrickc` resources. It exposes `lightbaker.get()`,
-`lightbaker.get_probe_volume()`, and `lightbaker.sample_probe_volume()`.
+`lightbaker.get_probe_volume()`, `lightbaker.sample_probe_volume()`, and the
+PV-050 coefficient-buffer API used by the reusable GPU receiver.
 Baking is a host build operation and tinygltf, xatlas, Embree, and OIDN are
 packaged only with the host executable, never with the game runtime.
 
@@ -91,8 +92,10 @@ their logical positions; the output stores both offsets and initial/final
 validity. `--inspect-probe-volume` reports the resulting validity counts.
 PV-008 samples incoming direct radiance from the existing ambient,
 directional, point, spot, emissive, and shadow paths. PV-009 projects that
-radiance into a documented real L1 basis and analytically applies the cosine
-kernel, producing twelve color-major irradiance coefficients per probe.
+radiance into a documented real L1 basis and analytically applies the
+normalized cosine kernel, producing twelve color-major diffuse-irradiance
+coefficients per probe. The stored irradiance is divided by pi so Defold's
+direct albedo multiplication matches the surface-lightmap convention.
 PV-010 treats `max_bounces` as additional diffuse-indirect bounces and reuses
 the lightmap integrator's material, texture, alpha, emissive, seed, and
 firefly-clamp behavior. PV-011 repairs unusable lattice points from neighboring
@@ -120,6 +123,29 @@ Volume Preview** opens the four-panel preview. Ambient, six axis directions,
 and a custom normal can drive the SH irradiance panel. The report includes
 per-probe data, cache/brick statistics, invalid ratio, bake time,
 runtime-memory estimate, and the receiver preview sample.
+The scene overlay renders each probe as a batched, low-poly sphere whose surface
+evaluates the full L1 SH response. A white-rimmed sphere shows the interpolated
+receiver sample; the smaller optional center markers retain placement and
+variance diagnostics.
+PV-050 adds three shared RGBA32F 3D textures containing the R/G/B L1 vectors.
+The receiver shader maps fragment world positions to voxel centers and uses
+hardware trilinear filtering before evaluating SH. The authored model keeps an
+Editor-safe CPU material; the receiver switches to the `sampler3D` material
+only in the running engine after capability checks. The controller falls back
+to PV-031 CPU interpolation when 3D textures are unavailable or when its
+`prefer_gpu_sampling` property is disabled.
+PV-055 adds an opt-in L2 tier selected with `settings.sh_order: 2`. It projects,
+filters, bricks, interpolates, previews, and shades nine real SH coefficients
+per RGB channel. L1 remains the default and retains its three-texture GPU
+layout; L2 uses seven coefficient textures and a dedicated runtime material
+for stronger directional fidelity at roughly 2.25x the coefficient storage.
+The bundled `hdr.render` keeps surface lightmaps, probes, dynamic lights, and
+albedo evaluation linear in an `RGBA16F` render target (`RGBA32F` and LDR are
+fallbacks), then applies the configured exposure and ACES display transform in
+one fullscreen pass. Add `render = /lightbaker/assets/hdr.renderc` under
+`[bootstrap]`, include one `tone_mapping.model` component in the collection,
+and set `[lightbaker] exposure = 0.35`. Runtime changes can use
+`msg.post("@render:", "set_exposure", { exposure = value })`.
 LB-052 adds component-level multi-atlas partitioning through
 `atlas.max_models_per_atlas`. The canonical model order is split into stable
 batches, but every host bake retains all scene geometry for visibility. Atlas
@@ -160,14 +186,13 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" \
   --build-input fixtures/minimal/minimal.lightmap build
 ```
 
-For an application build, specify both `game.project` and every `.lightmap`
-root. The controller's hash property does not create a discoverable Bob
-resource dependency:
+Attach a `.lightmap` to an identity-transform game object as a data-only
+component to make its metadata and atlas reachable from an application build.
+The supplied Cornell fixture does this, so `game.project` is sufficient:
 
 ```sh
 java -jar "$DYNAMO_HOME/share/java/bob.jar" \
-  --build-input game.project \
-  --build-input fixtures/minimal/minimal.lightmap build
+  --build-input game.project build
 ```
 
 Attach `lightbaker/assets/lightmap_controller.script`, set its `lightmap` hash
@@ -187,9 +212,25 @@ remain editable in the text view. The Assets context menu
 provides **Bake Lightmaps**, **Generate Lightmap UVs** for selected GLBs, and
 **Bake and Show Lightmap Preview** for one descriptor. Generated UV geometry is
 written to a sibling `_lightmapped.glb`; the source is never overwritten. A
-bake also copies its tone-mapped preview beside the descriptor as
+bake also copies its HDR-preview atlas beside the descriptor as
 `<name>_lightmap_preview.png`, allowing a model texture slot to show the latest
 bake in the Editor build while the compiled HDR runtime path remains available.
+The PNG reversibly encodes exposure-scaled irradiance. Bundled preview materials
+decode it, apply albedo, and then use the same ACES curve as the runtime, keeping
+the nonlinear display-transform order consistent. The runtime controller turns
+off preview decoding when it installs the compiled HDR texture. Set
+`lightbaker.exposure` to `0.35` to match the fixed Editor preview exposure.
+Custom lightmapped materials can include
+`/lightbaker/assets/lightmap_display.glsl`, default
+`lightmap_display_params.x` to `1`, and let the controller switch it to `0`.
+Preview PNGs made by older versions must be rebaked for this encoding.
+The Bake section also exposes `Indirect Intensity` and `Indirect Saturation`.
+Their neutral values are both `1.0`; larger values provide an intentional GI
+and color-bleeding boost without altering direct illumination. The Sponza
+fixture demonstrates a moderate `2.0` intensity and `1.15` saturation boost.
+The probe-volume Transport section exposes matching controls, applied before
+SH projection. Use the same values for overlapping static lightmaps and dynamic
+probe receivers.
 
 For probe volumes, open `fixtures/minimal/minimal.probevolume` to edit its typed
 settings. Right-click it and select **Bake Probe Volume** before the first

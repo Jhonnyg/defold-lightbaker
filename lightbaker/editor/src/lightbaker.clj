@@ -7,7 +7,10 @@
             [dynamo.graph :as g]
             [editor.build-target :as bt]
             [editor.geom :as geom]
+            [editor.gl :as gl]
             [editor.gl.pass :as pass]
+            [editor.gl.shader :as shader]
+            [editor.gl.vertex :as legacy-vtx]
             [editor.gl.vertex2 :as vtx]
             [editor.localization :as localization]
             [editor.protobuf :as protobuf]
@@ -29,6 +32,10 @@
 (def ^:private lightmap-desc-cls
   (delay (workspace/load-class!
            "com.defold.lightbaker.proto.LightmapDDF$LightmapDesc")))
+
+(def ^:private lightmap-cls
+  (delay (workspace/load-class!
+           "com.defold.lightbaker.proto.LightmapDDF$Lightmap")))
 
 (def ^:private probe-volume-desc-cls
   (delay (workspace/load-class!
@@ -120,7 +127,13 @@
                      "Denoise iterations cannot be negative.")
       (setting-error node-id pb
                      (not (non-negative-finite? (:firefly-clamp bake)))
-                     "Firefly clamp cannot be negative."))))
+                     "Firefly clamp cannot be negative.")
+      (setting-error node-id pb
+                     (not (non-negative-finite? (:indirect-intensity bake)))
+                     "Indirect intensity cannot be negative.")
+      (setting-error node-id pb
+                     (not (non-negative-finite? (:indirect-saturation bake)))
+                     "Indirect saturation cannot be negative."))))
 
 (defn- set-form-op [{:keys [node-id]} path value]
   (g/update-property node-id :pb assoc-in path
@@ -227,7 +240,19 @@
                  :type :number
                  :minimum 0.0
                  :optional true
-                 :help "Clamp bright samples to reduce fireflies. Set to zero to disable."}]}]
+                 :help "Clamp bright samples to reduce fireflies. Set to zero to disable."}
+                {:path [:bake :indirect-intensity]
+                 :label "Indirect Intensity"
+                 :type :number
+                 :minimum 0.0
+                 :optional true
+                 :help "Multiplies diffuse-indirect light only. One is physically based; values above one boost GI without changing direct light."}
+                {:path [:bake :indirect-saturation]
+                 :label "Indirect Saturation"
+                 :type :number
+                 :minimum 0.0
+                 :optional true
+                 :help "Controls color bleeding. Zero is neutral, one is physically based, and values above one exaggerate bounced color."}]}]
      :values (assoc (into {}
                           (map (fn [path] [path (get-in pb path)]))
                           [[:collection]
@@ -244,29 +269,13 @@
                            [:bake :max-bounces]
                            [:bake :random-seed]
                            [:bake :denoise-iterations]
-                           [:bake :firefly-clamp]])
+                           [:bake :firefly-clamp]
+                           [:bake :indirect-intensity]
+                           [:bake :indirect-saturation]])
                     [:collection] (workspace/resolve-resource resource (:collection pb)))}))
 
 (g/defnk produce-save-value [pb]
   (protobuf/clear-defaults @lightmap-desc-cls pb))
-
-(g/defnode LightmapNode
-  (inherits resource-node/ResourceNode)
-
-  ;; Keeping the complete protobuf map in one hidden property means form edits
-  ;; preserve component filters and material overrides that are still edited in
-  ;; the text view.
-  (property pb g/Any
-            (dynamic visible (g/constantly false)))
-
-  (output form-data g/Any :cached produce-form-data)
-  (output own-build-errors g/Any
-          (g/fnk [_node-id pb resource]
-            (produce-settings-errors
-              _node-id
-              pb
-              (workspace/resolve-resource resource (:collection pb)))))
-  (output save-value g/Any :cached produce-save-value))
 
 (defn- load-lightmap [_project self _resource pb-map-without-defaults]
   (g/set-property self :pb
@@ -296,8 +305,10 @@
   (if (integer? (peek path))
     (let [parent (pop path)
           index (peek path)
-          values (vec (take (inc index)
-                            (concat (or (get-in pb parent) []) (repeat 0.0))))]
+          existing (vec (or (get-in pb parent) []))
+          value-count (max (count existing) (inc index))
+          values (vec (take value-count
+                            (concat existing (repeat 0.0))))]
       (assoc-in pb parent (assoc values index value)))
     (assoc-in pb path value)))
 
@@ -308,21 +319,59 @@
                        value)))
 
 (defn- clear-probe-form-op [{:keys [node-id]} path]
-  (g/update-property node-id :pb
-                     (fn [pb]
-                       (protobuf/inject-defaults
-                         @probe-volume-desc-cls
-                         (util/dissoc-in pb path)))))
+  ;; Number fields backed by repeated protobuf scalars are exposed as indexed
+  ;; form paths. The form briefly clears a field before committing its new
+  ;; value. Removing that vector element shifts the remaining axes and leaves
+  ;; the scene preview with fewer than three values. Preserve the vector shape
+  ;; during this transient clear; the following :set operation replaces zero.
+  (if (integer? (peek path))
+    (g/update-property node-id :pb assoc-form-value path 0.0)
+    (g/update-property node-id :pb
+                       (fn [pb]
+                         (protobuf/inject-defaults
+                           @probe-volume-desc-cls
+                           (util/dissoc-in pb path))))))
+
+(defn- finite-vector? [values count]
+  (and (= count (clojure.core/count values))
+       (every? #(and (number? %) (Double/isFinite (double %))) values)))
 
 (defn- probe-grid-info [pb]
   (let [settings (:settings pb)
-        source-min (mapv double (:bounds-min settings))
-        source-max (mapv double (:bounds-max settings))
-        margin (double (:boundary-margin settings 0.0))
-        bounds-min (mapv #(+ ^double % margin) source-min)
-        bounds-max (mapv #(- ^double % margin) source-max)
-        explicit-grid [(:grid-x settings 0) (:grid-y settings 0) (:grid-z settings 0)]
-        spacing (double (:cell-spacing settings 0.0))
+        source-min-value (:bounds-min settings)
+        source-max-value (:bounds-max settings)
+        valid-source-bounds? (and (finite-vector? source-min-value 3)
+                                  (finite-vector? source-max-value 3))
+        source-min (if valid-source-bounds?
+                     (mapv double source-min-value)
+                     [-0.5 -0.5 -0.5])
+        source-max (if valid-source-bounds?
+                     (mapv double source-max-value)
+                     [0.5 0.5 0.5])
+        margin-value (:boundary-margin settings 0.0)
+        margin (if (non-negative-finite? margin-value)
+                 (double margin-value)
+                 0.0)
+        candidate-min (mapv #(+ ^double % margin) source-min)
+        candidate-max (mapv #(- ^double % margin) source-max)
+        valid-inner-bounds? (and valid-source-bounds?
+                                 (every? true? (map < candidate-min candidate-max)))
+        ;; Invalid and partially edited values are still reported by
+        ;; produce-probe-settings-errors. Keep the scene/form metrics alive
+        ;; with a harmless unit volume until the edit becomes valid.
+        bounds-min (if valid-inner-bounds? candidate-min [-0.5 -0.5 -0.5])
+        bounds-max (if valid-inner-bounds? candidate-max [0.5 0.5 0.5])
+        explicit-grid (mapv (fn [value]
+                              (if (and (number? value) (pos? value))
+                                (long value)
+                                0))
+                            [(:grid-x settings 0)
+                             (:grid-y settings 0)
+                             (:grid-z settings 0)])
+        spacing-value (:cell-spacing settings 0.0)
+        spacing (if (positive-finite? spacing-value)
+                  (double spacing-value)
+                  0.0)
         grid (cond
                (every? pos? explicit-grid)
                (mapv long explicit-grid)
@@ -341,7 +390,10 @@
                            bounds-min bounds-max grid)
         probe-count (reduce * 1 grid)
         brick-count (long (Math/ceil (/ (double (grid 2)) 4.0)))
-        runtime-bytes (+ 128 (* brick-count 64) (* probe-count 64))]
+        sh-order (get-in pb [:settings :sh-order] 1)
+        coefficients-per-probe (* 3 (long (Math/pow (inc sh-order) 2)))
+        bytes-per-probe (+ 16 (* 4 coefficients-per-probe))
+        runtime-bytes (+ 128 (* brick-count 64) (* probe-count bytes-per-probe))]
     {:bounds-min bounds-min
      :bounds-max bounds-max
      :grid grid
@@ -349,10 +401,6 @@
      :probe-count probe-count
      :brick-count brick-count
      :runtime-bytes runtime-bytes}))
-
-(defn- finite-vector? [values count]
-  (and (= count (clojure.core/count values))
-       (every? #(and (number? %) (Double/isFinite (double %))) values)))
 
 (defn- produce-probe-settings-errors [node-id pb collection-resource]
   (let [settings (:settings pb)
@@ -388,6 +436,9 @@
                          (= all-grid? (positive-finite? spacing)))
                      "Specify either all three grid dimensions or one positive cell spacing.")
       (setting-error node-id pb
+                     (not (#{1 2} (:sh-order settings)))
+                     "SH order must be 1 (L1) or 2 (L2).")
+      (setting-error node-id pb
                      (not (positive-finite? (:samples-per-probe settings)))
                      "Samples per probe must be greater than zero.")
       (setting-error node-id pb
@@ -406,6 +457,12 @@
       (setting-error node-id pb
                      (not (non-negative-finite? (:firefly-clamp settings)))
                      "Firefly clamp cannot be negative.")
+      (setting-error node-id pb
+                     (not (non-negative-finite? (:indirect-intensity settings)))
+                     "Indirect intensity cannot be negative.")
+      (setting-error node-id pb
+                     (not (non-negative-finite? (:indirect-saturation settings)))
+                     "Indirect saturation cannot be negative.")
       (setting-error node-id pb
                      (not (non-negative-finite? (:minimum-clearance settings)))
                      "Minimum clearance cannot be negative.")
@@ -469,8 +526,11 @@
                       (map #(vector :settings :bounds-max %) (range 3))
                       [[:settings :grid-x] [:settings :grid-y] [:settings :grid-z]
                        [:settings :cell-spacing] [:settings :boundary-margin]
-                       [:settings :samples-per-probe] [:settings :max-bounces]
+                       [:settings :sh-order] [:settings :samples-per-probe]
+                       [:settings :max-bounces]
                        [:settings :random-seed] [:settings :firefly-clamp]
+                       [:settings :indirect-intensity]
+                       [:settings :indirect-saturation]
                        [:settings :minimum-clearance] [:settings :classification-rays]
                        [:settings :backface-threshold] [:settings :relocate-obstructed]
                        [:settings :max-relocation-distance] [:settings :relocation-attempts]
@@ -507,10 +567,16 @@
                        {:path [:settings :boundary-margin] :label "Boundary Margin" :type :number :minimum 0.0
                         :help metrics}]))}
       {:title "Transport"
-       :fields [{:path [:settings :samples-per-probe] :label "Samples Per Probe" :type :integer :minimum 1}
+       :fields [{:path [:settings :sh-order] :label "SH Order" :type :integer :minimum 1 :maximum 2
+                 :help "L1 stores 4 coefficients per color channel and is the portable default. L2 stores 9 for stronger directional fidelity."}
+                {:path [:settings :samples-per-probe] :label "Samples Per Probe" :type :integer :minimum 1}
                 {:path [:settings :max-bounces] :label "Maximum Bounces" :type :integer :minimum 0}
                 {:path [:settings :random-seed] :label "Random Seed" :type :integer :minimum 0}
-                {:path [:settings :firefly-clamp] :label "Firefly Clamp" :type :number :minimum 0.0}]}
+                {:path [:settings :firefly-clamp] :label "Firefly Clamp" :type :number :minimum 0.0}
+                {:path [:settings :indirect-intensity] :label "Indirect Intensity" :type :number :minimum 0.0
+                 :help "Multiplies baked incident illumination before SH projection. Match the lightmap value for consistent static and dynamic receivers."}
+                {:path [:settings :indirect-saturation] :label "Indirect Saturation" :type :number :minimum 0.0
+                 :help "Controls baked probe color bleeding. Zero is neutral, one is physically based, and values above one exaggerate it."}]}
       {:title "Placement and Filtering"
        :fields [{:path [:settings :minimum-clearance] :label "Minimum Clearance" :type :number :minimum 0.0}
                 {:path [:settings :classification-rays] :label "Classification Rays" :type :integer :minimum 8}
@@ -539,20 +605,22 @@
                        {:path [:editor :show-grid] :label "Show Grid" :type :boolean}
                        {:path [:editor :show-probe-diagnostics] :label "Show Probe Diagnostics" :type :boolean}
                        {:path [:editor :preview-direction] :label "Irradiance Direction" :type :choicebox
-                        :options probe-preview-direction-options}]
+                        :options probe-preview-direction-options
+                        :help "Selects the surface normal used by the baked 2D preview and report. Scene spheres display the complete directional SH response."}]
                       (map #(assoc % :hidden (not custom-normal?))
                            (vector-fields [:editor :preview-normal] "Custom Normal"))
                       (vector-fields [:editor :receiver-preview-position] "Receiver")
-                      [{:path [:editor :probe-point-size] :label "Probe Point Size" :type :number :minimum 0.0}
-                       {:path [:editor :receiver-point-size] :label "Receiver Point Size" :type :number :minimum 0.0
-                        :help "Move the receiver XYZ values to inspect interpolation; rebake to refresh the report and preview image."}]))}]
+                      [{:path [:editor :probe-point-size] :label "Irradiance Sphere Size" :type :number :minimum 0.0
+                        :help "Relative size of the tone-mapped SH spheres; 5 is the default and 0 hides them. Diagnostic state markers remain smaller centers."}
+                       {:path [:editor :receiver-point-size] :label "Receiver Sphere Size" :type :number :minimum 0.0
+                        :help "Relative size of the white-outlined interpolated receiver sphere. Move its XYZ values to inspect interpolation live."}]))}]
      :values (assoc (into {} (map (fn [path] [path (get-in pb path)])) value-paths)
                     [:collection] (workspace/resolve-resource resource (:collection pb)))}))
 
 (g/defnk produce-probe-save-value [pb]
   (protobuf/clear-defaults @probe-volume-desc-cls pb))
 
-(defonce/record DerivedProbeResource [source derived-path build-ext]
+(defonce/record DerivedBuildResource [source derived-path build-ext]
   resource/Resource
   (children [_] nil)
   (ext [_] (resource/ext source))
@@ -580,7 +648,7 @@
 (defn- derived-brick-resource [source brick-index]
   (let [path (resource/path source)
         stem (subs path 0 (- (count path) (count ".probevolume")))]
-    (->DerivedProbeResource source
+    (->DerivedBuildResource source
                             (str stem "_probe_brick_" brick-index ".probevolume")
                             "probebrickc")))
 
@@ -589,16 +657,96 @@
     (when (.isFile file)
       (Files/readAllBytes (.toPath file)))))
 
-(defn- build-prebaked-probe [build-resource _dep-resources {:keys [content]}]
+(defn- build-prebaked-resource [build-resource _dep-resources {:keys [content]}]
   {:resource build-resource :content content})
 
 (defn- prebaked-target [node-id build-resource content deps]
   (bt/with-content-hash
     (cond-> {:node-id node-id
              :resource build-resource
-             :build-fn build-prebaked-probe
+             :build-fn build-prebaked-resource
              :user-data {:content content}}
             (seq deps) (assoc :deps deps))))
+
+(defn- derived-compiled-resource [source compiled-proj-path build-ext]
+  (let [path (string/replace compiled-proj-path #"^/" "")
+        suffix (str "." build-ext)]
+    (when (string/ends-with? path suffix)
+      (->DerivedBuildResource
+        source
+        (str (subs path 0 (- (count path) (count suffix)))
+             "." (resource/ext source))
+        build-ext))))
+
+(defn- lightmap-texture-paths [lightmap]
+  (let [atlases (:atlases lightmap)]
+    (->> (if (seq atlases)
+           (map :texture atlases)
+           [(:texture lightmap)])
+         (filter #(and (string? %) (string/ends-with? % ".texturec")))
+         distinct
+         vec)))
+
+(g/defnk produce-lightmap-build-targets [_node-id resource]
+  (try
+    (let [metadata-resource (workspace/make-build-resource resource)
+          metadata-content (read-build-bytes metadata-resource)]
+      (if-not metadata-content
+        (g/map->error
+          {:_node-id _node-id
+           :_label :build-targets
+           :severity :fatal
+           :message (str "Lightmap has not been baked. Right-click "
+                         (resource/proj-path resource)
+                         " and choose 'Bake Lightmaps', then build again.")})
+        (let [lightmap (protobuf/bytes->map-with-defaults @lightmap-cls metadata-content)
+              texture-paths (lightmap-texture-paths lightmap)
+              texture-resources (mapv #(derived-compiled-resource resource % "texturec")
+                                      texture-paths)
+              texture-build-resources (mapv workspace/make-build-resource texture-resources)
+              texture-contents (mapv read-build-bytes texture-build-resources)]
+          (if (or (empty? texture-paths)
+                  (some nil? texture-resources)
+                  (some nil? texture-contents))
+            (g/map->error
+              {:_node-id _node-id
+               :_label :build-targets
+               :severity :fatal
+               :message (str "The baked lightmap atlas is missing or stale. Right-click "
+                             (resource/proj-path resource)
+                             " and choose 'Bake Lightmaps', then build again.")})
+            (let [texture-targets (mapv #(prebaked-target _node-id %1 %2 nil)
+                                        texture-build-resources texture-contents)
+                  metadata-target (prebaked-target _node-id metadata-resource
+                                                   metadata-content texture-targets)]
+              [metadata-target])))))
+    (catch Throwable error
+      (g/map->error
+        {:_node-id _node-id
+         :_label :build-targets
+         :severity :fatal
+         :message (str "Unable to prepare baked lightmap: " (ex-message error))}))))
+
+(g/defnode LightmapNode
+  (inherits resource-node/ResourceNode)
+
+  ;; Keeping the complete protobuf map in one hidden property means form edits
+  ;; preserve component filters and material overrides that are still edited in
+  ;; the text view.
+  (property pb g/Any
+            (dynamic visible (g/constantly false)))
+
+  (output form-data g/Any :cached produce-form-data)
+  (output own-build-errors g/Any
+          (g/fnk [_node-id pb resource]
+            (produce-settings-errors
+              _node-id
+              pb
+              (workspace/resolve-resource resource (:collection pb)))))
+  (output save-value g/Any :cached produce-save-value)
+  ;; Like probe volumes, lightmaps are baked explicitly. Normal Editor builds
+  ;; repackage the last successful metadata and atlas outputs without baking.
+  (output build-targets g/Any produce-lightmap-build-targets))
 
 (g/defnk produce-probe-build-targets [_node-id resource pb]
   (try
@@ -635,6 +783,42 @@
    :invalid [1.0 0.1 0.25 1.0]
    :high-variance [1.0 0.8 0.05 1.0]})
 
+(def ^:private probe-preview-exposure 0.35)
+(def ^:private probe-sh-y00 0.28209479177387814)
+(def ^:private probe-sh-y1 0.48860251190291992)
+(defn- probe-sh-width [pb]
+  (let [order (get-in pb [:settings :sh-order] 1)]
+    (* (inc order) (inc order))))
+
+;; The scene preview uses a single position/color vertex buffer for all probes.
+;; This gives every sphere a directional SH response without one draw call per
+;; probe. Eight latitude and twelve longitude bands are sufficient for a gizmo
+;; while keeping even medium-sized probe grids responsive.
+(legacy-vtx/defvertex probe-sphere-vtx
+  (vec3 position)
+  (vec4 color))
+
+(shader/defshader probe-sphere-vertex-shader
+  (attribute vec4 position)
+  (attribute vec4 color)
+  (varying vec4 var_color)
+  (defn void main []
+    (setq gl_Position (* gl_ModelViewProjectionMatrix position))
+    (setq var_color color)))
+
+(shader/defshader probe-sphere-fragment-shader
+  (varying vec4 var_color)
+  (defn void main []
+    (setq gl_FragColor var_color)))
+
+(def ^:private probe-sphere-shader
+  (shader/make-shader ::probe-sphere-shader
+                      probe-sphere-vertex-shader
+                      probe-sphere-fragment-shader))
+
+(def ^:private probe-sphere-unit-vertices
+  (vec (mapcat identity (geom/unit-sphere-pos-nrm 8 12))))
+
 (defn- baked-probes [resource pb]
   (try
     (let [{:keys [bounds-min spacing grid brick-count]} (probe-grid-info pb)
@@ -650,7 +834,8 @@
                           start-z (:start-z brick)
                           grid-z (:grid-z brick)
                           relocation (partition 3 (:relocation-offsets brick))
-                          coefficients (partition 12 (:sh-coefficients brick))
+                          sh-width (* (inc (:sh-order brick)) (inc (:sh-order brick)))
+                          coefficients (partition (* 3 sh-width) (:sh-coefficients brick))
                           validity (:validity brick)
                           initial-validity (:initial-validity brick)
                           variance (:sample-variance brick)]
@@ -697,6 +882,149 @@
 (defn- line-vbuf [line-points]
   (position-vbuf line-points))
 
+(defn- normalized-vector [values fallback]
+  (if (finite-vector? values 3)
+    (let [length (Math/sqrt (reduce + (map #(* (double %) (double %)) values)))]
+      (if (> length 1.0e-12)
+        (mapv #(/ (double %) length) values)
+        fallback))
+    fallback))
+
+(defn- probe-preview-basis [pb]
+  (let [editor (:editor pb)
+        direction (:preview-direction editor)
+        normal (case direction
+                 :probe-preview-direction-positive-x [1.0 0.0 0.0]
+                 :probe-preview-direction-positive-y [0.0 1.0 0.0]
+                 :probe-preview-direction-positive-z [0.0 0.0 1.0]
+                 :probe-preview-direction-negative-x [-1.0 0.0 0.0]
+                 :probe-preview-direction-negative-y [0.0 -1.0 0.0]
+                 :probe-preview-direction-negative-z [0.0 0.0 -1.0]
+                 :probe-preview-direction-custom
+                 (normalized-vector (:preview-normal editor) [0.0 1.0 0.0])
+                 nil)]
+    (let [l1 (if normal
+               [probe-sh-y00
+                (* probe-sh-y1 (normal 0))
+                (* probe-sh-y1 (normal 1))
+                (* probe-sh-y1 (normal 2))]
+               [probe-sh-y00 0.0 0.0 0.0])]
+      (if (= 2 (get-in pb [:settings :sh-order] 1))
+        (if normal
+          (let [[x y z] normal]
+            (into l1 [(* 1.0925484305920792 x y)
+                      (* 1.0925484305920792 y z)
+                      (* 0.31539156525252005 (- (* 3.0 z z) 1.0))
+                      (* 1.0925484305920792 x z)
+                      (* 0.5462742152960396 (- (* x x) (* y y)))]))
+          (into l1 (repeat 5 0.0)))
+        l1))))
+
+(defn- evaluate-probe-sh [coefficients basis]
+  (let [width (count basis)]
+    (mapv (fn [offset]
+          (max 0.0
+               (reduce + (map * basis (subvec coefficients offset (+ offset width))))))
+          [0 width (* 2 width)])))
+
+(defn- aces-preview-channel [value]
+  (let [x (max 0.0 (* probe-preview-exposure (double value)))
+        numerator (* x (+ (* 2.51 x) 0.03))
+        denominator (+ (* x (+ (* 2.43 x) 0.59)) 0.14)]
+    (min 1.0 (max 0.0 (/ numerator denominator)))))
+
+(defn- probe-preview-color [pb coefficients]
+  (let [intensity (double (get-in pb [:runtime :intensity] 1.0))]
+    (conj (mapv #(aces-preview-channel (* intensity %))
+                (evaluate-probe-sh coefficients (probe-preview-basis pb)))
+          1.0)))
+
+(defn- probe-preview-color-for-normal [pb coefficients [nx ny nz]]
+  (let [intensity (double (get-in pb [:runtime :intensity] 1.0))
+        basis (let [l1 [probe-sh-y00
+                        (* probe-sh-y1 (double nx))
+                        (* probe-sh-y1 (double ny))
+                        (* probe-sh-y1 (double nz))]]
+                (if (= 2 (get-in pb [:settings :sh-order] 1))
+                  (into l1 [(* 1.0925484305920792 nx ny)
+                            (* 1.0925484305920792 ny nz)
+                            (* 0.31539156525252005 (- (* 3.0 nz nz) 1.0))
+                            (* 1.0925484305920792 nx nz)
+                            (* 0.5462742152960396 (- (* nx nx) (* ny ny)))])
+                  l1))]
+    (conj (mapv #(aces-preview-channel (* intensity %))
+                (evaluate-probe-sh coefficients basis))
+          0.94)))
+
+(defn- usable-probe? [probe]
+  (contains? #{:valid :relocated :repaired} (:state probe)))
+
+(defn- point-scene [node-id color positions point-size tags]
+  (when (seq positions)
+    {:node-id node-id
+     :aabb geom/null-aabb
+     :renderable {:render-fn scene-shapes/render-points
+                  :tags tags
+                  :passes [pass/outline]
+                  :user-data {:color color
+                              :point-size (double point-size)
+                              :geometry {:primitive-type GL2/GL_POINTS
+                                         :vbuf (position-vbuf positions)}}}}))
+
+(defn- append-probe-sphere!
+  [buffer pb {:keys [position coefficients radius color alpha]}]
+  (let [[px py pz] position
+        alpha (double (or alpha 0.94))]
+    (reduce
+      (fn [buffer [sx sy sz nx ny nz]]
+        (let [[r g b _] (or color
+                            (probe-preview-color-for-normal
+                              pb coefficients [nx ny nz]))]
+          (conj! buffer [(+ (double px) (* radius sx))
+                         (+ (double py) (* radius sy))
+                         (+ (double pz) (* radius sz))
+                         r g b alpha])))
+      buffer
+      probe-sphere-unit-vertices)))
+
+(defn- probe-sphere-vbuf [pb samples]
+  (let [vertex-count (* (count samples) (count probe-sphere-unit-vertices))]
+    (persistent!
+      (reduce #(append-probe-sphere! %1 pb %2)
+              (->probe-sphere-vtx vertex-count)
+              samples))))
+
+(defn- render-probe-spheres [^GL2 gl render-args renderables _renderable-count]
+  (doseq [renderable renderables
+          :let [sphere-vbuf (get-in renderable [:user-data :vbuf])]
+          :when sphere-vbuf]
+    (let [request-id (System/identityHashCode sphere-vbuf)
+          vertex-binding (legacy-vtx/use-with request-id sphere-vbuf probe-sphere-shader)]
+      (gl/with-gl-bindings gl render-args [probe-sphere-shader vertex-binding]
+        (gl/gl-enable gl GL2/GL_CULL_FACE)
+        (gl/gl-cull-face gl GL2/GL_BACK)
+        (gl/gl-draw-arrays gl GL2/GL_TRIANGLES 0 (count sphere-vbuf))
+        (gl/gl-disable gl GL2/GL_CULL_FACE)))))
+
+(defn- probe-glyph-base-radius [{:keys [bounds-min bounds-max spacing]}]
+  (let [positive-spacing (filter pos? (map double spacing))
+        positive-extents (filter pos? (map #(- (double %2) (double %1))
+                                           bounds-min bounds-max))
+        reference-size (cond
+                         (seq positive-spacing) (apply min positive-spacing)
+                         (seq positive-extents) (* 0.25 (apply min positive-extents))
+                         :else 1.0)]
+    (* 0.16 reference-size)))
+
+(defn- probe-sphere-scene [node-id pb samples]
+  (when (seq samples)
+    {:node-id node-id
+     :aabb geom/null-aabb
+     :renderable {:render-fn render-probe-spheres
+                  :tags #{:probe-volume :probe-irradiance :gizmo}
+                  :passes [pass/transparent]
+                  :user-data {:vbuf (probe-sphere-vbuf pb samples)}}}))
+
 (defn- grid-lines [{:keys [bounds-min bounds-max grid spacing]}]
   (let [[min-x min-y min-z] bounds-min
         [max-x max-y max-z] bounds-max
@@ -716,17 +1044,73 @@
                                                           [(+ min-x (* spacing-x x)) (+ min-y (* spacing-y y)) max-z]]]
             point))))))
 
+(defn- inside-probe-bounds? [position bounds-min bounds-max]
+  (every? true? (map <= bounds-min position bounds-max)))
+
+(defn- fallback-probe-coefficients [pb]
+  (let [fallback (get-in pb [:runtime :fallback-irradiance])
+        [r g b] (if (= 3 (count fallback)) fallback [0.0 0.0 0.0])
+        width (probe-sh-width pb)]
+    (vec (mapcat (fn [value]
+                   (cons (/ (double value) probe-sh-y00)
+                         (repeat (dec width) 0.0)))
+                 [r g b]))))
+
+(defn- probe-axis-indices [value minimum spacing count]
+  (if (or (<= count 1) (not (pos? spacing)))
+    [0]
+    (let [coordinate (min (double (dec count))
+                          (max 0.0 (/ (- (double value) minimum) spacing)))
+          lower (min (- count 2) (long (Math/floor coordinate)))]
+      [lower (inc lower)])))
+
+(defn- receiver-probe-coefficients [pb grid-info probes receiver]
+  (let [{:keys [bounds-min bounds-max grid spacing]} grid-info
+        inside? (inside-probe-bounds? receiver bounds-min bounds-max)
+        fallback? (and (not inside?)
+                       (= :probe-outside-volume-mode-fallback
+                          (get-in pb [:runtime :outside-volume-mode])))]
+    (if fallback?
+      (fallback-probe-coefficients pb)
+      (let [position (mapv #(min %3 (max %1 %2)) bounds-min receiver bounds-max)
+            [x-indices y-indices z-indices]
+            (mapv probe-axis-indices position bounds-min spacing grid)
+            by-index (into {} (map (juxt :index identity)) probes)
+            corners (for [z z-indices y y-indices x x-indices] [x y z])
+            {:keys [weighted total-weight]}
+            (reduce
+              (fn [{:keys [weighted total-weight] :as result} [x y z]]
+                (let [index (+ x (* (grid 0) (+ y (* (grid 1) z))))
+                      probe (get by-index index)]
+                  (if-not (and probe (usable-probe? probe))
+                    result
+                    (let [weight (reduce *
+                                         (map (fn [value relocated axis-spacing axis-count]
+                                                (if (or (<= axis-count 1)
+                                                        (not (pos? axis-spacing)))
+                                                  1.0
+                                                  (max 0.0
+                                                       (- 1.0 (/ (Math/abs (- (double value)
+                                                                               (double relocated)))
+                                                                 axis-spacing)))))
+                                              position (:position probe) spacing grid))]
+                      (if (not (pos? weight))
+                        result
+                        {:weighted (mapv + weighted
+                                         (mapv #(* weight (double %))
+                                               (:coefficients probe)))
+                         :total-weight (+ total-weight weight)})))))
+              {:weighted (vec (repeat (* 3 (probe-sh-width pb)) 0.0))
+               :total-weight 0.0}
+              corners)]
+        (if (> total-weight 1.0e-8)
+          (mapv #(/ (double %) total-weight) weighted)
+          (fallback-probe-coefficients pb))))))
+
 (defn- diagnostic-point-scene [node-id state probes point-size]
   (when (seq probes)
-    {:node-id node-id
-     :aabb geom/null-aabb
-     :renderable {:render-fn scene-shapes/render-points
-                  :tags #{:probe-volume :gizmo :outline}
-                  :passes [pass/outline]
-                  :user-data {:color (probe-state-colors state)
-                              :point-size (double point-size)
-                              :geometry {:primitive-type GL2/GL_POINTS
-                                         :vbuf (position-vbuf (map :position probes))}}}}))
+    (point-scene node-id (probe-state-colors state) (map :position probes)
+                 point-size #{:probe-volume :probe-diagnostic :gizmo :outline})))
 
 (defn- relocation-line-scene [node-id probes]
   (let [points (mapcat (juxt :nominal :position)
@@ -755,13 +1139,37 @@
         probes (baked-probes resource pb)
         editor-settings (:editor pb)
         point-size (:probe-point-size editor-settings 5.0)
+        diagnostic-point-size (max 2.5 (* 0.45 point-size))
         receiver (receiver-position pb grid-info)
-        receiver-vbuf (position-vbuf [receiver])
+        receiver-point-size (double (:receiver-point-size editor-settings 11.0))
+        base-radius (probe-glyph-base-radius grid-info)
+        probe-radius (* base-radius (/ (double point-size) 5.0))
+        receiver-radius (* base-radius (/ receiver-point-size 11.0))
+        probe-samples (when (pos? probe-radius)
+                        (mapv (fn [probe]
+                                {:position (:position probe)
+                                 :coefficients (:coefficients probe)
+                                 :radius probe-radius})
+                              (filter usable-probe? probes)))
+        receiver-samples (when (and (seq probes) (pos? receiver-radius))
+                           (let [coefficients (receiver-probe-coefficients
+                                                pb grid-info probes receiver)]
+                             [{:position receiver
+                               :radius (* 1.25 receiver-radius)
+                               :color [1.0 1.0 1.0 1.0]
+                               :alpha 1.0}
+                              {:position receiver
+                               :coefficients coefficients
+                               :radius receiver-radius
+                               :alpha 1.0}]))
         lines (when (:show-grid editor-settings) (grid-lines grid-info))
+        irradiance-scene (probe-sphere-scene
+                           _node-id pb (concat probe-samples receiver-samples))
         diagnostic-scenes (when (:show-probe-diagnostics editor-settings)
                             (concat
                               (keep #(diagnostic-point-scene
-                                       _node-id % (filterv (fn [probe] (= % (:state probe))) probes) point-size)
+                                       _node-id % (filterv (fn [probe] (= % (:state probe))) probes)
+                                       diagnostic-point-size)
                                     [:valid :relocated :repaired :invalid])
                               ;; Render high variance as a smaller yellow center so
                               ;; the underlying validity/relocation color remains visible.
@@ -769,7 +1177,7 @@
                                     [(diagnostic-point-scene
                                        _node-id :high-variance
                                        (filterv :high-variance? probes)
-                                       (max 2.0 (* 0.45 point-size)))
+                                       (max 2.0 (* 0.55 diagnostic-point-size)))
                                      (relocation-line-scene _node-id probes)])))]
     {:node-id _node-id
      :aabb aabb
@@ -787,18 +1195,10 @@
                                     :tags #{:probe-volume :gizmo :outline}
                                     :passes [pass/outline]
                                     :user-data {:color [0.35 0.65 1.0 0.65]
-                                                :geometry {:primitive-type GL2/GL_LINES
+                                               :geometry {:primitive-type GL2/GL_LINES
                                                            :vbuf (line-vbuf lines)}}}}])
-                   diagnostic-scenes
-                   [{:node-id _node-id
-                     :aabb geom/null-aabb
-                     :renderable {:render-fn scene-shapes/render-points
-                                  :tags #{:probe-volume :gizmo :outline}
-                                  :passes [pass/outline]
-                                  :user-data {:color [1.0 1.0 1.0 1.0]
-                                              :point-size (double (:receiver-point-size editor-settings 11.0))
-                                              :geometry {:primitive-type GL2/GL_POINTS
-                                                         :vbuf receiver-vbuf}}}}]))}))
+                   (when irradiance-scene [irradiance-scene])
+                   diagnostic-scenes))}))
 
 (g/defnode ProbeVolumeNode
   (inherits resource-node/ResourceNode)
@@ -838,6 +1238,7 @@
     (resource-node/register-ddf-resource-type
       workspace
       :ext "lightmap"
+      :build-ext "lightmapc"
       :label "Lightmap"
       :node-type LightmapNode
       :ddf-type @lightmap-desc-cls
@@ -845,7 +1246,9 @@
       :icon "icons/32/Icons_21-Light.png"
       :category (localization/message "resource.category.lights")
       :view-types [:cljfx-form-view :text]
-      :view-opts {})
+      :view-opts {}
+      :tags #{:component}
+      :tag-opts {:component {:transform-properties #{}}})
     (resource-node/register-ddf-resource-type
       workspace
       :ext "probevolume"

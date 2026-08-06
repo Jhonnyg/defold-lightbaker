@@ -11,7 +11,7 @@ namespace dmLightbaker
 {
     static const uint32_t PROBE_VOLUME_FORMAT_VERSION = 1;
     static const uint32_t PROBE_BRICK_FORMAT_VERSION = 1;
-    static const uint32_t L1_COEFFICIENT_COUNT = 12;
+    static const uint32_t MAX_COEFFICIENT_COUNT = 27;
     static const float Y00 = 0.28209479177387814f;
 
     static const RuntimeDDFScalarField PROBE_BRICK_SCALARS[] = {
@@ -63,21 +63,38 @@ namespace dmLightbaker
                validity == (uint32_t) dmLightbakerDDF::PROBE_VALIDITY_REPAIRED;
     }
 
+    static uint32_t CoefficientsPerChannel(uint32_t sh_order)
+    {
+        return (sh_order + 1u) * (sh_order + 1u);
+    }
+
+    static uint32_t CoefficientCount(uint32_t sh_order)
+    {
+        return 3u * CoefficientsPerChannel(sh_order);
+    }
+
+    static bool IsSupportedFormat(uint32_t sh_order, uint32_t format)
+    {
+        return (sh_order == 1 && format ==
+                    dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L1) ||
+               (sh_order == 2 && format ==
+                    dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L2);
+    }
+
     static bool ValidateBrick(const dmLightbakerDDF::ProbeBrick* brick)
     {
         if (!brick ||
             brick->m_FormatVersion != PROBE_BRICK_FORMAT_VERSION ||
             brick->m_GridX == 0 || brick->m_GridY == 0 || brick->m_GridZ == 0 ||
-            brick->m_ShOrder != 1 ||
-            brick->m_CoefficientFormat !=
-                dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L1)
+            !IsSupportedFormat(brick->m_ShOrder, brick->m_CoefficientFormat))
         {
             return false;
         }
         const uint64_t count = (uint64_t) brick->m_GridX *
                 brick->m_GridY * brick->m_GridZ;
         return count <= 1000000u &&
-               brick->m_ShCoefficients.m_Count == count * L1_COEFFICIENT_COUNT &&
+               brick->m_ShCoefficients.m_Count == count *
+                    CoefficientCount(brick->m_ShOrder) &&
                brick->m_RelocationOffsets.m_Count == count * 3u &&
                brick->m_Validity.m_Count == count;
     }
@@ -106,9 +123,8 @@ namespace dmLightbaker
             volume->m_FallbackIrradiance.m_Count != 3 ||
             !IsIdentity(volume->m_VolumeTransform) ||
             volume->m_GridX == 0 || volume->m_GridY == 0 || volume->m_GridZ == 0 ||
-            volume->m_ShOrder != 1 || volume->m_BrickDepth == 0 ||
-            volume->m_CoefficientFormat !=
-                dmLightbakerDDF::PROBE_COEFFICIENT_FORMAT_FLOAT32_L1 ||
+            volume->m_BrickDepth == 0 ||
+            !IsSupportedFormat(volume->m_ShOrder, volume->m_CoefficientFormat) ||
             volume->m_Bricks.m_Count != resource->m_Bricks.size())
         {
             return false;
@@ -126,7 +142,9 @@ namespace dmLightbaker
                 brick->m_StartZ != expected_start_z ||
                 reference.m_GridZ != brick->m_GridZ ||
                 brick->m_GridX != volume->m_GridX ||
-                brick->m_GridY != volume->m_GridY)
+                brick->m_GridY != volume->m_GridY ||
+                brick->m_ShOrder != volume->m_ShOrder ||
+                brick->m_CoefficientFormat != volume->m_CoefficientFormat)
             {
                 return false;
             }
@@ -363,6 +381,7 @@ namespace dmLightbaker
             const dmLightbakerDDF::ProbeVolume* volume,
             ProbeInterpolation* result)
     {
+        result->m_ShOrder = volume->m_ShOrder;
         for (uint32_t channel = 0; channel < 3; ++channel)
         {
             result->m_SH[channel] = dmVMath::Vector4(
@@ -372,14 +391,12 @@ namespace dmLightbaker
         result->m_Fallback = true;
     }
 
-    bool SampleProbeVolume(
+    static bool SampleProbeVolumeValidated(
             const ProbeVolumeResource* resource,
             const dmVMath::Vector3& world_position,
             ProbeInterpolation* result)
     {
         *result = ProbeInterpolation();
-        if (!resource || !ValidateVolume(resource))
-            return false;
         const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
         dmVMath::Vector3 position = world_position;
         bool inside = true;
@@ -417,7 +434,9 @@ namespace dmLightbaker
         }
 
         float total_weight = 0.0f;
-        float coefficients[L1_COEFFICIENT_COUNT] = {};
+        const uint32_t coefficient_count = CoefficientCount(volume->m_ShOrder);
+        const uint32_t channel_width = CoefficientsPerChannel(volume->m_ShOrder);
+        float coefficients[MAX_COEFFICIENT_COUNT] = {};
         for (uint32_t iz = 0; iz < 2; ++iz)
         {
             for (uint32_t iy = 0; iy < 2; ++iy)
@@ -451,12 +470,12 @@ namespace dmLightbaker
                     if (weight <= 0.0f)
                         continue;
                     for (uint32_t coefficient = 0;
-                            coefficient < L1_COEFFICIENT_COUNT;
+                            coefficient < coefficient_count;
                             ++coefficient)
                     {
                         coefficients[coefficient] +=
                                 brick->m_ShCoefficients[local_index *
-                                    L1_COEFFICIENT_COUNT + coefficient] * weight;
+                                    coefficient_count + coefficient] * weight;
                     }
                     total_weight += weight;
                 }
@@ -468,13 +487,136 @@ namespace dmLightbaker
             return true;
         }
         const float scale = volume->m_Intensity / total_weight;
+        result->m_ShOrder = volume->m_ShOrder;
         for (uint32_t channel = 0; channel < 3; ++channel)
         {
-            const uint32_t offset = channel * 4;
+            const uint32_t offset = channel * channel_width;
             result->m_SH[channel] = dmVMath::Vector4(
                     coefficients[offset], coefficients[offset + 1],
                     coefficients[offset + 2], coefficients[offset + 3]) * scale;
+            if (volume->m_ShOrder == 2)
+            {
+                result->m_SHL2[channel] = dmVMath::Vector4(
+                        coefficients[offset + 4], coefficients[offset + 5],
+                        coefficients[offset + 6], coefficients[offset + 7]) * scale;
+                result->m_SHL2Last.setElem(
+                        channel, coefficients[offset + 8] * scale);
+            }
         }
+        return true;
+    }
+
+    bool SampleProbeVolume(
+            const ProbeVolumeResource* resource,
+            const dmVMath::Vector3& world_position,
+            ProbeInterpolation* result)
+    {
+        return resource && ValidateVolume(resource) &&
+                SampleProbeVolumeValidated(resource, world_position, result);
+    }
+
+    static void DestroyProbeTextureBuffers(dmBuffer::HBuffer buffers[7])
+    {
+        for (uint32_t channel = 0; channel < 7; ++channel)
+        {
+            if (buffers[channel])
+                dmBuffer::Destroy(buffers[channel]);
+            buffers[channel] = 0;
+        }
+    }
+
+    bool BuildProbeVolumeTextureBuffers(
+            const ProbeVolumeResource* resource,
+            dmBuffer::HBuffer buffers[7],
+            uint32_t* buffer_count)
+    {
+        for (uint32_t index = 0; index < 7; ++index)
+            buffers[index] = 0;
+        *buffer_count = 0;
+        if (!resource || !ValidateVolume(resource))
+            return false;
+
+        const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
+        const uint64_t probe_count_64 = (uint64_t) volume->m_GridX *
+                volume->m_GridY * volume->m_GridZ;
+        if (probe_count_64 == 0 || probe_count_64 > 1000000u)
+            return false;
+        const uint32_t probe_count = (uint32_t) probe_count_64;
+        const dmBuffer::StreamDeclaration declaration = {
+            dmHashString64("rgba"), dmBuffer::VALUE_TYPE_FLOAT32, 4
+        };
+        const uint32_t texture_count = volume->m_ShOrder == 2 ? 7u : 3u;
+        float* streams[7] = {};
+        uint32_t strides[7] = {};
+        for (uint32_t channel = 0; channel < texture_count; ++channel)
+        {
+            if (dmBuffer::Create(probe_count, &declaration, 1,
+                    &buffers[channel]) != dmBuffer::RESULT_OK)
+            {
+                DestroyProbeTextureBuffers(buffers);
+                return false;
+            }
+            uint32_t count = 0;
+            uint32_t components = 0;
+            if (dmBuffer::GetStream(buffers[channel], declaration.m_Name,
+                    (void**) &streams[channel], &count, &components,
+                    &strides[channel]) != dmBuffer::RESULT_OK ||
+                count != probe_count || components != 4)
+            {
+                DestroyProbeTextureBuffers(buffers);
+                return false;
+            }
+        }
+
+        uint32_t probe_index = 0;
+        for (uint32_t z = 0; z < volume->m_GridZ; ++z)
+        {
+            for (uint32_t y = 0; y < volume->m_GridY; ++y)
+            {
+                for (uint32_t x = 0; x < volume->m_GridX; ++x, ++probe_index)
+                {
+                    const dmVMath::Vector3 position(
+                            volume->m_BoundsMin[0] + x * volume->m_Spacing[0],
+                            volume->m_BoundsMin[1] + y * volume->m_Spacing[1],
+                            volume->m_BoundsMin[2] + z * volume->m_Spacing[2]);
+                    ProbeInterpolation sample;
+                    if (!SampleProbeVolumeValidated(resource, position, &sample))
+                    {
+                        DestroyProbeTextureBuffers(buffers);
+                        return false;
+                    }
+                    for (uint32_t channel = 0; channel < 3; ++channel)
+                    {
+                        // GetStream reports stride in values of the stream's
+                        // element type (floats here), not in bytes. Advancing
+                        // a byte pointer by this value overlaps consecutive
+                        // texels and leaves most of the 3D texture zeroed.
+                        float* destination = streams[channel] +
+                                probe_index * strides[channel];
+                        for (uint32_t coefficient = 0; coefficient < 4; ++coefficient)
+                            destination[coefficient] =
+                                    sample.m_SH[channel].getElem(coefficient);
+                    }
+                    if (volume->m_ShOrder == 2)
+                    {
+                        for (uint32_t channel = 0; channel < 3; ++channel)
+                        {
+                            float* destination = streams[channel + 3] +
+                                    probe_index * strides[channel + 3];
+                            for (uint32_t coefficient = 0; coefficient < 4; ++coefficient)
+                                destination[coefficient] =
+                                        sample.m_SHL2[channel].getElem(coefficient);
+                        }
+                        float* destination = streams[6] + probe_index * strides[6];
+                        destination[0] = sample.m_SHL2Last.getX();
+                        destination[1] = sample.m_SHL2Last.getY();
+                        destination[2] = sample.m_SHL2Last.getZ();
+                        destination[3] = 0.0f;
+                    }
+                }
+            }
+        }
+        *buffer_count = texture_count;
         return true;
     }
 

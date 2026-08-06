@@ -1,0 +1,99 @@
+name: "probe_lit_gpu"
+tags: "model"
+vertex_program: "/lightbaker/assets/probe_lit.vp"
+fragment_program: "/lightbaker/assets/probe_lit_gpu.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+vertex_constants {
+  name: "mtx_view"
+  type: CONSTANT_TYPE_VIEW
+}
+vertex_constants {
+  name: "mtx_proj"
+  type: CONSTANT_TYPE_PROJECTION
+}
+attributes {
+  name: "mtx_world"
+  semantic_type: SEMANTIC_TYPE_WORLD_MATRIX
+  vector_type: VECTOR_TYPE_MAT4
+  data_type: TYPE_FLOAT
+  coordinate_space: COORDINATE_SPACE_LOCAL
+  step_function: VERTEX_STEP_FUNCTION_INSTANCE
+}
+attributes {
+  name: "mtx_normal"
+  semantic_type: SEMANTIC_TYPE_NORMAL_MATRIX
+  vector_type: VECTOR_TYPE_MAT4
+  data_type: TYPE_FLOAT
+  coordinate_space: COORDINATE_SPACE_LOCAL
+  step_function: VERTEX_STEP_FUNCTION_INSTANCE
+}
+fragment_constants {
+  name: "probe_params"
+  type: CONSTANT_TYPE_USER
+  value { x: 1.0 y: 0.0 z: 0.0 w: 0.0 }
+}
+fragment_constants {
+  name: "probe_sh_r"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "probe_sh_g"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "probe_sh_b"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "base_color"
+  type: CONSTANT_TYPE_USER
+  value { x: 1.0 y: 1.0 z: 1.0 w: 1.0 }
+}
+fragment_constants {
+  name: "probe_volume_min"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "probe_volume_extent"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "probe_volume_grid"
+  type: CONSTANT_TYPE_USER
+}
+fragment_constants {
+  name: "probe_volume_fallback"
+  type: CONSTANT_TYPE_USER
+}
+samplers {
+  name: "tex0"
+  wrap_u: WRAP_MODE_REPEAT
+  wrap_v: WRAP_MODE_REPEAT
+  filter_min: FILTER_MODE_MIN_LINEAR_MIPMAP_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}
+samplers {
+  name: "probe_sh_r_texture"
+  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}
+samplers {
+  name: "probe_sh_g_texture"
+  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}
+samplers {
+  name: "probe_sh_b_texture"
+  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}

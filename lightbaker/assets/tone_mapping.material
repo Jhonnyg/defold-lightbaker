@@ -1,0 +1,18 @@
+name: "lightbaker_tone_mapping"
+tags: "tone_mapping"
+vertex_program: "/lightbaker/assets/tone_mapping.vp"
+fragment_program: "/lightbaker/assets/tone_mapping.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+fragment_constants {
+  name: "tone_mapping_params"
+  type: CONSTANT_TYPE_USER
+  value { x: 0.35 y: 0.0 z: 0.0 w: 0.0 }
+}
+samplers {
+  name: "scene_color"
+  wrap_u: WRAP_MODE_CLAMP_TO_EDGE
+  wrap_v: WRAP_MODE_CLAMP_TO_EDGE
+  filter_min: FILTER_MODE_MIN_LINEAR
+  filter_mag: FILTER_MODE_MAG_LINEAR
+  max_anisotropy: 1.0
+}

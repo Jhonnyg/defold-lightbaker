@@ -1,5 +1,101 @@
 go.property("probevolume", hash(""))
 go.property("model_component", hash("model"))
+go.property("prefer_gpu_sampling", true)
+go.property("gpu_material", resource.material("/lightbaker/assets/probe_lit_gpu.material"))
+go.property("gpu_material_l2", resource.material("/lightbaker/assets/probe_lit_gpu_l2.material"))
+
+local gpu_volume_cache = {}
+
+local function supports_gpu_probe_volumes()
+	return graphics.TEXTURE_TYPE_3D ~= nil and
+		graphics.TEXTURE_FORMAT_RGBA32F ~= nil
+end
+
+local function release_texture(texture)
+	if texture then
+		pcall(resource.release, texture)
+	end
+end
+
+local function acquire_gpu_volume(probevolume)
+	if not supports_gpu_probe_volumes() then
+		return nil
+	end
+	local key = tostring(probevolume)
+	local cached = gpu_volume_cache[key]
+	if cached then
+		cached.references = cached.references + 1
+		return cached
+	end
+
+	local ok, data = pcall(lightbaker.get_probe_volume_texture_data, probevolume)
+	if not ok then
+		print("Lightbaker: GPU probe packing unavailable; using CPU sampling: " .. tostring(data))
+		return nil
+	end
+	local params = {
+		type = graphics.TEXTURE_TYPE_3D,
+		format = graphics.TEXTURE_FORMAT_RGBA32F,
+		width = data.width,
+		height = data.height,
+		depth = data.depth,
+		max_mipmaps = 1,
+	}
+	local stem = key:gsub("[^%w]", "_")
+	local textures = {}
+	local buffers = {
+		data.coefficients_r,
+		data.coefficients_g,
+		data.coefficients_b,
+		data.coefficients_r_l2,
+		data.coefficients_g_l2,
+		data.coefficients_b_l2,
+		data.coefficients_l2_last,
+	}
+	local texture_count = data.sh_order == 2 and 7 or 3
+	for channel = 1, texture_count do
+		local path = string.format("/__lightbaker_probe_%s_%d.texturec", stem, channel)
+		local created, texture = pcall(resource.create_texture, path, params, buffers[channel])
+		if not created then
+			for _, existing in ipairs(textures) do
+				release_texture(existing)
+			end
+			print("Lightbaker: 3D probe texture creation failed; using CPU sampling: " .. tostring(texture))
+			return nil
+		end
+		textures[channel] = texture
+	end
+
+	cached = {
+		references = 1,
+		textures = textures,
+		bounds_min = data.bounds_min,
+		bounds_max = data.bounds_max,
+		width = data.width,
+		height = data.height,
+		depth = data.depth,
+		fallback_irradiance = data.fallback_irradiance,
+		intensity = data.intensity,
+		outside_mode = data.outside_mode,
+		sh_order = data.sh_order,
+		key = key,
+	}
+	gpu_volume_cache[key] = cached
+	return cached
+end
+
+local function release_gpu_volume(volume)
+	if not volume then
+		return
+	end
+	volume.references = volume.references - 1
+	if volume.references == 0 then
+		for _, texture in ipairs(volume.textures) do
+			release_texture(texture)
+		end
+		gpu_volume_cache[volume.key] = nil
+	end
+end
 
 local function model_url(self)
 	return msg.url(nil, go.get_id(), self.model_component)
@@ -13,15 +109,105 @@ local function update_probe_constants(self)
 	go.set(receiver, "probe_sh_r", sample.sh_r)
 	go.set(receiver, "probe_sh_g", sample.sh_g)
 	go.set(receiver, "probe_sh_b", sample.sh_b)
+	go.set(receiver, "probe_sh_r_l2", sample.sh_r_l2)
+	go.set(receiver, "probe_sh_g_l2", sample.sh_g_l2)
+	go.set(receiver, "probe_sh_b_l2", sample.sh_b_l2)
+	go.set(receiver, "probe_sh_l2_last", vmath.vector4(
+		sample.sh_l2_last.x, sample.sh_l2_last.y,
+		sample.sh_l2_last.z, sample.sh_order))
 	self.inside_probe_volume = sample.inside
 	self.using_probe_fallback = sample.fallback
 end
 
+local function configure_gpu_sampling(self)
+	local volume = self.gpu_volume
+	local receiver = model_url(self)
+	local cpu_material = go.get(receiver, "material")
+	-- Keep the model's authored CPU material Editor-safe. The Defold 1.13.2
+	-- scene preview cannot reflect GL_SAMPLER_3D, so switch to the GPU variant
+	-- only in the running engine after capability checks have succeeded. Model
+	-- texture overrides are addressed by texture unit, not sampler name. Bind
+	-- all coefficient resources before changing material so a failed assignment can
+	-- never leave Vulkan with an active material and missing descriptors.
+	local textures_bound, texture_error = pcall(function()
+		for index, texture in ipairs(volume.textures) do
+			go.set(receiver, "texture" .. index, texture)
+		end
+	end)
+	if not textures_bound then
+		return false, texture_error
+	end
+
+	local minimum = volume.bounds_min
+	local maximum = volume.bounds_max
+	local fallback = volume.fallback_irradiance * volume.intensity
+	local configured, configure_error = pcall(function()
+		go.set(receiver, "material",
+			volume.sh_order == 2 and self.gpu_material_l2 or self.gpu_material)
+		go.set(receiver, "probe_volume_min", vmath.vector4(
+			minimum.x, minimum.y, minimum.z, 1.0))
+		go.set(receiver, "probe_volume_extent", vmath.vector4(
+			maximum.x - minimum.x,
+			maximum.y - minimum.y,
+			maximum.z - minimum.z,
+			volume.outside_mode))
+		go.set(receiver, "probe_volume_grid", vmath.vector4(
+			volume.width, volume.height, volume.depth, 0.0))
+		go.set(receiver, "probe_volume_fallback", vmath.vector4(
+			fallback.x, fallback.y, fallback.z, 0.0))
+	end)
+	if not configured then
+		-- Restoring the authored material makes the fallback safe even when a
+		-- future adapter rejects one of the GPU-only constants.
+		pcall(go.set, receiver, "material", cpu_material)
+		return false, configure_error
+	end
+	return true
+end
+
+local function update_gpu_status(self)
+	local position = go.get_world_position()
+	local minimum = self.gpu_volume.bounds_min
+	local maximum = self.gpu_volume.bounds_max
+	self.inside_probe_volume =
+		position.x >= minimum.x and position.x <= maximum.x and
+		position.y >= minimum.y and position.y <= maximum.y and
+		position.z >= minimum.z and position.z <= maximum.z
+	self.using_probe_fallback = not self.inside_probe_volume and
+		self.gpu_volume.outside_mode == 0
+end
+
 function init(self)
 	assert(self.probevolume ~= hash(""), "Probe Volume Receiver requires a probevolume resource hash")
-	update_probe_constants(self)
+	if self.prefer_gpu_sampling then
+		self.gpu_volume = acquire_gpu_volume(self.probevolume)
+	end
+	if self.gpu_volume then
+		local configured, configure_error = configure_gpu_sampling(self)
+		if configured then
+			update_gpu_status(self)
+			print("Lightbaker: probe receiver using GPU 3D-texture sampling (SH order " ..
+				self.gpu_volume.sh_order .. ")")
+		else
+			print("Lightbaker: GPU probe binding failed; using CPU sampling: " .. tostring(configure_error))
+			release_gpu_volume(self.gpu_volume)
+			self.gpu_volume = nil
+		end
+	end
+	if not self.gpu_volume then
+		update_probe_constants(self)
+		print("Lightbaker: probe receiver using CPU interpolation")
+	end
 end
 
 function update(self, dt)
-	update_probe_constants(self)
+	if self.gpu_volume then
+		update_gpu_status(self)
+	else
+		update_probe_constants(self)
+	end
+end
+
+function final(self)
+	release_gpu_volume(self.gpu_volume)
 end

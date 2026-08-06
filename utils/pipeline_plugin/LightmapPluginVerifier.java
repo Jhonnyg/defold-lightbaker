@@ -101,6 +101,16 @@ public final class LightmapPluginVerifier {
                 resource,
                 prefix + "bake { samples_per_texel: 0 }\n",
                 "Samples per texel must be greater than zero");
+        requireValidationFailure(
+                builderClass,
+                resource,
+                prefix + "bake { indirect_intensity: -1 }\n",
+                "Indirect intensity must be finite and cannot be negative");
+        requireValidationFailure(
+                builderClass,
+                resource,
+                prefix + "bake { indirect_saturation: -1 }\n",
+                "Indirect saturation must be finite and cannot be negative");
     }
 
     private static List<?> discover(
@@ -214,6 +224,10 @@ public final class LightmapPluginVerifier {
         IResource source = project.getResource(
                 "lightbaker/assets/lightmap_controller.script");
         require(source.exists(), "Missing reusable lightmap controller");
+        String controllerText = new String(source.getContent(), StandardCharsets.UTF_8);
+        require(controllerText.contains("lightmap_display_params")
+                        && controllerText.contains("vmath.vector4(0, 0, 0, 0)"),
+                "Runtime controller does not disable the Editor preview decoder");
         Class<? extends Builder> builderClass = project.getBuilderFromExtension(source);
         require(builderClass != null, "Bob did not register the script builder");
         Builder builder = builderClass.getDeclaredConstructor().newInstance();
@@ -226,10 +240,18 @@ public final class LightmapPluginVerifier {
     private static void verifyInstancedLightmapMaterial(Project project) throws Exception {
         IResource material = project.getResource("lightbaker/assets/lightmapped.material");
         IResource vertexProgram = project.getResource("lightbaker/assets/lightmapped.vp");
-        require(material.exists() && vertexProgram.exists(),
+        IResource fragmentProgram = project.getResource("lightbaker/assets/lightmapped.fp");
+        IResource displayInclude = project.getResource(
+                "lightbaker/assets/lightmap_display.glsl");
+        require(material.exists() && vertexProgram.exists() && fragmentProgram.exists()
+                        && displayInclude.exists(),
                 "Missing reusable lightmapped material assets");
         String materialText = new String(material.getContent(), StandardCharsets.UTF_8);
         String vertexText = new String(vertexProgram.getContent(), StandardCharsets.UTF_8);
+        String fragmentText = new String(
+                fragmentProgram.getContent(), StandardCharsets.UTF_8);
+        String displayText = new String(
+                displayInclude.getContent(), StandardCharsets.UTF_8);
         require(materialText.contains("name: \"mtx_world\"")
                         && materialText.contains("name: \"mtx_normal\"")
                         && materialText.contains("name: \"lightmap_scale_offset\"")
@@ -242,21 +264,71 @@ public final class LightmapPluginVerifier {
                         && vertexText.contains("in mediump vec4 lightmap_scale_offset;")
                         && vertexText.contains("lightmap_scale_offset_fallback"),
                 "Lightmapped vertex program does not consume the instance attributes");
+        require(materialText.contains("name: \"lightmap_display_params\"")
+                        && fragmentText.contains("lightbaker_prepare_baked")
+                        && fragmentText.contains("lightbaker_finish_surface")
+                        && displayText.contains("encoded / max")
+                        && displayText.contains("lightbaker_tone_map_aces"),
+                "Editor preview does not decode HDR before albedo and ACES");
     }
 
     private static void verifyProbeReceiver(Project project) throws Exception {
         IResource material = project.getResource("lightbaker/assets/probe_lit.material");
+        IResource gpuMaterial = project.getResource("lightbaker/assets/probe_lit_gpu.material");
         IResource vertex = project.getResource("lightbaker/assets/probe_lit.vp");
         IResource fragment = project.getResource("lightbaker/assets/probe_lit.fp");
+        IResource gpuFragment = project.getResource("lightbaker/assets/probe_lit_gpu.fp");
+        IResource gpuL2Material = project.getResource(
+                "lightbaker/assets/probe_lit_gpu_l2.material");
+        IResource gpuL2Fragment = project.getResource(
+                "lightbaker/assets/probe_lit_gpu_l2.fp");
         IResource controller = project.getResource(
                 "lightbaker/assets/probe_volume_receiver.script");
+        IResource hdrRender = project.getResource("lightbaker/assets/hdr.render");
+        IResource hdrRenderScript = project.getResource(
+                "lightbaker/assets/hdr.render_script");
+        IResource toneMappingMaterial = project.getResource(
+                "lightbaker/assets/tone_mapping.material");
+        IResource toneMappingFragment = project.getResource(
+                "lightbaker/assets/tone_mapping.fp");
+        IResource toneMappingVertex = project.getResource(
+                "lightbaker/assets/tone_mapping.vp");
+        IResource toneMappingModel = project.getResource(
+                "lightbaker/assets/tone_mapping.model");
+        IResource gameProject = project.getResource("game.project");
+        IResource nativeVolume = project.getResource(
+                "lightbaker/src/res_probevolume.cpp");
         IResource model = project.getResource("fixtures/minimal/probe_receiver.model");
         IResource collection = project.getResource("fixtures/minimal/minimal.collection");
-        require(material.exists() && vertex.exists() && fragment.exists()
-                        && controller.exists() && model.exists() && collection.exists(),
+        require(material.exists() && gpuMaterial.exists() && gpuL2Material.exists()
+                        && vertex.exists() && fragment.exists() && gpuFragment.exists()
+                        && gpuL2Fragment.exists()
+                        && hdrRender.exists() && hdrRenderScript.exists()
+                        && toneMappingMaterial.exists() && toneMappingFragment.exists()
+                        && toneMappingVertex.exists() && toneMappingModel.exists()
+                        && gameProject.exists()
+                        && controller.exists() && nativeVolume.exists()
+                        && model.exists() && collection.exists(),
                 "Missing reusable probe receiver assets");
         String fragmentText = new String(fragment.getContent(), StandardCharsets.UTF_8);
+        String gpuFragmentText = new String(gpuFragment.getContent(), StandardCharsets.UTF_8);
+        String gpuL2FragmentText = new String(
+                gpuL2Fragment.getContent(), StandardCharsets.UTF_8);
+        String materialText = new String(material.getContent(), StandardCharsets.UTF_8);
+        String gpuMaterialText = new String(gpuMaterial.getContent(), StandardCharsets.UTF_8);
+        String vertexText = new String(vertex.getContent(), StandardCharsets.UTF_8);
         String controllerText = new String(controller.getContent(), StandardCharsets.UTF_8);
+        String hdrRenderScriptText = new String(
+                hdrRenderScript.getContent(), StandardCharsets.UTF_8);
+        String toneMappingFragmentText = new String(
+                toneMappingFragment.getContent(), StandardCharsets.UTF_8);
+        String toneMappingVertexText = new String(
+                toneMappingVertex.getContent(), StandardCharsets.UTF_8);
+        String toneMappingModelText = new String(
+                toneMappingModel.getContent(), StandardCharsets.UTF_8);
+        String gameProjectText = new String(
+                gameProject.getContent(), StandardCharsets.UTF_8);
+        String nativeVolumeText = new String(nativeVolume.getContent(), StandardCharsets.UTF_8);
         String modelText = new String(model.getContent(), StandardCharsets.UTF_8);
         String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
         require(fragmentText.contains("probe_sh_r")
@@ -264,21 +336,78 @@ public final class LightmapPluginVerifier {
                         && fragmentText.contains("probe_sh_b")
                         && fragmentText.contains("lighting.glsl")
                         && fragmentText.contains("0.4886025119")
-                        && fragmentText.contains("tone_map_aces")
-                        && fragmentText.contains("probe_params.z")
-                        && fragmentText.contains("probe_params.w"),
-                "Probe receiver shader does not evaluate world-space L1 SH plus dynamic light");
+                        && fragmentText.contains("probe_sh_r_l2")
+                        && fragmentText.contains("0.5462742153")
+                        && !fragmentText.contains("tone_map_aces")
+                        && !fragmentText.contains("probe_params.z")
+                        && vertexText.contains("var_world_position"),
+                "Probe receiver CPU shader does not evaluate world-space L1 SH plus dynamic light");
+        require(!fragmentText.contains("sampler3D")
+                        && !materialText.contains("probe_sh_r_texture"),
+                "Editor-facing probe material must not expose unsupported sampler3D uniforms");
+        require(gpuFragmentText.contains("sampler3D probe_sh_r_texture")
+                        && gpuFragmentText.contains("probe_volume_min.w")
+                        && gpuFragmentText.contains("texture(probe_sh_r_texture, uvw)")
+                        && gpuMaterialText.contains("name: \"probe_sh_r_texture\"")
+                        && gpuMaterialText.contains("name: \"probe_sh_g_texture\"")
+                        && gpuMaterialText.contains("name: \"probe_sh_b_texture\"")
+                        && gpuMaterialText.contains("name: \"probe_volume_min\"")
+                        && gpuMaterialText.contains("FILTER_MODE_MIN_LINEAR"),
+                "PV-050 GPU material does not expose the 3D coefficient textures");
+        require(gpuL2FragmentText.contains("sampler3D probe_sh_r_l2_texture")
+                        && gpuL2FragmentText.contains("sampler3D probe_sh_l2_last_texture")
+                        && gpuL2FragmentText.contains("0.5462742153"),
+                "PV-055 GPU material does not evaluate all nine L2 coefficients");
+        require(toneMappingFragmentText.contains("tone_map_aces")
+                        && toneMappingFragmentText.contains("tone_mapping_params.x")
+                        && toneMappingVertexText.contains(
+                                "vec4(position.x, position.z, 0.0, 1.0)")
+                        && toneMappingVertexText.contains(
+                                "vec2(texcoord0.x, 1.0 - texcoord0.y)")
+                        && toneMappingModelText.contains("quad_2x2.gltf")
+                        && hdrRenderScriptText.contains("TEXTURE_FORMAT_RGBA16F")
+                        && hdrRenderScriptText.contains("TEXTURE_FORMAT_RGBA32F")
+                        && hdrRenderScriptText.contains("render.set_render_target")
+                        && hdrRenderScriptText.contains("render.enable_texture")
+                        && hdrRenderScriptText.contains(
+                                "{ constants = self.tone_mapping_constants }")
+                        && hdrRenderScriptText.contains("set_exposure")
+                        && gameProjectText.contains(
+                                "render = /lightbaker/assets/hdr.renderc")
+                        && gameProjectText.contains("exposure = 0.35"),
+                "Global HDR render path does not apply one final exposure and ACES pass");
         require(controllerText.contains("lightbaker.sample_probe_volume")
+                        && controllerText.contains("get_probe_volume_texture_data")
+                        && controllerText.contains("graphics.TEXTURE_TYPE_3D")
+                        && controllerText.contains("graphics.TEXTURE_FORMAT_RGBA32F")
+                        && controllerText.contains("prefer_gpu_sampling")
+                        && controllerText.contains("resource.material(\"/lightbaker/assets/probe_lit_gpu.material\")")
+                        && controllerText.contains("resource.material(\"/lightbaker/assets/probe_lit_gpu_l2.material\")")
+                        && controllerText.contains("go.set(receiver, \"texture\" .. index, texture)")
+                        && !controllerText.contains("go.set(receiver, \"probe_sh_r_texture\"")
+                        && controllerText.indexOf("go.set(receiver, \"texture\" .. index, texture)")
+                                < controllerText.indexOf("go.set(receiver, \"material\",")
+                        && controllerText.contains("pcall(go.set, receiver, \"material\", cpu_material)")
+                        && controllerText.contains("self.gpu_volume.sh_order")
                         && controllerText.contains("go.get_world_position()")
                         && controllerText.contains("probe_sh_r"),
-                "Probe receiver controller does not update interpolated SH constants");
+                "Probe receiver controller does not bind texture units safely with a CPU fallback");
+        require(nativeVolumeText.contains(
+                        "streams[channel] +\n                                probe_index * strides[channel]")
+                        && !nativeVolumeText.contains(
+                                "(uint8_t*) streams[channel] +\n                                probe_index * strides[channel]"),
+                "PV-050 coefficient packing must apply Defold buffer strides as float elements");
         require(modelText.contains("/lightbaker/assets/probe_lit.material"),
                 "Animated receiver does not use the reusable probe material");
         require(collectionText.contains("probe_volume_receiver.script")
                         && collectionText.contains("minimal.probevolumec")
                         && collectionText.contains(
-                                "component: \\\"/fixtures/minimal/minimal.probevolume\\\""),
-                "Cornell fixture does not attach the compiled probe volume to its receiver");
+                                "component: \\\"/fixtures/minimal/minimal.lightmap\\\"")
+                        && collectionText.contains(
+                                "component: \\\"/fixtures/minimal/minimal.probevolume\\\"")
+                        && collectionText.contains(
+                                "component: \\\"/lightbaker/assets/tone_mapping.model\\\""),
+                "Cornell fixture does not attach its baked lightmap and probe-volume resources");
 
         Class<? extends Builder> collectionBuilderClass =
                 project.getBuilderFromExtension(collection);
@@ -286,20 +415,21 @@ public final class LightmapPluginVerifier {
         Builder collectionBuilder = collectionBuilderClass.getDeclaredConstructor().newInstance();
         collectionBuilder.setProject(project);
         Task collectionTask = collectionBuilder.create(collection);
-        boolean reachable = false;
+        boolean probeReachable = false;
+        boolean lightmapReachable = false;
         for (IResource gameObject : collectionTask.getInputs()) {
             if (!gameObject.getPath().endsWith(".goc")) {
                 continue;
             }
             Task producer = findProducer(project, gameObject);
-            if (producer != null && containsPathEnding(
-                    resourcePaths(producer.getInputs()), "minimal.probevolumec")) {
-                reachable = true;
-                break;
+            if (producer != null) {
+                List<String> inputs = resourcePaths(producer.getInputs());
+                probeReachable |= containsPathEnding(inputs, "minimal.probevolumec");
+                lightmapReachable |= containsPathEnding(inputs, "minimal.lightmapc");
             }
         }
-        require(reachable,
-                "Cornell collection build graph does not retain minimal.probevolumec");
+        require(probeReachable && lightmapReachable,
+                "Cornell collection build graph does not retain both baked resource types");
 
         Class<? extends Builder> materialBuilderClass =
                 project.getBuilderFromExtension(material);
@@ -308,6 +438,33 @@ public final class LightmapPluginVerifier {
         materialBuilder.setProject(project);
         Task materialTask = materialBuilder.create(material);
         buildRecursively(project, materialTask, new HashSet<>());
+
+        Builder gpuMaterialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
+        gpuMaterialBuilder.setProject(project);
+        Task gpuMaterialTask = gpuMaterialBuilder.create(gpuMaterial);
+        buildRecursively(project, gpuMaterialTask, new HashSet<>());
+
+        Builder gpuL2MaterialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
+        gpuL2MaterialBuilder.setProject(project);
+        Task gpuL2MaterialTask = gpuL2MaterialBuilder.create(gpuL2Material);
+        buildRecursively(project, gpuL2MaterialTask, new HashSet<>());
+
+        Builder toneMappingMaterialBuilder =
+                materialBuilderClass.getDeclaredConstructor().newInstance();
+        toneMappingMaterialBuilder.setProject(project);
+        Task toneMappingMaterialTask = toneMappingMaterialBuilder.create(toneMappingMaterial);
+        buildRecursively(project, toneMappingMaterialTask, new HashSet<>());
+
+        Class<? extends Builder> renderBuilderClass = project.getBuilderFromExtension(hdrRender);
+        require(renderBuilderClass != null, "Bob did not register the render builder");
+        Builder renderBuilder = renderBuilderClass.getDeclaredConstructor().newInstance();
+        renderBuilder.setProject(project);
+        Task renderTask = renderBuilder.create(hdrRender);
+        require(renderTask.output(0).getPath().endsWith("hdr.renderc")
+                        && containsPathEnding(
+                                resourcePaths(renderTask.getInputs()),
+                                "lightbaker/assets/hdr.render_scriptc"),
+                "HDR render resource did not retain its compiled render script");
 
         Class<? extends Builder> scriptBuilderClass =
                 project.getBuilderFromExtension(controller);
@@ -322,7 +479,20 @@ public final class LightmapPluginVerifier {
 
     private static void verifyProbeVolume(Project project) throws Exception {
         IResource source = project.getResource("fixtures/minimal/minimal.probevolume");
+        IResource editorPlugin = project.getResource(
+                "lightbaker/editor/src/lightbaker.clj");
         require(source.exists(), "Missing fixtures/minimal/minimal.probevolume");
+        require(editorPlugin.exists(), "Missing typed .probevolume Editor plugin");
+        String editorPluginText = new String(
+                editorPlugin.getContent(), StandardCharsets.UTF_8);
+        require(editorPluginText.contains(
+                        "value-count (max (count existing) (inc index))")
+                        && editorPluginText.contains(
+                                "g/update-property node-id :pb assoc-form-value path 0.0")
+                        && editorPluginText.contains("valid-source-bounds?")
+                        && editorPluginText.contains(
+                                "Keep the scene/form metrics alive"),
+                "Probe-volume form edits must preserve repeated XYZ fields and tolerate partial values");
         Class<? extends Builder> builderClass = project.getBuilderFromExtension(source);
         require(builderClass != null, "Bob did not register a builder for .probevolume");
         require(PROBE_BUILDER_CLASS.equals(builderClass.getName()),
@@ -371,6 +541,8 @@ public final class LightmapPluginVerifier {
                 .invoke(null, (Object) task.output(0).getContent());
         require(((Integer) volumeClass.getMethod("getFormatVersion").invoke(volume)) == 1,
                 "Runtime probe metadata has the wrong format version");
+        require(((Integer) volumeClass.getMethod("getShOrder").invoke(volume)) == 2,
+                "Minimal fixture must exercise the PV-055 L2 quality tier");
         require(((Integer) volumeClass.getMethod("getGridX").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridY").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridZ").invoke(volume)) == 5,
@@ -390,7 +562,7 @@ public final class LightmapPluginVerifier {
             require(depth == expectedDepths[index], "Probe brick has the wrong Z depth");
             int probeCount = 5 * 5 * depth;
             require(((Integer) brickClass.getMethod("getShCoefficientsCount").invoke(brick))
-                            == probeCount * 12
+                            == probeCount * 27
                             && ((Integer) brickClass.getMethod("getRelocationOffsetsCount")
                                     .invoke(brick)) == probeCount * 3
                             && ((Integer) brickClass.getMethod("getValidityCount").invoke(brick))
@@ -1000,7 +1172,7 @@ public final class LightmapPluginVerifier {
             System.out.println("Discovered " + builderClass.getName());
             System.out.println("Compiled " + source.getPath() + " -> " + task.output(0).getPath());
             System.out.println(
-                    "Verified traversal, lights, lightmaps, probe bricks, probe metadata, CPU receiver assets, host caches, diagnostics, settings and dependencies");
+                    "Verified traversal, lights, lightmaps, probe bricks, probe metadata, GPU/CPU receiver assets, host caches, diagnostics, settings and dependencies");
         }
     }
 }

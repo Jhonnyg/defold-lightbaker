@@ -38,18 +38,21 @@ namespace
             << "\nBake options:\n"
             << "  --width N --height N --samples N --bounces N --padding N --seed N\n"
             << "  --denoise-iterations N --firefly-clamp F\n"
+            << "  --indirect-intensity F --indirect-saturation F\n"
             << "  --ambient r,g,b,intensity\n"
             << "  --directional dx,dy,dz,r,g,b,intensity\n"
             << "  --point x,y,z,r,g,b,intensity,range\n"
             << "  --spot x,y,z,dx,dy,dz,r,g,b,intensity,range,inner_deg,outer_deg\n"
             << "\nProbe options (GLB input; requests carry their own settings/lights):\n"
             << "  --bounds-min x,y,z --bounds-max x,y,z (--grid x,y,z | --spacing F)\n"
+            << "  --sh-order 1|2\n"
             << "  --margin F --minimum-clearance F --classification-rays N\n"
             << "  --backface-threshold F --relocate 0|1 --max-relocation F\n"
             << "  --relocation-attempts N\n"
             << "  --repair-iterations N --filter-iterations N --filter-strength F\n"
             << "  --variance-threshold F\n"
             << "  --samples N --bounces N --seed N --firefly-clamp F --preview-scale N\n"
+            << "  --indirect-intensity F --indirect-saturation F\n"
             << "  Probe bakes accept the same ambient/directional/point/spot options.\n"
             << "\nIf no lights are specified, a neutral ambient and directional preview rig is used.\n";
     }
@@ -341,6 +344,12 @@ namespace
                 return 2;
             else if (option == "--firefly-clamp" && !ParseFloat(value, &options.firefly_clamp))
                 return 2;
+            else if (option == "--indirect-intensity" &&
+                     !ParseFloat(value, &options.indirect_intensity))
+                return 2;
+            else if (option == "--indirect-saturation" &&
+                     !ParseFloat(value, &options.indirect_saturation))
+                return 2;
             else if (option == "--ambient" || option == "--directional" || option == "--point" || option == "--spot")
             {
                 lightbaker::Light light;
@@ -354,7 +363,8 @@ namespace
             else if (option != "--output" && option != "--preview" &&
                      option != "--width" && option != "--height" && option != "--samples" &&
                      option != "--bounces" && option != "--padding" && option != "--seed" &&
-                     option != "--denoise-iterations" && option != "--firefly-clamp")
+                     option != "--denoise-iterations" && option != "--firefly-clamp" &&
+                     option != "--indirect-intensity" && option != "--indirect-saturation")
             {
                 std::cerr << "unknown bake option: " << option << "\n";
                 return 2;
@@ -389,6 +399,8 @@ namespace
             << ",\"overlap_texels\":" << result.overlap_texels
             << ",\"traced_rays\":" << result.traced_rays
             << ",\"denoiser\":\"" << result.denoiser << "\""
+            << ",\"indirect_intensity\":" << options.indirect_intensity
+            << ",\"indirect_saturation\":" << options.indirect_saturation
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
         return 0;
     }
@@ -452,6 +464,13 @@ namespace
                 options.count_y = 0;
                 options.count_z = 0;
                 has_spacing = true;
+                has_request_override = true;
+            }
+            else if (option == "--sh-order")
+            {
+                if (!ParseUnsigned(value, &options.sh_order) ||
+                    (options.sh_order != 1 && options.sh_order != 2))
+                    return 2;
                 has_request_override = true;
             }
             else if (option == "--margin")
@@ -548,6 +567,18 @@ namespace
                     return 2;
                 has_request_override = true;
             }
+            else if (option == "--indirect-intensity")
+            {
+                if (!ParseFloat(value, &options.indirect_intensity))
+                    return 2;
+                has_request_override = true;
+            }
+            else if (option == "--indirect-saturation")
+            {
+                if (!ParseFloat(value, &options.indirect_saturation))
+                    return 2;
+                has_request_override = true;
+            }
             else if (option == "--ambient" || option == "--directional" ||
                      option == "--point" || option == "--spot")
             {
@@ -570,7 +601,10 @@ namespace
                      option != "--diagnostics" &&
                      option != "--samples" && option != "--bounces" &&
                      option != "--seed" && option != "--preview-scale" &&
-                     option != "--firefly-clamp" && option != "--spacing" &&
+                     option != "--sh-order" &&
+                     option != "--firefly-clamp" &&
+                     option != "--indirect-intensity" &&
+                     option != "--indirect-saturation" && option != "--spacing" &&
                      option != "--margin" && option != "--minimum-clearance" &&
                      option != "--classification-rays" &&
                      option != "--backface-threshold" && option != "--relocate" &&
@@ -658,7 +692,8 @@ namespace
             return 1;
         }
         std::cout
-            << "{\"status\":\"ok\",\"format_version\":1,\"sh_order\":1"
+            << "{\"status\":\"ok\",\"format_version\":1,\"sh_order\":"
+            << result.options.sh_order
             << ",\"triangles\":" << scene.triangles.size()
             << ",\"probes\":" << result.probes.size()
             << ",\"valid\":" << result.valid_probes
@@ -670,6 +705,8 @@ namespace
             << ",\"unrelocatable\":" << result.unrelocatable_probes
             << ",\"high_variance\":" << result.high_variance_probes
             << ",\"traced_rays\":" << result.traced_rays
+            << ",\"indirect_intensity\":" << result.options.indirect_intensity
+            << ",\"indirect_saturation\":" << result.options.indirect_saturation
             << ",\"output\":\"" << output_path << "\",\"preview\":\""
             << preview_path << "\",\"diagnostics\":\""
             << diagnostics_path << "\"}\n";
@@ -728,6 +765,8 @@ namespace
             << ",\"overlap_texels\":" << result.overlap_texels
             << ",\"traced_rays\":" << result.traced_rays
             << ",\"denoiser\":\"" << result.denoiser << "\""
+            << ",\"indirect_intensity\":" << options.indirect_intensity
+            << ",\"indirect_saturation\":" << options.indirect_saturation
             << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
         return 0;
     }

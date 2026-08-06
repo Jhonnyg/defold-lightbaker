@@ -250,6 +250,8 @@ namespace lightbaker
 
         int AppendFloat2Accessor(tinygltf::Model* model, const std::vector<float>& values)
         {
+            if (values.size() < 2 || values.size() % 2 != 0)
+                return -1;
             tinygltf::Buffer& buffer = model->buffers[0];
             const size_t offset = AlignBuffer(&buffer, 4);
             const unsigned char* bytes = reinterpret_cast<const unsigned char*>(values.data());
@@ -264,8 +266,23 @@ namespace lightbaker
             accessor.componentType = TINYGLTF_COMPONENT_TYPE_FLOAT;
             accessor.count = values.size() / 2;
             accessor.type = TINYGLTF_TYPE_VEC2;
-            accessor.minValues = {0.0, 0.0};
-            accessor.maxValues = {1.0, 1.0};
+            // Defold runs the Khronos glTF validator before importing a model.
+            // Accessor bounds must describe the observed values exactly; the
+            // normalized atlas domain [0,1] is not a valid substitute when
+            // padding means no vertex reaches an edge.
+            double minimum_u = values[0];
+            double minimum_v = values[1];
+            double maximum_u = values[0];
+            double maximum_v = values[1];
+            for (size_t index = 2; index < values.size(); index += 2)
+            {
+                minimum_u = std::min(minimum_u, static_cast<double>(values[index]));
+                minimum_v = std::min(minimum_v, static_cast<double>(values[index + 1]));
+                maximum_u = std::max(maximum_u, static_cast<double>(values[index]));
+                maximum_v = std::max(maximum_v, static_cast<double>(values[index + 1]));
+            }
+            accessor.minValues = {minimum_u, minimum_v};
+            accessor.maxValues = {maximum_u, maximum_v};
             model->accessors.push_back(accessor);
             return static_cast<int>(model->accessors.size() - 1);
         }

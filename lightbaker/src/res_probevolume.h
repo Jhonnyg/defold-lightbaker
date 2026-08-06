@@ -27,16 +27,24 @@ namespace dmLightbaker
     struct ProbeInterpolation
     {
         dmVMath::Vector4 m_SH[3];
+        dmVMath::Vector4 m_SHL2[3];
+        dmVMath::Vector4 m_SHL2Last;
+        uint32_t m_ShOrder;
         bool m_Inside;
         bool m_Fallback;
 
         ProbeInterpolation()
-        : m_Inside(false)
+        : m_ShOrder(1)
+        , m_Inside(false)
         , m_Fallback(false)
         {
             m_SH[0] = dmVMath::Vector4(0.0f);
             m_SH[1] = dmVMath::Vector4(0.0f);
             m_SH[2] = dmVMath::Vector4(0.0f);
+            m_SHL2[0] = dmVMath::Vector4(0.0f);
+            m_SHL2[1] = dmVMath::Vector4(0.0f);
+            m_SHL2[2] = dmVMath::Vector4(0.0f);
+            m_SHL2Last = dmVMath::Vector4(0.0f);
         }
     };
 
@@ -44,6 +52,14 @@ namespace dmLightbaker
             const ProbeVolumeResource* resource,
             const dmVMath::Vector3& world_position,
             ProbeInterpolation* result);
+
+    // PV-050 creates three regular RGBA32F grids for L1 and seven for L2.
+    // L2 adds RGB grids for coefficients 4..7 and one RGB grid for coefficient 8.
+    // The caller owns the returned buffers and must destroy or transfer them.
+    bool BuildProbeVolumeTextureBuffers(
+            const ProbeVolumeResource* resource,
+            dmBuffer::HBuffer buffers[7],
+            uint32_t* buffer_count);
 }
 
 #endif

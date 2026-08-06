@@ -76,8 +76,12 @@ namespace lightbaker
         const ProbeBakeOptions& options = result.options;
         stream << "{\n"
                << "  \"format_version\": 1,\n"
-               << "  \"sh_order\": 1,\n"
-               << "  \"sh_basis\": \"real_l1_color_major_l00_l1x_l1y_l1z\",\n"
+               << "  \"sh_order\": " << options.sh_order << ",\n"
+               << "  \"sh_basis\": \""
+               << (options.sh_order == 2
+                    ? "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2xx_minus_yy"
+                    : "real_l1_color_major_l00_l1x_l1y_l1z")
+               << "\",\n"
                << "  \"source_collection\": \"" << EscapeJson(source_collection) << "\",\n"
                << "  \"grid\": [" << options.count_x << ',' << options.count_y
                << ',' << options.count_z << "],\n"
@@ -98,6 +102,8 @@ namespace lightbaker
                << ", \"indirect_bounces\": " << options.bounces
                << ", \"random_seed\": " << options.seed
                << ", \"firefly_clamp\": " << options.firefly_clamp
+               << ", \"indirect_intensity\": " << options.indirect_intensity
+               << ", \"indirect_saturation\": " << options.indirect_saturation
                << ", \"traced_rays\": " << result.traced_rays << "},\n"
                << "  \"placement\": {\"boundary_margin\": " << options.boundary_margin
                << ", \"minimum_clearance\": " << options.minimum_clearance

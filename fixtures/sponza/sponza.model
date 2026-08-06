@@ -1,0 +1,152 @@
+mesh: "/main/sponza-avif-hi_lightmapped.glb"
+name: "Sponza"
+materials {
+  name: "material_0"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_00.png" }
+}
+materials {
+  name: "material_1"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_01.png" }
+}
+materials {
+  name: "material_2"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_02.png" }
+}
+materials {
+  name: "material_3"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_03.png" }
+}
+materials {
+  name: "material_4"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_04.png" }
+}
+materials {
+  name: "material_5"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_05.png" }
+}
+materials {
+  name: "material_6"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_06.png" }
+}
+materials {
+  name: "material_7"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_07.png" }
+}
+materials {
+  name: "material_8"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_08.png" }
+}
+materials {
+  name: "material_9"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_09.png" }
+}
+materials {
+  name: "material_10"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_10.png" }
+}
+materials {
+  name: "material_11"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_11.png" }
+}
+materials {
+  name: "material_12"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_12.png" }
+}
+materials {
+  name: "material_13"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_13.png" }
+}
+materials {
+  name: "material_14"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_14.png" }
+}
+materials {
+  name: "material_15"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_15.png" }
+}
+materials {
+  name: "material_16"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_16.png" }
+}
+materials {
+  name: "material_17"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_17.png" }
+}
+materials {
+  name: "material_18"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_18.png" }
+}
+materials {
+  name: "material_19"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_19.png" }
+}
+materials {
+  name: "material_20"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_20.png" }
+}
+materials {
+  name: "material_21"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_21.png" }
+}
+materials {
+  name: "material_22"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_22.png" }
+}
+materials {
+  name: "material_23"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_23.png" }
+}
+materials {
+  name: "material_24"
+  material: "/fixtures/sponza/sponza.material"
+  textures { sampler: "lightmap" texture: "/fixtures/sponza/sponza_lightmap_preview.png" }
+  textures { sampler: "base_color" texture: "/fixtures/sponza/base_color_24.png" }
+}

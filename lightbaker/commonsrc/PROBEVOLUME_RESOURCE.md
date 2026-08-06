@@ -14,12 +14,20 @@ authoring resource and `ProbeBakeRequest` aligned. It covers:
 - Explicit `grid_x/grid_y/grid_z` dimensions or `cell_spacing`.
 - Boundary margin, obstruction classification, and relocation.
 - Samples, additional diffuse bounces, deterministic seed, and firefly clamp.
+- Artistic indirect intensity and color-bleeding saturation.
+- SH order 1 (four coefficients/channel) or order 2 (nine/channel).
 - Invalid-probe repair, geometry-aware filtering, and variance warnings.
 
 Exactly one grid mode is valid: all three explicit dimensions with
 `cell_spacing = 0`, or zero explicit dimensions with positive spacing. Bounds
 must contain three finite values each. PV-021 performs these and the remaining
 numeric validations before creating a bake task.
+
+`indirect_intensity` and `indirect_saturation` apply the same artistic
+baked-light adjustment as their `.lightmap` counterparts before SH projection.
+Their neutral values are `1.0`. Matching the values between a lightmap and an
+overlapping probe volume keeps static surfaces and dynamic probe receivers
+visually coherent; changing either value requires rebaking the probe volume.
 
 ## Contributors
 
@@ -51,16 +59,33 @@ The runtime API is:
 local info = lightbaker.get_probe_volume("/level/room.probevolumec")
 local sample = lightbaker.sample_probe_volume(
     "/level/room.probevolumec", go.get_world_position())
--- sample.sh_r, sample.sh_g, sample.sh_b are L1 coefficient vectors.
+-- sample.sh_r, sample.sh_g, sample.sh_b contain coefficients 0..3.
+-- For L2, sample.sh_*_l2 contain 4..7 and sample.sh_l2_last.xyz
+-- contains coefficient 8 for RGB. sample.sh_order selects the layout.
 -- sample.inside and sample.fallback describe the lookup result.
 ```
 
-`lightbaker/assets/probe_volume_receiver.script` applies those vectors to
-`lightbaker/assets/probe_lit.material` each frame. Its model does not need
-lightmap UVs. `probe_params.z` controls display exposure and `probe_params.w`
-enables the material's ACES-style tone mapping; the reusable material defaults
-to 0.35 exposure with tone mapping enabled so HDR probe values do not clip in
-the default render pipeline. A `.probevolume` may also be attached to a game object as a
+`lightbaker/assets/probe_volume_receiver.script` applies those vectors to the
+Editor-safe `lightbaker/assets/probe_lit.material`. PV-050 makes the script
+switch to an L1 or L2 GPU material at runtime when the adapter supports shared
+RGBA32F 3D textures. L1 uses three grids; L2 uses seven, adding three grids for
+coefficients 4..7 and one RGB grid for coefficient 8. Keeping `sampler3D` out of the model's
+authored material also avoids the Defold 1.13.2 Editor preview reflection error
+for `GL_SAMPLER_3D`. At runtime the model binds those sampler units through its
+`texture1` onward overrides before activating the matching GPU
+material; a failed bind retains the CPU material. Each voxel stores one color
+channel's `[L00, L1x, L1y, L1z]` vector; the shader trilinearly samples the
+three grids at each fragment's world position and evaluates SH against its
+world normal. Grid texels are prepared through the existing validity- and
+relocation-aware sampler before upload. Set `prefer_gpu_sampling` to false for
+debug comparisons. If 3D textures or RGBA32F are unavailable—or texture
+creation fails—the script updates the original CPU-interpolated constants each
+frame. Its model does not need lightmap UVs. All probe materials output linear
+HDR lighting. `lightbaker/assets/hdr.render` draws the world into a float render
+target and applies exposure plus ACES tone mapping once with the bundled
+fullscreen model. Configure the default multiplier with `lightbaker.exposure`
+in `game.project`, or post `set_exposure` to `@render:` at runtime. A
+`.probevolume` may also be attached to a game object as a
 data-only component; this keeps the compiled metadata and bricks in the normal
 collection build graph without adding per-frame component behavior. Because
 Cut 2 stores bounds in collection-root space and emits an identity volume
@@ -88,11 +113,18 @@ operation runs Bob with normal Editor progress and cancellation, then publishes:
   count, invalid percentage, relocation statistics, elapsed bake time, cache
   hits, brick sizes, receiver sample, and estimated runtime memory.
 
-The first preview panel evaluates L1 SH using the selected ambient, axis, or
-custom-normal mode. In the scene editor, the descriptor draws its bounds and
-density grid. After a bake it also draws valid (green), relocated (cyan),
-repaired (blue), unusable (red), and high-variance (yellow) probes, plus a
-movable white receiver marker configured by the preview XYZ fields.
+The first preview panel evaluates the authored L1 or L2 SH using the selected ambient, axis, or
+custom-normal mode. In the scene editor, every usable baked probe is drawn with
+an SH-shaded sphere: each sphere vertex evaluates the complete irradiance using its surface
+normal, then applies the same 0.35-exposure ACES-style display mapping as the
+bundled global HDR pass. This exposes all represented directions at once and avoids the
+color quantization used by the earlier point preview. The white-rimmed receiver
+sphere uses the runtime's relocation-aware, validity-filtered interpolation and
+updates live when its XYZ fields change. The selected direction remains the
+normal used by the generated 2D preview and report. Bounds and the density grid
+are optional; diagnostic centers identify valid (green), relocated (cyan),
+repaired (blue), unusable (red), and high-variance (yellow) probes without
+replacing the larger irradiance spheres.
 
 An ordinary Editor build intentionally does not start an expensive bake. It
 packages the most recent explicit bake through `.probevolumec` and

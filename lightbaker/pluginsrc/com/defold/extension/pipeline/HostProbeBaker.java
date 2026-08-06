@@ -190,7 +190,7 @@ public final class HostProbeBaker {
         try {
             ProbeVolumeData volume = ProbeVolumeData.parseFrom(raw.volume);
             if (!volume.isInitialized() || volume.getFormatVersion() != 1
-                    || volume.getShOrder() != 1) {
+                    || (volume.getShOrder() != 1 && volume.getShOrder() != 2)) {
                 throw new IOException("unsupported format or SH order");
             }
             return new Result(volume, raw.preview, raw.diagnostics, cacheStatus, cacheKey, 0L);

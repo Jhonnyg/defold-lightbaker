@@ -38,6 +38,7 @@ $TOOL --bake build/input-lightmapped.glb \
     --preview build/lightmap.png \
     --width 1024 --height 1024 \
     --samples 32 --bounces 2 --padding 4 \
+    --indirect-intensity 1.5 --indirect-saturation 1.1 \
     --ambient 1,1,1,0.03 \
     --directional 0.4,-1,-0.2,1,0.95,0.9,1.5
 ```
@@ -45,6 +46,12 @@ $TOOL --bake build/input-lightmapped.glb \
 Run `$TOOL --help` for point/spot light syntax and post-processing controls.
 Commands print a machine-readable JSON summary and return non-zero for invalid
 UVs or failed bakes.
+
+The example runtime keeps these baked values linear. It selects
+`/lightbaker/assets/hdr.renderc`, renders the world into a float HDR target, and
+applies a single ACES tone-mapping pass at `lightbaker.exposure = 0.35`. Change
+exposure at runtime with
+`msg.post("@render:", "set_exposure", { exposure = value })`.
 
 PV-002 adds an initial host-side probe bake command. PV-003 writes its regular
 grid to the versioned `ProbeVolumeData` protobuf. The completed first cut uses
@@ -61,7 +68,7 @@ $TOOL --bake-probes fixtures/minimal/minimal.gltf \
     --preview build/minimal-probes.png \
     --diagnostics build/minimal-probes.json \
     --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
-    --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 \
+    --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 --sh-order 2 \
     --repair-iterations 4 --filter-iterations 1 --filter-strength 0.35
 ```
 
@@ -73,6 +80,9 @@ PV-021 through PV-032 complete Cut 2: Bob reuses Defold collection, model,
 material, texture, and light extraction, bakes independently cached Z bricks,
 emits `.probevolumec` metadata plus `.probebrickc` coefficient payloads, and
 ships native CPU interpolation with a reusable moving-model receiver shader.
+PV-055 adds optional L2 SH end to end. Set `sh_order: 2` in a `.probevolume`
+for nine coefficients per color channel; omit it or use `1` for the portable
+L1 default.
 
 ## Test scenes
 
@@ -83,8 +93,13 @@ ships native CPU interpolation with a reusable moving-model receiver shader.
   Defold's built-in logo to the `base_color` sampler,
   demonstrating that the runtime shader and LB-050 baker use the same explicit
   Defold texture assignment instead of an image embedded in the glTF.
-- `/main/main.collection` contains the larger Sponza integration scene. Its GLB
-  intentionally lacks `TEXCOORD_1`, making it the UV-generation stress case.
+- `/fixtures/sponza/sponza.collection` is the full Sponza integration fixture.
+  It uses the generated-UV copy of the high-resolution GLB, 25 external PNG
+  base-color assignments, four Defold light types, a denoised HDR lightmap,
+  an L2 probe grid, a moving white receiver, and the shared HDR display pass.
+  See `fixtures/sponza/README.md` for the two explicit bake actions.
+- `/main/main.collection` retains the original Sponza import scene. Its source
+  GLB intentionally lacks `TEXCOORD_1`, making it the UV-generation stress case.
 
 To view the baked minimal fixture, temporarily set the bootstrap collection in
 `game.project` to:
@@ -195,20 +210,24 @@ Build and verify the complete Bob bake path with:
 DYNAMO_HOME=/path/to/dynamo_home ./utils/test_pipeline_plugin.sh
 ```
 
-For a normal Bob application build, add each standalone `.lightmap` as a build
-input. The Cornell probe volume is attached as a data-only component, so its
-metadata and brick references are reachable from `game.project` automatically:
+The Cornell lightmap and probe volume are attached to identity-transform game
+objects as data-only components. Their metadata, atlas, and brick resources are
+therefore reachable from `game.project` during a normal Bob application build:
 
 ```sh
 java -jar "$DYNAMO_HOME/share/java/bob.jar" \
-  --build-input game.project \
-  --build-input fixtures/minimal/minimal.lightmap build
+  --build-input game.project build
 ```
 
 The 5×5×5 Cornell grid emits two four-layer/one-layer bricks.
 `lightbaker.sample_probe_volume()` interpolates their world-space L1 SH on the
 CPU and the reusable probe material combines the result with dynamic Defold
 lighting.
+
+PV-050 makes the reusable receiver prefer GPU sampling on adapters that expose
+3D RGBA32F textures. It uploads three shared coefficient volumes and evaluates
+L1 SH per fragment; unsupported adapters, texture-creation failures, or a
+receiver with `prefer_gpu_sampling` disabled retain the CPU path.
 
 ## Probe Volume Cut 3 Editor workflow
 
@@ -218,9 +237,12 @@ PV-040 through PV-045 are implemented as an explicit authoring workflow:
   collection before baking.
 - Open a `.probevolume` for typed collection, bounds/density, transport,
   placement/filtering, contributor, fallback, and preview settings.
-- The scene view draws bounds, the resolved lattice, five diagnostic probe
-  classes, and a configurable receiver marker. The form reports probe/brick
-  count and estimated runtime memory.
+- The scene view draws a tone-mapped irradiance field from the baked L1 SH,
+  plus bounds, an optional lattice, five optional diagnostic probe classes,
+  and a configurable receiver marker sampled with runtime-equivalent
+  interpolation. Changing Irradiance Direction or the receiver position updates
+  the scene immediately without rebaking. The form reports probe/brick count
+  and estimated runtime memory.
 - Right-click one or more descriptors and choose **Bake Probe Volume**. Bob's
   progress dialog supplies progress and cancellation. Errors appear in Build
   Errors or the Console.

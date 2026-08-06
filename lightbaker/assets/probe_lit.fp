@@ -13,28 +13,21 @@ uniform probe_uniforms
 {
     // x: 0 dynamic only, 1 probes only, 2 dynamic + probes.
     // y: 0 solid base_color, 1 tex0 multiplied by base_color.
-    // z: display exposure; values <= 0 retain the legacy 1.0 exposure.
-    // w: 0 linear output, 1 ACES-style filmic tone mapping.
+    // z/w are reserved. Exposure and tone mapping belong to the final HDR pass.
     vec4 probe_params;
     vec4 probe_sh_r;
     vec4 probe_sh_g;
     vec4 probe_sh_b;
+    vec4 probe_sh_r_l2;
+    vec4 probe_sh_g_l2;
+    vec4 probe_sh_b_l2;
+    // xyz: coefficient 8 for RGB; w: SH order.
+    vec4 probe_sh_l2_last;
     vec4 base_color;
 };
 
 #define MAX_LIGHT_COUNT 8
 #include "/builtins/materials/lighting.glsl"
-
-vec3 tone_map_aces(vec3 color)
-{
-    const float a = 2.51;
-    const float b = 0.03;
-    const float c = 2.43;
-    const float d = 0.59;
-    const float e = 0.14;
-    return clamp((color * (a * color + b)) /
-                 (color * (c * color + d) + e), 0.0, 1.0);
-}
 
 void main()
 {
@@ -47,10 +40,24 @@ void main()
         0.4886025119 * n.x,
         0.4886025119 * n.y,
         0.4886025119 * n.z);
-    vec3 probe_light = max(vec3(
+    vec3 probe_light = vec3(
         dot(probe_sh_r, sh_basis),
         dot(probe_sh_g, sh_basis),
-        dot(probe_sh_b, sh_basis)), vec3(0.0));
+        dot(probe_sh_b, sh_basis));
+    if (probe_sh_l2_last.w > 1.5)
+    {
+        vec4 sh_basis_l2 = vec4(
+            1.0925484306 * n.x * n.y,
+            1.0925484306 * n.y * n.z,
+            0.3153915653 * (3.0 * n.z * n.z - 1.0),
+            1.0925484306 * n.x * n.z);
+        float sh_basis_8 = 0.5462742153 * (n.x * n.x - n.y * n.y);
+        probe_light += vec3(
+            dot(probe_sh_r_l2, sh_basis_l2) + probe_sh_l2_last.x * sh_basis_8,
+            dot(probe_sh_g_l2, sh_basis_l2) + probe_sh_l2_last.y * sh_basis_8,
+            dot(probe_sh_b_l2, sh_basis_l2) + probe_sh_l2_last.z * sh_basis_8);
+    }
+    probe_light = max(probe_light, vec3(0.0));
 
     vec3 lighting = dynamic_light;
     if (probe_params.x > 1.5)
@@ -62,9 +69,5 @@ void main()
     if (probe_params.y > 0.5)
         albedo *= texture(tex0, var_texcoord0);
 
-    float exposure = probe_params.z > 0.0 ? probe_params.z : 1.0;
-    vec3 color = albedo.rgb * lighting * exposure;
-    if (probe_params.w > 0.5)
-        color = tone_map_aces(color);
-    out_fragColor = vec4(color, albedo.a);
+    out_fragColor = vec4(albedo.rgb * lighting, albedo.a);
 }

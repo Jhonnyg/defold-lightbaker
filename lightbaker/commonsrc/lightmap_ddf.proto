@@ -69,6 +69,12 @@ message LightmapBakeSettings
     // OIDN is unavailable or fails.
     optional uint32 denoise_iterations = 4 [default = 2];
     optional float firefly_clamp = 5 [default = 32.0];
+
+    // Artistic post-transport controls. Intensity 1 and saturation 1 preserve
+    // physically based diffuse-indirect illumination. Zero intensity removes
+    // it; zero saturation makes color bleeding neutral.
+    optional float indirect_intensity = 6 [default = 1.0];
+    optional float indirect_saturation = 7 [default = 1.0];
 }
 
 message MaterialOverride

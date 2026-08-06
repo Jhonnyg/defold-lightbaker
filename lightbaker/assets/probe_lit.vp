@@ -7,6 +7,7 @@ in highp mat4 mtx_world;
 in mediump mat4 mtx_normal;
 
 out highp vec4 var_position;
+out highp vec3 var_world_position;
 out mediump vec3 var_normal;
 out mediump vec3 var_world_normal;
 out mediump vec2 var_texcoord0;
@@ -23,6 +24,7 @@ void main()
     vec4 world_position = mtx_world * vec4(position.xyz, 1.0);
     vec4 view_position = mtx_view * world_position;
     var_position = view_position;
+    var_world_position = world_position.xyz;
     var_normal = normalize((mtx_normal * vec4(normal, 0.0)).xyz);
     // mtx_normal produces a view-space inverse-transpose normal. Defold's
     // camera view is rigid, so applying its inverse rotation recovers the

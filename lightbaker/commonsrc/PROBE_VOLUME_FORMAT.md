@@ -16,9 +16,8 @@ spherical-harmonic coefficients. Coefficients are color-major: all red
 coefficients, followed by green and blue. The coefficient count for each color
 is `(sh_order + 1)^2`.
 
-The completed first cut emits `sh_order = 1` and twelve coefficients. For each
-color channel the order is `[L00, L1x, L1y, L1z]`, using the orthonormal real
-basis
+L1 emits `sh_order = 1` and twelve coefficients. For each color channel the
+order is `[L00, L1x, L1y, L1z]`, using the orthonormal real basis
 
 ```
 Y00 = 0.2820947918
@@ -27,11 +26,28 @@ L1y = 0.4886025119 * world_direction.y
 L1z = 0.4886025119 * world_direction.z
 ```
 
-The stored coefficients are irradiance, not raw incoming radiance. The host
-projects uniformly distributed sphere samples, then applies the clamped-cosine
-convolution factors `pi` to L0 and `2*pi/3` to L1. Runtime evaluation uses the
-same basis with a world-space receiver normal. A direct sample is always
-evaluated; `max_bounces` is the number of additional diffuse-indirect bounces.
+The stored coefficients are normalized diffuse irradiance (`irradiance/pi`),
+not raw incoming radiance. Defold's diffuse materials multiply lighting
+directly by albedo, so this convention includes the Lambert `1/pi` term in the
+baked data and matches the surface-lightmap integrator. The host projects
+uniformly distributed sphere samples, then applies normalized clamped-cosine
+factors `1` to L0 and `2/3` to L1. Runtime evaluation uses the same basis with
+a world-space receiver normal. A direct sample is always evaluated;
+`max_bounces` is the number of additional diffuse-indirect bounces.
+
+PV-055 optionally emits `sh_order = 2` and twenty-seven coefficients. It
+appends `[L2xy, L2yz, L2zz, L2xz, L2xx-yy]` to every channel:
+
+```
+L2xy    = 1.0925484306 * x * y
+L2yz    = 1.0925484306 * y * z
+L2zz    = 0.3153915653 * (3*z*z - 1)
+L2xz    = 1.0925484306 * x * z
+L2xx-yy = 0.5462742153 * (x*x - y*y)
+```
+
+The L2 band uses the normalized clamped-cosine factor `1/4`. Consumers must
+reject unsupported orders rather than inferring a layout from byte length.
 
 PV-006 uses an Embree closest-point query for exact surface clearance and a
 deterministic spherical ray set for backface classification. A probe is inside
@@ -53,7 +69,7 @@ and strength are stored with the output for reproducibility.
 `sample_variance` is the unbiased variance of sampled incoming luminance at a
 probe (before lattice filtering). The output stores aggregate variance counts,
 and PV-012 writes the per-probe values to deterministic JSON. Its PNG preview
-contains four vertically stacked slice atlases in this order: ambient L1
+contains four vertically stacked slice atlases in this order: ambient SH
 irradiance, validity, relocation distance, and sample variance. If
 `--diagnostics` is omitted, the JSON path is derived from the binary output as
 `<output-stem>_diagnostics.json`.

@@ -42,7 +42,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
     private static final int RUNTIME_FORMAT_VERSION = 2;
     // Bob does not include extension builder bytecode in task signatures.
     // Bump this whenever bake-scene assembly or output semantics change.
-    private static final String PIPELINE_REVISION = "10-runtime-ddf-wire";
+    private static final String PIPELINE_REVISION = "12-indirect-art-controls";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -62,9 +62,11 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
             taskBuilder.addOutput(input.changeExt(atlasDiagnosticsSuffix(atlasIndex)));
         }
 
-        // Preserve ProtoBuilder behavior for collection and material-override
-        // resources, then add the source files that traversal itself reads.
-        createSubTasks(descriptor, taskBuilder);
+        // The collection is consumed as source data by SceneDiscovery. Do not
+        // create a compiled .collectionc dependency here: a .lightmap may
+        // itself be attached to that collection as a data-only component.
+        // Discovery plus the explicit material/model dependencies below track
+        // every source the bake consumes without introducing that cycle.
         for (IResource dependency : discovery.getDependencies()) {
             taskBuilder.addInput(dependency);
         }
@@ -210,6 +212,8 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
         LightmapBakeSettings bake = builder.getBake();
         requirePositive(resource, "Samples per texel", bake.getSamplesPerTexel());
         requireNonNegativeFinite(resource, "Firefly clamp", bake.getFireflyClamp());
+        requireNonNegativeFinite(resource, "Indirect intensity", bake.getIndirectIntensity());
+        requireNonNegativeFinite(resource, "Indirect saturation", bake.getIndirectSaturation());
 
     }
 

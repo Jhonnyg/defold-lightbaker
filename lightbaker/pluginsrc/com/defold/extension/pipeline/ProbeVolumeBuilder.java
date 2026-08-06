@@ -23,7 +23,7 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         outExt = ".probevolumec",
         isCacheble = true)
 public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Builder> {
-    private static final String PIPELINE_REVISION = "2-probe-bricks-f32-l1-ddf-wire";
+    private static final String PIPELINE_REVISION = "3-indirect-art-controls";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {

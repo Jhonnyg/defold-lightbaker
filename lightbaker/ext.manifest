@@ -3,4 +3,4 @@ name: LightbakerExt
 platforms:
     common:
         context:
-            symbols: ["ResourceTypeLightmapExt", "ResourceTypeProbeBrickExt", "ResourceTypeProbeVolumeExt", "ComponentTypeProbeVolumeExt"]
+            symbols: ["ResourceTypeLightmapExt", "ComponentTypeLightmapExt", "ResourceTypeProbeBrickExt", "ResourceTypeProbeVolumeExt", "ComponentTypeProbeVolumeExt"]

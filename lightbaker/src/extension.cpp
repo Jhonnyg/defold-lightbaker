@@ -202,7 +202,7 @@ static int SampleProbeVolumeLua(lua_State* L)
     if (!sampled)
         return luaL_error(L, "Invalid probe volume runtime data");
 
-    lua_createtable(L, 0, 5);
+    lua_createtable(L, 0, 10);
     lua_pushliteral(L, "sh_r");
     dmScript::PushVector4(L, interpolation.m_SH[0]);
     lua_settable(L, -3);
@@ -211,6 +211,21 @@ static int SampleProbeVolumeLua(lua_State* L)
     lua_settable(L, -3);
     lua_pushliteral(L, "sh_b");
     dmScript::PushVector4(L, interpolation.m_SH[2]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_r_l2");
+    dmScript::PushVector4(L, interpolation.m_SHL2[0]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_g_l2");
+    dmScript::PushVector4(L, interpolation.m_SHL2[1]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_b_l2");
+    dmScript::PushVector4(L, interpolation.m_SHL2[2]);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_l2_last");
+    dmScript::PushVector4(L, interpolation.m_SHL2Last);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_order");
+    lua_pushinteger(L, interpolation.m_ShOrder);
     lua_settable(L, -3);
     lua_pushliteral(L, "inside");
     lua_pushboolean(L, interpolation.m_Inside);
@@ -221,11 +236,76 @@ static int SampleProbeVolumeLua(lua_State* L)
     return 1;
 }
 
+static int GetProbeVolumeTextureData(lua_State* L)
+{
+    dmhash_t path = dmScript::CheckHashOrString(L, 1);
+    dmLightbaker::ProbeVolumeResource* resource = 0;
+    dmResource::Result load_result = dmResource::Get(
+            g_ResourceFactory, path, (void**) &resource);
+    if (load_result != dmResource::RESULT_OK)
+        return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+
+    dmBuffer::HBuffer buffers[7] = {};
+    uint32_t buffer_count = 0;
+    if (!dmLightbaker::BuildProbeVolumeTextureBuffers(
+            resource, buffers, &buffer_count))
+    {
+        dmResource::Release(g_ResourceFactory, resource);
+        return luaL_error(L, "Unable to create probe-volume texture data");
+    }
+
+    const dmLightbakerDDF::ProbeVolume* ddf = resource->m_DDF;
+    lua_createtable(L, 0, 12);
+    lua_pushliteral(L, "width");
+    lua_pushinteger(L, ddf->m_GridX);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "height");
+    lua_pushinteger(L, ddf->m_GridY);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "depth");
+    lua_pushinteger(L, ddf->m_GridZ);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "bounds_min");
+    PushFloat3(L, ddf->m_BoundsMin);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "bounds_max");
+    PushFloat3(L, ddf->m_BoundsMax);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "fallback_irradiance");
+    PushFloat3(L, ddf->m_FallbackIrradiance);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "intensity");
+    lua_pushnumber(L, ddf->m_Intensity);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "outside_mode");
+    lua_pushinteger(L, ddf->m_OutsideVolumeMode);
+    lua_settable(L, -3);
+    lua_pushliteral(L, "sh_order");
+    lua_pushinteger(L, ddf->m_ShOrder);
+    lua_settable(L, -3);
+
+    static const char* BUFFER_NAMES[7] = {
+        "coefficients_r", "coefficients_g", "coefficients_b",
+        "coefficients_r_l2", "coefficients_g_l2", "coefficients_b_l2",
+        "coefficients_l2_last"
+    };
+    for (uint32_t channel = 0; channel < buffer_count; ++channel)
+    {
+        lua_pushstring(L, BUFFER_NAMES[channel]);
+        dmScript::LuaHBuffer lua_buffer(buffers[channel], dmScript::OWNER_LUA);
+        dmScript::PushBuffer(L, lua_buffer);
+        lua_settable(L, -3);
+    }
+    dmResource::Release(g_ResourceFactory, resource);
+    return 1;
+}
+
 static const luaL_reg LIGHTBAKER_FUNCTIONS[] =
 {
     {"get", GetLightmap},
     {"get_probe_volume", GetProbeVolume},
     {"sample_probe_volume", SampleProbeVolumeLua},
+    {"get_probe_volume_texture_data", GetProbeVolumeTextureData},
     {0, 0}
 };
 

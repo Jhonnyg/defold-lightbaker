@@ -85,6 +85,17 @@ Lightmap UVs**, then point the model at the generated sibling
 padding. Applying the descriptor's `GENERATE_MISSING` and `REGENERATE_ALL`
 policies automatically during Bob assembly remains follow-up work.
 
+## Artistic indirect-light controls
+
+`bake.indirect_intensity` multiplies diffuse-indirect illumination without
+changing direct light. `1.0` preserves the physically based result, `0.0`
+removes bounced illumination, and values above one boost GI. The baker applies
+`bake.indirect_saturation` in linear space around indirect luminance: `0.0`
+removes color bleeding, `1.0` preserves it, and values above one exaggerate it.
+Both controls are applied after the ordinary firefly clamp, so intentional GI
+boosts are not silently capped. They affect the baked HDR atlas and therefore
+require a rebake.
+
 ## Compiled outputs
 
 Building a single-atlas `scene.lightmap` emits:
@@ -93,7 +104,11 @@ Building a single-atlas `scene.lightmap` emits:
   component paths, and per-model UV scale/offset values.
 - `scene_lightmap.texturec`, compiled from the baker's linear HDR output using
   Defold's normal texture pipeline.
-- `scene_lightmap_preview.png`, a tone-mapped image for Editor inspection.
+- `scene_lightmap_preview.png`, exposure-scaled HDR irradiance stored with a
+  reversible Reinhard encoding for Editor inspection. The bundled material
+  decodes it, applies albedo, and then runs ACES in the same order as runtime.
+  The runtime controller disables preview decoding after binding the compiled
+  HDR atlas. Legacy preview PNGs must be rebaked after this format change.
 - `scene_lightmap_diagnostics.json`, including triangle, covered-texel,
   overlap-texel, traced-ray, and selected denoiser information reported by the
   host baker.
@@ -117,6 +132,13 @@ updates dynamic model attributes only on the first render item, so multi-render-
 item components use a component-wide uniform fallback and remain correct but
 split their batches when transforms differ. The original `texture`, `width`,
 `height`, and `models` keys mirror atlas zero.
+
+A controller hash is a runtime lookup and does not itself make the resource
+reachable. Attach the source `.lightmap` to an identity-transform game object
+as a data-only component. Standalone Bob then follows and builds it from the
+collection graph. The Editor resource type instead republishes the metadata
+and all atlas textures from the most recent explicit **Bake Lightmaps** result,
+so an ordinary Build never starts a long bake unexpectedly.
 
 See `fixtures/minimal/minimal.lightmap` for a fixed-atlas example and
 `main/main.lightmap` for a texel-density Sponza configuration.

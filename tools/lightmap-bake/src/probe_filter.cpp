@@ -45,7 +45,7 @@ namespace lightbaker
         }
 
         void Average(const std::vector<const ProbeSample*>& neighbors,
-                     std::array<float, 12>* coefficients,
+                     ProbeSHCoefficients* coefficients,
                      float* variance)
         {
             coefficients->fill(0.0f);
@@ -53,7 +53,8 @@ namespace lightbaker
                 *variance = 0.0f;
             for (const ProbeSample* neighbor : neighbors)
             {
-                for (uint32_t coefficient = 0; coefficient < 12; ++coefficient)
+                for (uint32_t coefficient = 0;
+                     coefficient < PROBE_SH_MAX_COEFFICIENTS; ++coefficient)
                     (*coefficients)[coefficient] += neighbor->irradiance_sh[coefficient];
                 if (variance)
                     *variance += neighbor->sample_variance;
@@ -127,7 +128,7 @@ namespace lightbaker
                             ProbeSample& destination = result->probes[index];
                             Average(neighbors, &destination.irradiance_sh,
                                     &destination.sample_variance);
-                            destination.preview_irradiance = ProbeAmbientIrradianceL1(
+                            destination.preview_irradiance = ProbeAmbientIrradiance(
                                 destination.irradiance_sh);
                             destination.validity = ProbeValidity::Repaired;
                             ++repaired_this_iteration;
@@ -188,10 +189,11 @@ namespace lightbaker
                             }
                             if (neighbors.empty())
                                 continue;
-                            std::array<float, 12> average = {};
+                            ProbeSHCoefficients average = {};
                             Average(neighbors, &average, nullptr);
                             ProbeSample& destination = result->probes[index];
-                            for (uint32_t coefficient = 0; coefficient < 12; ++coefficient)
+                            for (uint32_t coefficient = 0;
+                                 coefficient < PROBE_SH_MAX_COEFFICIENTS; ++coefficient)
                             {
                                 destination.irradiance_sh[coefficient] =
                                     source[index].irradiance_sh[coefficient] *
@@ -200,7 +202,7 @@ namespace lightbaker
                             }
                             // Keep Monte Carlo variance untouched so the
                             // diagnostic remains a sampling-quality signal.
-                            destination.preview_irradiance = ProbeAmbientIrradianceL1(
+                            destination.preview_irradiance = ProbeAmbientIrradiance(
                                 destination.irradiance_sh);
                         }
                     }

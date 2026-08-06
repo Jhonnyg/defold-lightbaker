@@ -1,0 +1,7 @@
+mesh: "/builtins/assets/gltf/sphere.gltf"
+material: "/lightbaker/assets/probe_lit.material"
+textures: "/builtins/assets/images/logo/logo_blue_256.png"
+skeleton: ""
+animations: ""
+default_animation: ""
+name: "sponza_probe_receiver"

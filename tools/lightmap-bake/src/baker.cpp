@@ -18,6 +18,32 @@ namespace lightbaker
 {
     namespace
     {
+        // The Editor scene view cannot run the project's HDR render script.
+        // Store exposure-scaled irradiance in a reversible Reinhard encoding;
+        // the preview material decodes it, applies albedo, then runs the same
+        // ACES display transform as the runtime. This preserves the required
+        // lighting -> albedo -> tone-map order instead of tone-mapping the
+        // irradiance atlas too early.
+        constexpr float PREVIEW_EXPOSURE = 0.35f;
+
+        float EncodePreviewHdr(float value)
+        {
+            const float color = std::max(0.0f, value) * PREVIEW_EXPOSURE;
+            return color / (1.0f + color);
+        }
+
+        Vec3 AdjustIndirect(const Vec3& indirect, float intensity, float saturation)
+        {
+            if (intensity == 1.0f && saturation == 1.0f)
+            {
+                return indirect;
+            }
+            const float luminance = Luminance(indirect);
+            const Vec3 neutral = {luminance, luminance, luminance};
+            const Vec3 saturated = neutral + (indirect - neutral) * saturation;
+            return Clamp(saturated * intensity, 0.0f, FLT_MAX);
+        }
+
         struct GBufferPixel
         {
             Vec3 position;
@@ -217,6 +243,16 @@ namespace lightbaker
             *error = "width, height, and samples must be greater than zero";
             return false;
         }
+        if (!std::isfinite(options.firefly_clamp) ||
+            !std::isfinite(options.indirect_intensity) ||
+            !std::isfinite(options.indirect_saturation) ||
+            options.firefly_clamp < 0.0f ||
+            options.indirect_intensity < 0.0f ||
+            options.indirect_saturation < 0.0f)
+        {
+            *error = "firefly clamp and indirect controls must be finite and non-negative";
+            return false;
+        }
         SceneIntegrator integrator;
         if (!integrator.Build(scene, lights, error))
             return false;
@@ -262,11 +298,11 @@ namespace lightbaker
                         const GBufferPixel& pixel = gbuffer[index];
                         if (pixel.triangle < 0)
                             continue;
-                        Vec3 irradiance = integrator.EvaluateDirect(
+                        Vec3 direct = integrator.EvaluateDirect(
                             pixel.position, pixel.normal, epsilon, &ray_count);
+                        Vec3 indirect;
                         if (options.bounces > 0)
                         {
-                            Vec3 indirect;
                             IntegratorRng rng(options.seed ^ (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu));
                             for (uint32_t sample = 0; sample < options.samples; ++sample)
                             {
@@ -276,11 +312,19 @@ namespace lightbaker
                                     pixel.position + pixel.normal * epsilon, direction,
                                     options.bounces, epsilon, &rng, &ray_count);
                             }
-                            irradiance += indirect / static_cast<float>(options.samples);
+                            indirect = indirect / static_cast<float>(options.samples);
                         }
+                        Vec3 irradiance = direct + indirect;
                         const float luminance = Luminance(irradiance);
                         if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
-                            irradiance = irradiance * (options.firefly_clamp / luminance);
+                        {
+                            const float clamp_scale = options.firefly_clamp / luminance;
+                            direct = direct * clamp_scale;
+                            indirect = indirect * clamp_scale;
+                        }
+                        irradiance = direct + AdjustIndirect(
+                            indirect, options.indirect_intensity,
+                            options.indirect_saturation);
                         result->irradiance[index] = Clamp(irradiance, 0.0f, FLT_MAX);
                     }
                 }
@@ -315,10 +359,15 @@ namespace lightbaker
                     ProbeBakeResult* result,
                     std::string* error)
     {
-        if (options.samples == 0 || options.preview_scale == 0 ||
+        if (options.samples == 0 || (options.sh_order != 1 && options.sh_order != 2) ||
+            !std::isfinite(options.indirect_intensity) ||
+            !std::isfinite(options.indirect_saturation) ||
+            options.indirect_intensity < 0.0f ||
+            options.indirect_saturation < 0.0f ||
+            options.preview_scale == 0 ||
             options.preview_scale > 4096)
         {
-            *error = "probe samples must be positive and preview scale must be between 1 and 4096";
+            *error = "probe samples must be positive, SH order must be 1 or 2, indirect controls must be finite and non-negative, and preview scale must be between 1 and 4096";
             return false;
         }
         ProbeBakeOptions resolved_options;
@@ -415,17 +464,22 @@ namespace lightbaker
                             radiance = radiance *
                                 (resolved_options.firefly_clamp / luminance);
                         }
-                        AccumulateProbeRadianceL1(
+                        radiance = AdjustIndirect(
+                            radiance, resolved_options.indirect_intensity,
+                            resolved_options.indirect_saturation);
+                        AccumulateProbeRadiance(
                             direction, radiance, projection_weight,
+                            resolved_options.sh_order,
                             &probe.irradiance_sh);
                         const float clamped_luminance = Luminance(radiance);
                         const float delta = clamped_luminance - mean_luminance;
                         mean_luminance += delta / static_cast<float>(sample + 1);
                         luminance_m2 += delta * (clamped_luminance - mean_luminance);
                     }
-                    ConvolveProbeRadianceToIrradianceL1(&probe.irradiance_sh);
+                    ConvolveProbeRadianceToIrradiance(
+                        resolved_options.sh_order, &probe.irradiance_sh);
                     probe.preview_irradiance = Clamp(
-                        ProbeAmbientIrradianceL1(probe.irradiance_sh),
+                        ProbeAmbientIrradiance(probe.irradiance_sh),
                         0.0f, FLT_MAX);
                     probe.sample_variance = resolved_options.samples > 1
                         ? luminance_m2 / static_cast<float>(resolved_options.samples - 1)
@@ -516,11 +570,10 @@ namespace lightbaker
         for (size_t index = 0; index < result.irradiance.size(); ++index)
         {
             Vec3 color = result.irradiance[index];
-            color = {color.x / (1.0f + color.x), color.y / (1.0f + color.y), color.z / (1.0f + color.z)};
             color = {
-                std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
-                std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
-                std::pow(std::max(0.0f, color.z), 1.0f / 2.2f)
+                EncodePreviewHdr(color.x),
+                EncodePreviewHdr(color.y),
+                EncodePreviewHdr(color.z)
             };
             pixels[index * 4 + 0] = static_cast<uint8_t>(std::clamp(color.x * 255.0f, 0.0f, 255.0f));
             pixels[index * 4 + 1] = static_cast<uint8_t>(std::clamp(color.y * 255.0f, 0.0f, 255.0f));

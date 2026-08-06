@@ -22,6 +22,14 @@ embedded_instances {
   ""
 }
 embedded_instances {
+  id: "tone_mapping"
+  data: "components {\n"
+  "  id: \"model\"\n"
+  "  component: \"/lightbaker/assets/tone_mapping.model\"\n"
+  "}\n"
+  ""
+}
+embedded_instances {
   id: "camera"
   data: "embedded_components {\n"
   "  id: \"camera\"\n"
@@ -100,7 +108,7 @@ embedded_instances {
   "  component: \"/fixtures/minimal/probe_receiver.script\"\n"
   "  properties {\n"
   "    id: \"end_position\"\n"
-  "    value: \"1.25, 2.6, -2.0\"\n"
+  "    value: \"1.5, 2.6, -2.0\"\n"
   "    type: PROPERTY_TYPE_VECTOR3\n"
   "  }\n"
   "}\n"
@@ -115,7 +123,7 @@ embedded_instances {
   "}\n"
   ""
   position {
-    x: -1.3918
+    x: -1.592806
     y: 2.610157
     z: -2.085909
   }
@@ -124,6 +132,14 @@ embedded_instances {
     y: 0.6
     z: 0.6
   }
+}
+embedded_instances {
+  id: "lightmap_resource"
+  data: "components {\n"
+  "  id: \"lightmap\"\n"
+  "  component: \"/fixtures/minimal/minimal.lightmap\"\n"
+  "}\n"
+  ""
 }
 embedded_instances {
   id: "probe_volume"

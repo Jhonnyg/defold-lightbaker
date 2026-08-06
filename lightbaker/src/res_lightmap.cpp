@@ -1,6 +1,8 @@
 #include "res_lightmap.h"
 #include "runtime_ddf_compat.h"
 
+#include <dmsdk/gameobject/component.h>
+
 namespace dmLightbaker
 {
     static const RuntimeDDFScalarField LIGHTMAP_MODEL_SCALARS[] = {
@@ -157,10 +159,43 @@ namespace dmLightbaker
         return (ResourceResult) dmResource::SetupType(
                 context, type, 0, Preload, Create, 0, Destroy, Recreate);
     }
+
+    static dmGameObject::CreateResult LightmapComponentCreate(
+            const dmGameObject::ComponentCreateParams& params)
+    {
+        (void) params;
+        return dmGameObject::CREATE_RESULT_OK;
+    }
+
+    static dmGameObject::CreateResult LightmapComponentDestroy(
+            const dmGameObject::ComponentDestroyParams& params)
+    {
+        (void) params;
+        return dmGameObject::CREATE_RESULT_OK;
+    }
+
+    static dmGameObject::Result RegisterLightmapComponent(
+            const dmGameObject::ComponentTypeCreateCtx* context,
+            dmGameObject::HComponentType type)
+    {
+        (void) context;
+        dmGameObject::ComponentTypeSetCreateFn(type, LightmapComponentCreate);
+        dmGameObject::ComponentTypeSetDestroyFn(type, LightmapComponentDestroy);
+        return dmGameObject::RESULT_OK;
+    }
 }
 
 DM_DECLARE_RESOURCE_TYPE(
         ResourceTypeLightmapExt,
         "lightmapc",
         dmLightbaker::Register,
+        0);
+
+// A lightmap may be attached as a data-only game-object component. The Editor
+// build bridge then keeps its prebaked metadata and atlas textures reachable
+// from the collection while runtime assignment remains script-driven.
+DM_DECLARE_COMPONENT_TYPE(
+        ComponentTypeLightmapExt,
+        "lightmapc",
+        dmLightbaker::RegisterLightmapComponent,
         0);

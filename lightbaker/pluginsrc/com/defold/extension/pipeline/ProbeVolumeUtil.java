@@ -77,6 +77,11 @@ public final class ProbeVolumeUtil {
         }
 
         ProbeBakeSettings settings = descriptor.getSettings();
+        if (settings.getShOrder() != 1 && settings.getShOrder() != 2) {
+            throw error(owner, "SH order must be 1 (L1) or 2 (L2)");
+        }
+        requireNonNegativeFinite(owner, "Indirect intensity", settings.getIndirectIntensity());
+        requireNonNegativeFinite(owner, "Indirect saturation", settings.getIndirectSaturation());
         requireVector(owner, "bounds_min", settings.getBoundsMinCount(), 3);
         requireVector(owner, "bounds_max", settings.getBoundsMaxCount(), 3);
         float[] sourceMin = toArray(settings.getBoundsMinList());

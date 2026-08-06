@@ -1,0 +1,16 @@
+#version 140
+
+in highp vec4 position;
+in mediump vec2 texcoord0;
+out mediump vec2 var_texcoord0;
+
+void main()
+{
+    // Defold's built-in model quad lies in the local XZ plane. Map it to
+    // clip-space XY explicitly; using position directly collapses it to a
+    // horizontal line because every local Y coordinate is zero.
+    gl_Position = vec4(position.x, position.z, 0.0, 1.0);
+    // Render-target textures use the opposite vertical origin from this
+    // model quad's authored UVs.
+    var_texcoord0 = vec2(texcoord0.x, 1.0 - texcoord0.y);
+}

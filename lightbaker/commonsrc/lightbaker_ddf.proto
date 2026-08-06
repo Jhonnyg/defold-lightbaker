@@ -22,6 +22,11 @@ message BakeSettings
     optional uint32 random_seed = 7 [default = 1];
     optional uint32 denoise_iterations = 8 [default = 2];
     optional float firefly_clamp = 9 [default = 32.0];
+
+    // Artistic controls applied only to diffuse-indirect illumination after
+    // sampling and firefly clamping. Direct light is unchanged.
+    optional float indirect_intensity = 10 [default = 1.0];
+    optional float indirect_saturation = 11 [default = 1.0];
 }
 
 enum TextureFormat
@@ -221,6 +226,16 @@ message ProbeBakeSettings
     optional uint32 filter_iterations = 19 [default = 1];
     optional float filter_strength = 20 [default = 0.35];
     optional float variance_warning_threshold = 21 [default = 0.25];
+
+    // Diffuse irradiance SH quality tier. L1 stores four coefficients per
+    // color channel; L2 stores nine. L1 remains the portable default.
+    optional uint32 sh_order = 22 [default = 1];
+
+    // Artistic controls applied to incident baked illumination before SH
+    // projection. Match the lightmap descriptor values when static and dynamic
+    // receivers should share the same boosted GI response.
+    optional float indirect_intensity = 23 [default = 1.0];
+    optional float indirect_saturation = 24 [default = 1.0];
 }
 
 // Versioned Bob/editor-to-host request. It deliberately carries BakeScene so
@@ -253,7 +268,8 @@ message ProbeData
     optional ProbeValidity validity = 3 [default = PROBE_VALIDITY_UNKNOWN];
 
     // Cosine-convolved real SH irradiance coefficients in color-major order.
-    // L1 basis order is [L00, L1x, L1y, L1z] for red, green, then blue.
+    // L1 basis order is [L00, L1x, L1y, L1z]. L2 appends
+    // [L2xy, L2yz, L2zz, L2xz, L2xx-yy], color-major for red, green, blue.
     repeated float sh_coefficients = 4 [packed = true];
 
     // Classification at the nominal grid point. This remains inside/too-close

@@ -1,5 +1,9 @@
 package com.defold.extension.pipeline;
 
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -33,6 +37,8 @@ import com.dynamo.bob.fs.ResourceUtil;
 
 /** PV-026 through PV-029 brick requests, payload compilation, and metadata. */
 public final class ProbeVolumeAssembler {
+    private static final float PREVIEW_EXPOSURE = 0.35f;
+
     public static final class BrickOutput {
         private final ProbeBrick brick;
 
@@ -116,6 +122,8 @@ public final class ProbeVolumeAssembler {
             ProbeVolumeDesc descriptor,
             ProbeVolumeUtil.ResolvedGrid grid,
             BakeScene scene) throws IOException, CompileExceptionError {
+        int shOrder = descriptor.getSettings().getShOrder();
+        ProbeCoefficientFormat coefficientFormat = coefficientFormat(shOrder);
         List<BrickOutput> brickOutputs = new ArrayList<>();
         List<BrickDiagnostic> diagnostics = new ArrayList<>();
         ProbeVolume.Builder runtime = ProbeVolume.newBuilder()
@@ -129,9 +137,8 @@ public final class ProbeVolumeAssembler {
                 .addAllSpacing(floats(grid.spacing))
                 .addAllVolumeTransform(floats(identity()))
                 .setBrickDepth(ProbeVolumeUtil.BRICK_DEPTH)
-                .setCoefficientFormat(
-                        ProbeCoefficientFormat.PROBE_COEFFICIENT_FORMAT_FLOAT32_L1)
-                .setShOrder(1);
+                .setCoefficientFormat(coefficientFormat)
+                .setShOrder(shOrder);
 
         ProbeRuntimeSettings authorRuntime = descriptor.getRuntime();
         if (authorRuntime.getFallbackIrradianceCount() == 3) {
@@ -160,7 +167,7 @@ public final class ProbeVolumeAssembler {
                     .build();
             HostProbeBaker.Result baked = HostProbeBaker.bake(project, owner, request);
             ProbeVolumeData host = baked.getVolume();
-            validateHostBrick(owner, host, grid.gridX, grid.gridY, requestGridZ);
+            validateHostBrick(owner, host, grid.gridX, grid.gridY, requestGridZ, shOrder);
 
             int cropStart = outputStartZ - requestStartZ;
             ProbeBrick.Builder payload = ProbeBrick.newBuilder()
@@ -170,9 +177,8 @@ public final class ProbeVolumeAssembler {
                     .setGridX(grid.gridX)
                     .setGridY(grid.gridY)
                     .setGridZ(outputGridZ)
-                    .setShOrder(1)
-                    .setCoefficientFormat(
-                            ProbeCoefficientFormat.PROBE_COEFFICIENT_FORMAT_FLOAT32_L1);
+                    .setShOrder(shOrder)
+                    .setCoefficientFormat(coefficientFormat);
             BrickDiagnostic diagnostic = new BrickDiagnostic();
             diagnostic.index = brickIndex;
             diagnostic.startZ = outputStartZ;
@@ -272,7 +278,8 @@ public final class ProbeVolumeAssembler {
             ProbeVolumeData host,
             int gridX,
             int gridY,
-            int gridZ) throws CompileExceptionError {
+            int gridZ,
+            int shOrder) throws CompileExceptionError {
         int expected = gridX * gridY * gridZ;
         if (host.getGridX() != gridX || host.getGridY() != gridY
                 || host.getGridZ() != gridZ || host.getProbesCount() != expected) {
@@ -280,11 +287,15 @@ public final class ProbeVolumeAssembler {
                     "Host probe brick topology does not match the requested grid");
         }
         for (ProbeData probe : host.getProbesList()) {
-            if (probe.getShCoefficientsCount() != 12
+            if (probe.getShCoefficientsCount() != coefficientCount(shOrder)
                     || probe.getRelocationOffsetCount() != 3) {
                 throw new CompileExceptionError(owner, 0,
-                        "Host probe brick contains malformed L1 or relocation data");
+                        "Host probe brick contains malformed SH or relocation data");
             }
+        }
+        if (host.getShOrder() != shOrder) {
+            throw new CompileExceptionError(owner, 0,
+                    "Host probe brick SH order does not match the descriptor");
         }
     }
 
@@ -344,6 +355,8 @@ public final class ProbeVolumeAssembler {
         StringBuilder json = new StringBuilder();
         json.append("{\n  \"status\": \"ok\",\n")
                 .append("  \"format_version\": 1,\n")
+                .append("  \"sh_order\": ").append(descriptor.getSettings().getShOrder())
+                .append(",\n")
                 .append("  \"source_collection\": \"")
                 .append(escape(descriptor.getCollection())).append("\",\n")
                 .append("  \"grid\": [").append(grid.gridX).append(',')
@@ -394,7 +407,8 @@ public final class ProbeVolumeAssembler {
             ProbeDiagnosticEntry entry = probes.get(index);
             ProbeData probe = entry.probe;
             float[] preview = scaleIrradiance(
-                    evaluatePreview(descriptor.getEditor(), probe.getShCoefficientsList()),
+                    evaluatePreview(descriptor.getEditor(), probe.getShCoefficientsList(),
+                            descriptor.getSettings().getShOrder()),
                     descriptor.getRuntime().getIntensity());
             json.append("    {\"index\": ").append(entry.index)
                     .append(", \"grid_position\": ")
@@ -452,7 +466,8 @@ public final class ProbeVolumeAssembler {
                     int argb = previewArgb(scaleIrradiance(
                             evaluatePreview(
                                     descriptor.getEditor(),
-                                    entry.probe.getShCoefficientsList()),
+                                    entry.probe.getShCoefficientsList(),
+                                    descriptor.getSettings().getShOrder()),
                             descriptor.getRuntime().getIntensity()));
                     int tileX = (entry.z * grid.gridX + entry.x) * scale;
                     int tileY = (grid.gridY - 1 - entry.y) * scale;
@@ -463,8 +478,9 @@ public final class ProbeVolumeAssembler {
                     }
                 }
             }
+            BufferedImage annotated = annotatePreview(output, descriptor);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            if (!ImageIO.write(output, "png", bytes)) {
+            if (!ImageIO.write(annotated, "png", bytes)) {
                 throw new IOException("PNG writer is unavailable");
             }
             return bytes.toByteArray();
@@ -472,6 +488,59 @@ public final class ProbeVolumeAssembler {
             throw new CompileExceptionError(owner, 0,
                     "Unable to assemble probe preview: " + exception.getMessage(), exception);
         }
+    }
+
+    private static BufferedImage annotatePreview(
+            BufferedImage source,
+            ProbeVolumeDesc descriptor) {
+        String direction = previewDirectionName(
+                descriptor.getEditor().getPreviewDirection()).replace('_', ' ');
+        String[] labels = {
+            "Irradiance - " + direction + ", exposure 0.35 (Z slices left -> right)",
+            "Validity - green valid, cyan relocated, blue repaired, red unusable",
+            "Relocation distance - brighter means farther from the nominal grid",
+            "Sample variance - warmer means noisier"
+        };
+        int margin = 14;
+        int headerHeight = 26;
+        int panelGap = 10;
+        int panelHeight = source.getHeight() / labels.length;
+        int width = Math.max(source.getWidth() + margin * 2, 680);
+        int height = margin * 2
+                + labels.length * (headerHeight + panelHeight)
+                + (labels.length - 1) * panelGap;
+        int panelX = (width - source.getWidth()) / 2;
+        BufferedImage annotated = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = annotated.createGraphics();
+        try {
+            graphics.setColor(new Color(31, 35, 42));
+            graphics.fillRect(0, 0, width, height);
+            graphics.setRenderingHint(
+                    RenderingHints.KEY_TEXT_ANTIALIASING,
+                    RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+            int y = margin;
+            for (int panel = 0; panel < labels.length; panel++) {
+                graphics.setColor(new Color(225, 230, 238));
+                graphics.drawString(labels[panel], margin, y + 18);
+                int imageY = y + headerHeight;
+                graphics.drawImage(
+                        source,
+                        panelX, imageY,
+                        panelX + source.getWidth(), imageY + panelHeight,
+                        0, panel * panelHeight,
+                        source.getWidth(), (panel + 1) * panelHeight,
+                        null);
+                graphics.setColor(new Color(105, 115, 130));
+                graphics.drawRect(
+                        panelX - 1, imageY - 1,
+                        source.getWidth() + 1, panelHeight + 1);
+                y = imageY + panelHeight + panelGap;
+            }
+        } finally {
+            graphics.dispose();
+        }
+        return annotated;
     }
 
     private static int previewArgb(float[] value) {
@@ -482,24 +551,42 @@ public final class ProbeVolumeAssembler {
     }
 
     private static int previewChannel(float value) {
-        float nonNegative = Math.max(0.0f, value);
-        float mapped = nonNegative / (1.0f + nonNegative);
+        float exposed = Math.max(0.0f, value * PREVIEW_EXPOSURE);
+        float numerator = exposed * (2.51f * exposed + 0.03f);
+        float denominator = exposed * (2.43f * exposed + 0.59f) + 0.14f;
+        float mapped = Math.max(0.0f, Math.min(1.0f, numerator / denominator));
         float srgb = (float) Math.pow(mapped, 1.0 / 2.2);
         return Math.max(0, Math.min(255, Math.round(srgb * 255.0f)));
     }
 
-    private static float[] evaluatePreview(ProbeEditorSettings editor, List<Float> coefficients) {
+    private static float[] evaluatePreview(
+            ProbeEditorSettings editor, List<Float> coefficients, int shOrder) {
         float[] normal = previewNormal(editor);
         float y00 = 0.28209479177387814f;
         float y1 = 0.48860251190291992f;
-        float[] basis = editor.getPreviewDirection()
-                == ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_AMBIENT
-                ? new float[] {y00, 0.0f, 0.0f, 0.0f}
-                : new float[] {y00, y1 * normal[0], y1 * normal[1], y1 * normal[2]};
+        float[] basis = new float[coefficientCountPerChannel(shOrder)];
+        basis[0] = y00;
+        if (editor.getPreviewDirection()
+                != ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_AMBIENT) {
+            basis[1] = y1 * normal[0];
+            basis[2] = y1 * normal[1];
+            basis[3] = y1 * normal[2];
+            if (shOrder == 2) {
+                float x = normal[0];
+                float y = normal[1];
+                float z = normal[2];
+                basis[4] = 1.0925484305920792f * x * y;
+                basis[5] = 1.0925484305920792f * y * z;
+                basis[6] = 0.31539156525252005f * (3.0f * z * z - 1.0f);
+                basis[7] = 1.0925484305920792f * x * z;
+                basis[8] = 0.5462742152960396f * (x * x - y * y);
+            }
+        }
         float[] result = new float[3];
+        int channelWidth = basis.length;
         for (int channel = 0; channel < 3; channel++) {
-            for (int coefficient = 0; coefficient < 4; coefficient++) {
-                result[channel] += coefficients.get(channel * 4 + coefficient)
+            for (int coefficient = 0; coefficient < channelWidth; coefficient++) {
+                result[channel] += coefficients.get(channel * channelWidth + coefficient)
                         * basis[coefficient];
             }
             result[channel] = Math.max(0.0f, result[channel]);
@@ -557,7 +644,9 @@ public final class ProbeVolumeAssembler {
                 == ProbeOutsideVolumeMode.PROBE_OUTSIDE_VOLUME_MODE_FALLBACK) {
             return receiverFallback(descriptor);
         }
-        float[] coefficients = new float[12];
+        int shOrder = descriptor.getSettings().getShOrder();
+        int coefficientCount = coefficientCount(shOrder);
+        float[] coefficients = new float[coefficientCount];
         float totalWeight = 0.0f;
         float[] axis = new float[3];
         int[] cell = new int[3];
@@ -584,7 +673,7 @@ public final class ProbeVolumeAssembler {
                     float weight = (dx == 0 ? 1.0f - axis[0] : axis[0])
                             * (dy == 0 ? 1.0f - axis[1] : axis[1])
                             * (dz == 0 ? 1.0f - axis[2] : axis[2]);
-                    for (int c = 0; c < 12; c++) {
+                    for (int c = 0; c < coefficientCount; c++) {
                         coefficients[c] += probe.getShCoefficients(c) * weight;
                     }
                     totalWeight += weight;
@@ -594,12 +683,12 @@ public final class ProbeVolumeAssembler {
         if (!(totalWeight > 0.0f)) {
             return receiverFallback(descriptor);
         }
-        List<Float> normalized = new ArrayList<>(12);
+        List<Float> normalized = new ArrayList<>(coefficientCount);
         for (float coefficient : coefficients) {
             normalized.add(coefficient / totalWeight);
         }
         return scaleIrradiance(
-                evaluatePreview(descriptor.getEditor(), normalized),
+                evaluatePreview(descriptor.getEditor(), normalized, shOrder),
                 descriptor.getRuntime().getIntensity());
     }
 
@@ -624,6 +713,20 @@ public final class ProbeVolumeAssembler {
         return validity == ProbeValidity.PROBE_VALIDITY_VALID
                 || validity == ProbeValidity.PROBE_VALIDITY_RELOCATED
                 || validity == ProbeValidity.PROBE_VALIDITY_REPAIRED;
+    }
+
+    private static int coefficientCountPerChannel(int shOrder) {
+        return (shOrder + 1) * (shOrder + 1);
+    }
+
+    private static int coefficientCount(int shOrder) {
+        return coefficientCountPerChannel(shOrder) * 3;
+    }
+
+    private static ProbeCoefficientFormat coefficientFormat(int shOrder) {
+        return shOrder == 2
+                ? ProbeCoefficientFormat.PROBE_COEFFICIENT_FORMAT_FLOAT32_L2
+                : ProbeCoefficientFormat.PROBE_COEFFICIENT_FORMAT_FLOAT32_L1;
     }
 
     private static float[] gridPosition(

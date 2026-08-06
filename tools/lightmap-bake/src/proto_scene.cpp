@@ -1,5 +1,7 @@
 #include "proto_scene.h"
 
+#include "probe_sh.h"
+
 #include "lightbaker_ddf.pb.h"
 
 #include <google/protobuf/text_format.h>
@@ -169,6 +171,18 @@ namespace lightbaker
             options->seed = settings.random_seed();
             options->denoise_iterations = settings.denoise_iterations();
             options->firefly_clamp = settings.firefly_clamp();
+            options->indirect_intensity = settings.indirect_intensity();
+            options->indirect_saturation = settings.indirect_saturation();
+            if (!std::isfinite(options->firefly_clamp) ||
+                !std::isfinite(options->indirect_intensity) ||
+                !std::isfinite(options->indirect_saturation) ||
+                options->firefly_clamp < 0.0f ||
+                options->indirect_intensity < 0.0f ||
+                options->indirect_saturation < 0.0f)
+            {
+                *error = "BakeScene firefly clamp and indirect controls must be finite and non-negative";
+                return false;
+            }
         }
 
         scene->textures.clear();
@@ -443,6 +457,8 @@ namespace lightbaker
         options->bounces = settings.max_bounces();
         options->seed = settings.random_seed();
         options->firefly_clamp = settings.firefly_clamp();
+        options->indirect_intensity = settings.indirect_intensity();
+        options->indirect_saturation = settings.indirect_saturation();
         options->cell_spacing = settings.cell_spacing();
         options->boundary_margin = settings.boundary_margin();
         options->minimum_clearance = settings.minimum_clearance();
@@ -455,7 +471,12 @@ namespace lightbaker
         options->filter_iterations = settings.filter_iterations();
         options->filter_strength = settings.filter_strength();
         options->variance_warning_threshold = settings.variance_warning_threshold();
+        options->sh_order = settings.sh_order();
         if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f ||
+            !std::isfinite(options->indirect_intensity) ||
+            !std::isfinite(options->indirect_saturation) ||
+            options->indirect_intensity < 0.0f ||
+            options->indirect_saturation < 0.0f ||
             !std::isfinite(options->cell_spacing) ||
             !std::isfinite(options->boundary_margin) ||
             !std::isfinite(options->minimum_clearance) ||
@@ -495,7 +516,7 @@ namespace lightbaker
         output.set_grid_x(result.options.count_x);
         output.set_grid_y(result.options.count_y);
         output.set_grid_z(result.options.count_z);
-        output.set_sh_order(1);
+        output.set_sh_order(result.options.sh_order);
         output.set_traced_rays(result.traced_rays);
         output.set_samples_per_probe(result.options.samples);
         output.set_max_bounces(result.options.bounces);
@@ -541,8 +562,19 @@ namespace lightbaker
             probe->add_relocation_offset(sample.relocation_offset.z);
             probe->set_validity(convert_validity(sample.validity));
             probe->set_initial_validity(convert_validity(sample.initial_validity));
-            for (float coefficient : sample.irradiance_sh)
-                probe->add_sh_coefficients(coefficient);
+            const uint32_t coefficient_count = ProbeSHCoefficientCount(
+                result.options.sh_order);
+            for (uint32_t channel = 0; channel < 3; ++channel)
+            {
+                const uint32_t offset = channel *
+                    PROBE_SH_MAX_COEFFICIENTS_PER_CHANNEL;
+                for (uint32_t coefficient = 0;
+                     coefficient < coefficient_count; ++coefficient)
+                {
+                    probe->add_sh_coefficients(
+                        sample.irradiance_sh[offset + coefficient]);
+                }
+            }
             probe->set_sample_variance(sample.sample_variance);
         }
         dmLightbakerDDF::ProbeDiagnostic* diagnostic = output.add_diagnostics();
@@ -579,9 +611,10 @@ namespace lightbaker
             "Direct surface lighting and emissive radiance were sampled for every usable probe");
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
-        diagnostic->set_code("PV009_L1_SH");
-        diagnostic->set_message(
-            "Stored cosine-convolved L1 irradiance as RGB [L00,L1x,L1y,L1z]");
+        diagnostic->set_code(result.options.sh_order == 2 ? "PV055_L2_SH" : "PV009_L1_SH");
+        diagnostic->set_message(result.options.sh_order == 2
+            ? "Stored cosine-convolved L2 irradiance as 9 coefficients per RGB channel"
+            : "Stored cosine-convolved L1 irradiance as RGB [L00,L1x,L1y,L1z]");
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV010_INDIRECT_BOUNCES");
@@ -634,7 +667,8 @@ namespace lightbaker
         if (input.grid_x() == 0 || input.grid_y() == 0 || input.grid_z() == 0 ||
             input.grid_x() > MAX_PROBES / input.grid_y() ||
             static_cast<uint64_t>(input.grid_x()) * input.grid_y() >
-                MAX_PROBES / input.grid_z() || input.sh_order() > 3)
+                MAX_PROBES / input.grid_z() ||
+            (input.sh_order() != 1 && input.sh_order() != 2))
         {
             *error = "ProbeVolumeData grid or SH order exceeds supported limits: " + path;
             return false;

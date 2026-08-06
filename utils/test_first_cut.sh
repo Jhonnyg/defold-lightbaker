@@ -72,6 +72,25 @@ echo "${DISABLED_DIAGNOSTICS}" | grep -F '"denoiser":"disabled"' >/dev/null
 cmp "${TEST_DIR}/first.hdr" "${TEST_DIR}/second.hdr"
 cmp "${TEST_DIR}/first.png" "${TEST_DIR}/second.png"
 
+# Artistic GI controls must affect bounced illumination while retaining the
+# deterministic direct/indirect transport path.
+BOOSTED_DIAGNOSTICS="$("${TOOL}" --bake "${GENERATED}" \
+    --output "${TEST_DIR}/boosted.hdr" \
+    --preview "${TEST_DIR}/boosted.png" \
+    --width 128 --height 128 --samples 4 --bounces 2 --padding 4 \
+    --seed 1337 --denoise-iterations 1 --firefly-clamp 8 \
+    --indirect-intensity 2 --indirect-saturation 1.25 \
+    --ambient 1,1,1,0.03 \
+    --directional 0.4,-1,-0.2,1,0.95,0.9,1.0 \
+    --point 0,2.5,-1.25,1,0.92,0.8,3,8 \
+    --spot 0,2.8,-1.5,0,-1,0,0.7,0.8,1,2,8,25,50)"
+echo "${BOOSTED_DIAGNOSTICS}" | grep -F '"indirect_intensity":2' >/dev/null
+echo "${BOOSTED_DIAGNOSTICS}" | grep -F '"indirect_saturation":1.25' >/dev/null
+if cmp -s "${TEST_DIR}/first.hdr" "${TEST_DIR}/boosted.hdr"; then
+    echo "Indirect artistic controls did not change the baked HDR output" >&2
+    exit 1
+fi
+
 bake_probes() {
     local stem="$1"
     "${TOOL}" --bake-probes "${FIXTURE}" \
@@ -92,6 +111,21 @@ echo "${PROBE_DIAGNOSTICS}" | grep -F '"repaired":2' >/dev/null
 bake_probes probes-second >/dev/null
 cmp "${TEST_DIR}/probes-first.probevol" "${TEST_DIR}/probes-second.probevol"
 cmp "${TEST_DIR}/probes-first.png" "${TEST_DIR}/probes-second.png"
+
+BOOSTED_PROBE_DIAGNOSTICS="$("${TOOL}" --bake-probes "${FIXTURE}" \
+    --output "${TEST_DIR}/probes-boosted.probevol" \
+    --preview "${TEST_DIR}/probes-boosted.png" \
+    --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
+    --grid 5,5,5 --samples 8 --bounces 2 --seed 1337 \
+    --indirect-intensity 2 --indirect-saturation 1.25 \
+    --ambient 1,1,1,0.03 \
+    --point -0.069322,3.280913,-1.976472,1,1,0.7019608,3,8)"
+echo "${BOOSTED_PROBE_DIAGNOSTICS}" | grep -F '"indirect_intensity":2' >/dev/null
+echo "${BOOSTED_PROBE_DIAGNOSTICS}" | grep -F '"indirect_saturation":1.25' >/dev/null
+if cmp -s "${TEST_DIR}/probes-first.probevol" "${TEST_DIR}/probes-boosted.probevol"; then
+    echo "Indirect artistic controls did not change the probe coefficients" >&2
+    exit 1
+fi
 cmp "${TEST_DIR}/probes-first_diagnostics.json" "${TEST_DIR}/probes-second_diagnostics.json"
 grep -F '"sh_basis": "real_l1_color_major_l00_l1x_l1y_l1z"' \
     "${TEST_DIR}/probes-first_diagnostics.json" >/dev/null
@@ -101,6 +135,21 @@ grep -F '"preview_panels": ["irradiance","validity","relocation_distance","sampl
     "${TEST_DIR}/probes-first_diagnostics.json" >/dev/null
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/probes-first.probevol" \
     | grep -F '"grid":[5,5,5],"sh_order":1,"probes":125' >/dev/null
+
+# PV-055 keeps L1 as the default but supports an explicit nine-coefficient
+# per-channel L2 projection for stronger directional fidelity.
+L2_DIAGNOSTICS="$("${TOOL}" --bake-probes "${FIXTURE}" \
+    --output "${TEST_DIR}/probes-l2.probevol" \
+    --preview "${TEST_DIR}/probes-l2.png" \
+    --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
+    --grid 2,2,2 --sh-order 2 --samples 4 --bounces 1 --seed 1337 \
+    --ambient 1,1,1,0.03 \
+    --point -0.069322,3.280913,-1.976472,1,1,0.7019608,3,8)"
+echo "${L2_DIAGNOSTICS}" | grep -F '"sh_order":2' >/dev/null
+"${TOOL}" --inspect-probe-volume "${TEST_DIR}/probes-l2.probevol" \
+    | grep -F '"grid":[2,2,2],"sh_order":2,"probes":8' >/dev/null
+grep -F '"sh_basis": "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2xx_minus_yy"' \
+    "${TEST_DIR}/probes-l2_diagnostics.json" >/dev/null
 
 # PV-003 request parsing and PV-004's UV-independent integrator are covered by
 # a text-format request whose only mesh deliberately omits lightmap_uv.

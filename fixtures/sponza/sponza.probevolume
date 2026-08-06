@@ -1,0 +1,41 @@
+format_version: 1
+collection: "/fixtures/sponza/sponza.collection"
+settings {
+  bounds_min: -12.5
+  bounds_min: 0.25
+  bounds_min: -7.5
+  bounds_max: 12.5
+  bounds_max: 9.75
+  bounds_max: 7.5
+  grid_x: 15
+  grid_y: 7
+  grid_z: 10
+  samples_per_probe: 96
+  max_bounces: 3
+  random_seed: 11
+  boundary_margin: 0.2
+  sh_order: 2
+  indirect_intensity: 2.0
+  indirect_saturation: 1.15
+}
+include_component_paths: "/sponza#model"
+exclude_component_paths: "/probe_receiver#model"
+exclude_component_paths: "/tone_mapping#model"
+runtime {
+  fallback_irradiance: 0.02
+  fallback_irradiance: 0.02
+  fallback_irradiance: 0.02
+  outside_volume_mode: PROBE_OUTSIDE_VOLUME_MODE_CLAMP_TO_EDGE
+}
+editor {
+  show_grid: false
+  show_probe_diagnostics: false
+  preview_normal: 0.0
+  preview_normal: 1.0
+  preview_normal: 0.0
+  receiver_preview_position: -8.5
+  receiver_preview_position: 2.0
+  receiver_preview_position: 5.5
+  probe_point_size: 3.5
+  receiver_point_size: 10.0
+}

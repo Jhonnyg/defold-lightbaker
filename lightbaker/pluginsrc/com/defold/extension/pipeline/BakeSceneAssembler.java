@@ -470,7 +470,9 @@ public final class BakeSceneAssembler {
                 .setPaddingTexels(descriptor.getAtlas().getPaddingTexels())
                 .setRandomSeed(descriptor.getBake().getRandomSeed())
                 .setDenoiseIterations(descriptor.getBake().getDenoiseIterations())
-                .setFireflyClamp(descriptor.getBake().getFireflyClamp());
+                .setFireflyClamp(descriptor.getBake().getFireflyClamp())
+                .setIndirectIntensity(descriptor.getBake().getIndirectIntensity())
+                .setIndirectSaturation(descriptor.getBake().getIndirectSaturation());
         return settings.build();
     }
 

@@ -63,6 +63,7 @@ mkdir -p "${VALIDATION_DIR}/cpp" "${VALIDATION_DIR}/java" "${VALIDATION_DIR}/ddf
 # dead-strip the declarations even though their source files were compiled.
 for registration_symbol in \
     ResourceTypeLightmapExt \
+    ComponentTypeLightmapExt \
     ResourceTypeProbeBrickExt \
     ResourceTypeProbeVolumeExt \
     ComponentTypeProbeVolumeExt; do

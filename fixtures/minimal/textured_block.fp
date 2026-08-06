@@ -15,17 +15,22 @@ uniform lightmap_uniforms
     // x: 0 dynamic only, 1 baked only, 2 dynamic + baked
     vec4 lightmap_params;
     vec4 base_color_factor;
+    // x: 1 for the reversible Editor preview PNG, 0 for runtime HDR.
+    vec4 lightmap_display_params;
 };
 
 #define MAX_LIGHT_COUNT 8
 #include "/builtins/materials/lighting.glsl"
+#include "/lightbaker/assets/lightmap_display.glsl"
 
 void main()
 {
     vec3 total = ambient_light();
     total += diffuse_lambert(normalize(var_normal), var_position.xyz);
+    total = lightbaker_prepare_dynamic(total, lightmap_display_params.x);
 
-    vec3 baked = texture(lightmap, var_texcoord1).rgb;
+    vec3 baked = lightbaker_prepare_baked(
+        texture(lightmap, var_texcoord1).rgb, lightmap_display_params.x);
     vec3 shaded = total;
     if (lightmap_params.x > 1.5)
         shaded += baked;
@@ -33,5 +38,6 @@ void main()
         shaded = baked;
 
     vec4 albedo = texture(base_color, var_texcoord0) * base_color_factor;
-    out_fragColor = vec4(shaded * albedo.rgb, 1.0);
+    out_fragColor = vec4(lightbaker_finish_surface(
+        shaded * albedo.rgb, lightmap_display_params.x), 1.0);
 }
