@@ -236,6 +236,9 @@ message ProbeBakeSettings
     // receivers should share the same boosted GI response.
     optional float indirect_intensity = 23 [default = 1.0];
     optional float indirect_saturation = 24 [default = 1.0];
+
+    // Texels per cube face for directional visibility. Zero omits the maps.
+    optional uint32 visibility_resolution = 25 [default = 0];
 }
 
 // Versioned Bob/editor-to-host request. It deliberately carries BakeScene so
@@ -276,6 +279,8 @@ message ProbeData
     // after a successful relocation while validity becomes RELOCATED.
     optional ProbeValidity initial_validity = 5 [default = PROBE_VALIDITY_UNKNOWN];
     optional float sample_variance = 6;
+    // Six faces of little-endian binary16 reciprocal axial depth, X-fastest.
+    optional bytes visibility_depth = 7;
 }
 
 enum ProbeDiagnosticSeverity

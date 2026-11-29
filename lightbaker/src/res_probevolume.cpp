@@ -92,7 +92,9 @@ namespace dmLightbaker
         }
         const uint64_t count = (uint64_t) brick->m_GridX *
                 brick->m_GridY * brick->m_GridZ;
-        return count <= 1000000u &&
+        const uint32_t side = brick->m_VisibilityResolution;
+        return (side == 0 || side == 16 || side == 32) && count <= 1000000u &&
+               brick->m_VisibilityDepth.m_Count == count * 12u * side * side &&
                brick->m_ShCoefficients.m_Count == count *
                     CoefficientCount(brick->m_ShOrder) &&
                brick->m_RelocationOffsets.m_Count == count * 3u &&
@@ -113,7 +115,7 @@ namespace dmLightbaker
         return true;
     }
 
-    static bool ValidateVolume(const ProbeVolumeResource* resource)
+    bool ValidateProbeVolume(const ProbeVolumeResource* resource)
     {
         const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
         if (!volume || volume->m_FormatVersion != PROBE_VOLUME_FORMAT_VERSION ||
@@ -134,7 +136,7 @@ namespace dmLightbaker
         {
             const dmLightbakerDDF::ProbeBrickRef& reference = volume->m_Bricks[index];
             const ProbeBrickResource* brick_resource = resource->m_Bricks[index];
-            if (!ValidateBrick(brick_resource->m_DDF))
+            if (!brick_resource || !ValidateBrick(brick_resource->m_DDF))
                 return false;
             const dmLightbakerDDF::ProbeBrick* brick = brick_resource->m_DDF;
             if (reference.m_BrickIndex != index || brick->m_BrickIndex != index ||
@@ -144,6 +146,7 @@ namespace dmLightbaker
                 brick->m_GridX != volume->m_GridX ||
                 brick->m_GridY != volume->m_GridY ||
                 brick->m_ShOrder != volume->m_ShOrder ||
+                brick->m_VisibilityResolution != resource->m_Bricks[0]->m_DDF->m_VisibilityResolution ||
                 brick->m_CoefficientFormat != volume->m_CoefficientFormat)
             {
                 return false;
@@ -252,7 +255,7 @@ namespace dmLightbaker
                 return result;
             resource->m_Bricks.push_back(brick);
         }
-        return ValidateVolume(resource)
+        return ValidateProbeVolume(resource)
                 ? dmResource::RESULT_OK : dmResource::RESULT_FORMAT_ERROR;
     }
 
@@ -511,7 +514,7 @@ namespace dmLightbaker
             const dmVMath::Vector3& world_position,
             ProbeInterpolation* result)
     {
-        return resource && ValidateVolume(resource) &&
+        return resource && ValidateProbeVolume(resource) &&
                 SampleProbeVolumeValidated(resource, world_position, result);
     }
 
@@ -533,7 +536,7 @@ namespace dmLightbaker
         for (uint32_t index = 0; index < 7; ++index)
             buffers[index] = 0;
         *buffer_count = 0;
-        if (!resource || !ValidateVolume(resource))
+        if (!resource || !ValidateProbeVolume(resource))
             return false;
 
         const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;

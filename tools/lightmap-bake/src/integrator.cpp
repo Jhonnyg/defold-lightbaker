@@ -177,6 +177,21 @@ namespace lightbaker
             return a + ab * *barycentric_b + ac * *barycentric_c;
         }
 
+        struct MeshEmitter
+        {
+            uint32_t triangle;
+            Vec3 normal;
+            double area_weight;     // Unnormalized probability density per unit area.
+            double cumulative_mass;
+        };
+
+        double EmitterPdf(const MeshEmitter& emitter, const Vec3& direction,
+                          float distance, double total_mass)
+        {
+            const double cosine = std::abs(Dot(emitter.normal, direction));
+            return cosine > 0.0 ? emitter.area_weight / total_mass * distance * distance / cosine : 0.0;
+        }
+
         struct ClosestSurfaceQuery
         {
             const Scene* scene = nullptr;
@@ -232,6 +247,9 @@ namespace lightbaker
     {
         const Scene* scene = nullptr;
         const std::vector<Light>* lights = nullptr;
+        // Both keys are monotonic, so selection by mass and lookup by primitive
+        // ID share one compact table, including in scenes with sparse emitters.
+        std::vector<MeshEmitter> emitters;
         RTCDevice device = nullptr;
         RTCScene ray_scene = nullptr;
 
@@ -319,6 +337,52 @@ namespace lightbaker
             return false;
         }
         return true;
+    }
+
+    void SceneIntegrator::PrepareProbeEmitters()
+    {
+        m_Impl->emitters.clear();
+        const Scene& scene = *m_Impl->scene;
+        double total_mass = 0.0;
+        for (size_t triangle = 0; triangle < scene.triangles.size(); ++triangle)
+        {
+            const Triangle& face = scene.triangles[triangle];
+            const Material& material = scene.materials[std::min<size_t>(face.material, scene.materials.size() - 1)];
+            const float strength = Luminance(material.emissive);
+            if (!(strength > 0.0f))
+            {
+                continue;
+            }
+            const Vec3 cross = Cross(face.position[1] - face.position[0], face.position[2] - face.position[0]);
+            const float twice_area = Length(cross);
+            if (twice_area <= 1.e-20f)
+            {
+                continue;
+            }
+
+            // Estimate emitted power cheaply for textured triangles. Keep support
+            // for bright texels missed by the quadrature; each ray reads the real UV.
+            double weight = strength;
+            if (material.emissive_texture.texture >= 0)
+            {
+                weight = 0.0;
+                const Vec2& a = face.texcoord[0];
+                const Vec2& b = face.texcoord[1];
+                const Vec2& c = face.texcoord[2];
+                constexpr float points[4][2] = {
+                    {1.0f / 3.0f, 1.0f / 3.0f}, {0.6f, 0.2f}, {0.2f, 0.6f}, {0.2f, 0.2f}
+                };
+                for (const auto& point : points)
+                {
+                    const Vec2 uv = {a.x + point[0] * (b.x - a.x) + point[1] * (c.x - a.x),
+                                     a.y + point[0] * (b.y - a.y) + point[1] * (c.y - a.y)};
+                    weight += 0.25 * Luminance(SampleMaterial(face.material, uv).emissive);
+                }
+                weight = std::max(weight, 0.001 * strength);
+            }
+            total_mass += weight * (0.5 * twice_area);
+            m_Impl->emitters.push_back({static_cast<uint32_t>(triangle), cross / twice_area, weight, total_mass});
+        }
     }
 
     MaterialSample SceneIntegrator::SampleMaterial(uint32_t material_index, const Vec2& uv) const
@@ -524,19 +588,104 @@ namespace lightbaker
                                         IntegratorRng* rng,
                                         std::atomic<uint64_t>* ray_count) const
     {
+        return TracePath(origin, direction, depth, epsilon, rng, ray_count, 0.0f);
+    }
+
+    DirectionalSample SceneIntegrator::SampleEmitter(const Vec3& origin, const Vec3* receiver_normal,
+                                                    float epsilon, IntegratorRng* rng,
+                                                    std::atomic<uint64_t>* ray_count) const
+    {
+        const auto& emitters = m_Impl->emitters;
+        const double total_mass = emitters.back().cumulative_mass;
+        const double selection = rng->Uniform() * total_mass;
+        const auto emitter = std::upper_bound(emitters.begin(), emitters.end(), selection,
+            [](double value, const MeshEmitter& candidate) { return value < candidate.cumulative_mass; });
+        const Triangle& face = m_Impl->scene->triangles[emitter->triangle];
+        const float root = std::sqrt(rng->Uniform());
+        const float u = root * rng->Uniform();
+        const Vec3 target = face.position[0] * (1.0f - root) + face.position[1] * u + face.position[2] * (root - u);
+        const Vec3 delta = target - origin;
+        const float distance = Length(delta);
+        if (distance <= epsilon)
+        {
+            return {};
+        }
+        const Vec3 direction = delta / distance;
+        const double scatter_pdf = receiver_normal
+            ? std::max(0.0f, Dot(*receiver_normal, direction)) / PI
+            : 1.0f / (4.0f * PI);
+        const double light_pdf = EmitterPdf(*emitter, direction, distance, total_mass);
+        if (scatter_pdf <= 0.0 || light_pdf <= 0.0)
+        {
+            return {};
+        }
+
+        // Intersect with the same sidedness and alpha tests as the continuation
+        // ray. A different first hit means this emitter sample is occluded.
+        SurfaceHit hit;
+        ray_count->fetch_add(1, std::memory_order_relaxed);
+        if (!Intersect(origin, direction, epsilon, distance + std::max(epsilon, distance * 1.e-5f), &hit) ||
+            hit.triangle != emitter->triangle)
+        {
+            return {};
+        }
+        // Power-heuristic weight times scatter_pdf / light_pdf.
+        const double weight = light_pdf * scatter_pdf / (light_pdf * light_pdf + scatter_pdf * scatter_pdf);
+        return {direction, SampleMaterial(hit.material, hit.texcoord).emissive * static_cast<float>(weight)};
+    }
+
+    ProbeRadianceSample SceneIntegrator::SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
+                                                    IntegratorRng* rng, std::atomic<uint64_t>* ray_count) const
+    {
+        ProbeRadianceSample sample;
+        const bool has_emitters = !m_Impl->emitters.empty();
+        const float pdf = has_emitters ? 1.0f / (4.0f * PI) : 0.0f;
+        sample.sphere.direction = SampleSphereDirection(rng);
+        sample.sphere.radiance = TracePath(position, sample.sphere.direction, depth, epsilon, rng, ray_count, pdf);
+        if (has_emitters)
+        {
+            sample.emitter = SampleEmitter(position, nullptr, epsilon, rng, ray_count);
+        }
+        return sample;
+    }
+
+    Vec3 SceneIntegrator::TracePath(const Vec3& origin, const Vec3& direction, uint32_t depth,
+                                    float epsilon, IntegratorRng* rng, std::atomic<uint64_t>* ray_count,
+                                    float direction_pdf) const
+    {
         ray_count->fetch_add(1, std::memory_order_relaxed);
         SurfaceHit hit;
         if (!Intersect(origin, direction, epsilon, FLT_MAX, &hit))
             return {};
         const MaterialSample material = SampleMaterial(hit.material, hit.texcoord);
-        Vec3 radiance = material.emissive +
-            material.base_color * EvaluateDirect(hit.position, hit.normal, epsilon, ray_count);
+        Vec3 emission = material.emissive;
+        if (direction_pdf > 0.0f && Luminance(emission) > 0.0f)
+        {
+            const auto& emitters = m_Impl->emitters;
+            const auto emitter = std::lower_bound(emitters.begin(), emitters.end(), hit.triangle,
+                [](const MeshEmitter& candidate, uint32_t id) { return candidate.triangle < id; });
+            if (emitter != emitters.end() && emitter->triangle == hit.triangle)
+            {
+                const double light_pdf = EmitterPdf(*emitter, direction, hit.distance, emitters.back().cumulative_mass);
+                const double scatter_squared = static_cast<double>(direction_pdf) * direction_pdf;
+                emission = emission * static_cast<float>(scatter_squared / (scatter_squared + light_pdf * light_pdf));
+            }
+        }
+
+        Vec3 radiance = emission + material.base_color * EvaluateDirect(hit.position, hit.normal, epsilon, ray_count);
         if (depth > 1)
         {
             const Vec3 bounce_direction = SampleCosineDirection(hit.normal, rng);
-            radiance += material.base_color * TraceRadiance(
-                hit.position + hit.normal * epsilon,
-                bounce_direction, depth - 1, epsilon, rng, ray_count);
+            const Vec3 bounce_origin = hit.position + hit.normal * epsilon;
+            float bounce_pdf = 0.0f;
+            if (direction_pdf > 0.0f)
+            {
+                bounce_pdf = std::max(0.0f, Dot(hit.normal, bounce_direction)) / PI;
+                const DirectionalSample light = SampleEmitter(bounce_origin, &hit.normal, epsilon, rng, ray_count);
+                radiance += material.base_color * light.radiance;
+            }
+            radiance += material.base_color * TracePath(
+                bounce_origin, bounce_direction, depth - 1, epsilon, rng, ray_count, bounce_pdf);
         }
         return radiance;
     }

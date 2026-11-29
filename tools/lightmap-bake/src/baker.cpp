@@ -32,6 +32,53 @@ namespace lightbaker
             return color / (1.0f + color);
         }
 
+        // Quantize a positive reciprocal depth to IEEE binary16 on every host.
+        uint16_t PackDepth(float value)
+        {
+            if (!(value > 0.0f))
+            {
+                return 0;
+            }
+            int exponent;
+            const float fraction = std::frexp(std::min(value, 65504.0f), &exponent);
+            if (exponent < -13)
+            {
+                return static_cast<uint16_t>(std::lround(std::ldexp(value, 24)));
+            }
+            return static_cast<uint16_t>(((exponent + 13) << 10) + std::lround(fraction * 2048.0f));
+        }
+
+        void BakeVisibility(const SceneIntegrator& scene, const Vec3& origin, uint32_t size,
+                            float epsilon, std::vector<uint8_t>* bytes)
+        {
+            bytes->resize(6 * size * size * 2);
+            for (uint32_t face = 0; face < 6; ++face)
+            {
+                const uint32_t axis = face / 2;
+                for (uint32_t y = 0; y < size; ++y)
+                {
+                    for (uint32_t x = 0; x < size; ++x)
+                    {
+                        float d[3];
+                        d[axis] = face % 2 ? -1.0f : 1.0f;
+                        d[(axis + 1) % 3] = 2.0f * x / (size - 1) - 1.0f;
+                        d[(axis + 2) % 3] = 2.0f * y / (size - 1) - 1.0f;
+                        const Vec3 direction{d[0], d[1], d[2]};
+                        const float length = Length(direction);
+                        SurfaceHit hit;
+                        uint16_t depth = 0;
+                        if (scene.Intersect(origin, direction / length, epsilon, FLT_MAX, &hit, false))
+                        {
+                            depth = PackDepth(length / hit.distance);
+                        }
+                        const size_t offset = 2 * ((face * size + y) * size + x);
+                        (*bytes)[offset] = static_cast<uint8_t>(depth);
+                        (*bytes)[offset + 1] = static_cast<uint8_t>(depth >> 8);
+                    }
+                }
+            }
+        }
+
         Vec3 AdjustIndirect(const Vec3& indirect, float intensity, float saturation)
         {
             if (intensity == 1.0f && saturation == 1.0f)
@@ -370,11 +417,26 @@ namespace lightbaker
             *error = "probe samples must be positive, SH order must be 1 or 2, indirect controls must be finite and non-negative, and preview scale must be between 1 and 4096";
             return false;
         }
+        const uint32_t face_size = options.visibility_resolution;
+        if (face_size != 0 && face_size != 16 && face_size != 32)
+        {
+            *error = "visibility_resolution must be 0, 16 or 32";
+            return false;
+        }
         ProbeBakeOptions resolved_options;
         if (!ResolveProbeBakeOptions(options, &resolved_options, error))
             return false;
         const uint64_t probe_count_64 = static_cast<uint64_t>(resolved_options.count_x) *
             resolved_options.count_y * resolved_options.count_z;
+        // The host returns one protobuf message. Reject payloads that would
+        // exceed its 2 GiB size limit before allocating or tracing any probes.
+        const uint64_t sh_bytes = 12 * (options.sh_order + 1) * (options.sh_order + 1);
+        const uint64_t bytes_per_probe = 12u * face_size * face_size + sh_bytes + 32u;
+        if (face_size && probe_count_64 > 0x7fffffffu / bytes_per_probe)
+        {
+            *error = "probe visibility payload exceeds the host result size limit";
+            return false;
+        }
         const uint64_t preview_width = static_cast<uint64_t>(resolved_options.count_x) *
             resolved_options.count_z * resolved_options.preview_scale;
         constexpr uint64_t PROBE_PREVIEW_PANELS = 4u;
@@ -390,6 +452,8 @@ namespace lightbaker
         SceneIntegrator integrator;
         if (!integrator.Build(scene, lights, error))
             return false;
+
+        integrator.PrepareProbeEmitters();
 
         result->options = resolved_options;
         result->traced_rays = 0;
@@ -439,6 +503,12 @@ namespace lightbaker
                     if (index >= probe_count)
                         break;
                     ProbeSample& probe = result->probes[index];
+                    if (face_size != 0)
+                    {
+                        BakeVisibility(integrator, probe.grid_position + probe.relocation_offset,
+                                       face_size, epsilon, &probe.visibility_depth);
+                        ray_count.fetch_add(6u * face_size * face_size, std::memory_order_relaxed);
+                    }
                     if (probe.validity != ProbeValidity::Valid &&
                         probe.validity != ProbeValidity::Relocated)
                     {
@@ -453,25 +523,30 @@ namespace lightbaker
                     float luminance_m2 = 0.0f;
                     for (uint32_t sample = 0; sample < resolved_options.samples; ++sample)
                     {
-                        const Vec3 direction = SceneIntegrator::SampleSphereDirection(&rng);
-                        Vec3 radiance = integrator.TraceRadiance(
-                            position, direction, resolved_options.bounces + 1,
-                            epsilon, &rng, &ray_count);
-                        const float luminance = Luminance(radiance);
-                        if (resolved_options.firefly_clamp > 0.0f &&
-                            luminance > resolved_options.firefly_clamp)
+                        const ProbeRadianceSample pair = integrator.SampleProbe(
+                            position, resolved_options.bounces + 1, epsilon, &rng, &ray_count);
+                        const float luminance = Luminance(pair.sphere.radiance + pair.emitter.radiance);
+                        float scale = 1.0f;
+                        if (resolved_options.firefly_clamp > 0.0f && luminance > resolved_options.firefly_clamp)
                         {
-                            radiance = radiance *
-                                (resolved_options.firefly_clamp / luminance);
+                            scale = resolved_options.firefly_clamp / luminance;
                         }
-                        radiance = AdjustIndirect(
-                            radiance, resolved_options.indirect_intensity,
-                            resolved_options.indirect_saturation);
-                        AccumulateProbeRadiance(
-                            direction, radiance, projection_weight,
-                            resolved_options.sh_order,
-                            &probe.irradiance_sh);
-                        const float clamped_luminance = Luminance(radiance);
+
+                        // Project each term along its own direction; the light PDF and
+                        // MIS weights are already folded into the radiance estimates.
+                        auto project = [&](const DirectionalSample& term) {
+                            const Vec3 value = AdjustIndirect(term.radiance * scale, resolved_options.indirect_intensity,
+                                                              resolved_options.indirect_saturation);
+                            AccumulateProbeRadiance(term.direction, value, projection_weight,
+                                                    resolved_options.sh_order, &probe.irradiance_sh);
+                            return value;
+                        };
+                        Vec3 value = project(pair.sphere);
+                        if (Luminance(pair.emitter.radiance) > 0.0f)
+                        {
+                            value += project(pair.emitter);
+                        }
+                        const float clamped_luminance = Luminance(value);
                         const float delta = clamped_luminance - mean_luminance;
                         mean_luminance += delta / static_cast<float>(sample + 1);
                         luminance_m2 += delta * (clamped_luminance - mean_luminance);

@@ -436,6 +436,9 @@
                          (= all-grid? (positive-finite? spacing)))
                      "Specify either all three grid dimensions or one positive cell spacing.")
       (setting-error node-id pb
+                     (not (#{0 16 32} (get settings :visibility-resolution 0)))
+                     "Visibility face size must be 0, 16 or 32.")
+      (setting-error node-id pb
                      (not (#{1 2} (:sh-order settings)))
                      "SH order must be 1 (L1) or 2 (L2).")
       (setting-error node-id pb
@@ -526,7 +529,7 @@
                       (map #(vector :settings :bounds-max %) (range 3))
                       [[:settings :grid-x] [:settings :grid-y] [:settings :grid-z]
                        [:settings :cell-spacing] [:settings :boundary-margin]
-                       [:settings :sh-order] [:settings :samples-per-probe]
+                       [:settings :sh-order] [:settings :visibility-resolution] [:settings :samples-per-probe]
                        [:settings :max-bounces]
                        [:settings :random-seed] [:settings :firefly-clamp]
                        [:settings :indirect-intensity]
@@ -569,6 +572,8 @@
       {:title "Transport"
        :fields [{:path [:settings :sh-order] :label "SH Order" :type :integer :minimum 1 :maximum 2
                  :help "L1 stores 4 coefficients per color channel and is the portable default. L2 stores 9 for stronger directional fidelity."}
+                {:path [:settings :visibility-resolution] :label "Visibility Face Size" :type :integer
+                 :help "Choose 0 (disabled), 16 or 32 texels per cube face."}
                 {:path [:settings :samples-per-probe] :label "Samples Per Probe" :type :integer :minimum 1}
                 {:path [:settings :max-bounces] :label "Maximum Bounces" :type :integer :minimum 0}
                 {:path [:settings :random-seed] :label "Random Seed" :type :integer :minimum 0}

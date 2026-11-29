@@ -77,6 +77,10 @@ public final class ProbeVolumeUtil {
         }
 
         ProbeBakeSettings settings = descriptor.getSettings();
+        int faceSize = settings.getVisibilityResolution();
+        if (faceSize != 0 && faceSize != 16 && faceSize != 32) {
+            throw error(owner, "visibility_resolution must be 0, 16 or 32");
+        }
         if (settings.getShOrder() != 1 && settings.getShOrder() != 2) {
             throw error(owner, "SH order must be 1 (L1) or 2 (L2)");
         }

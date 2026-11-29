@@ -29,6 +29,19 @@ namespace lightbaker
         bool back_face = false;
     };
 
+    struct DirectionalSample
+    {
+        Vec3 direction;
+        // Importance-weighted to match a sphere or cosine-hemisphere sample.
+        Vec3 radiance;
+    };
+
+    struct ProbeRadianceSample
+    {
+        DirectionalSample sphere;
+        DirectionalSample emitter;
+    };
+
     class IntegratorRng
     {
     public:
@@ -84,10 +97,22 @@ namespace lightbaker
                            IntegratorRng* rng,
                            std::atomic<uint64_t>* ray_count) const;
 
+        // Prepare emissive triangle selection once before starting probe workers.
+        void PrepareProbeEmitters();
+        // Both directions contribute to one estimate, but must be projected into SH separately.
+        ProbeRadianceSample SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
+                                        IntegratorRng* rng, std::atomic<uint64_t>* ray_count) const;
+
         static Vec3 SampleCosineDirection(const Vec3& normal, IntegratorRng* rng);
         static Vec3 SampleSphereDirection(IntegratorRng* rng);
 
     private:
+        DirectionalSample SampleEmitter(const Vec3& origin, const Vec3* receiver_normal,
+                                        float epsilon, IntegratorRng* rng,
+                                        std::atomic<uint64_t>* ray_count) const;
+        Vec3 TracePath(const Vec3& origin, const Vec3& direction, uint32_t depth,
+                       float epsilon, IntegratorRng* rng, std::atomic<uint64_t>* ray_count,
+                       float direction_pdf) const;
         struct Impl;
         std::unique_ptr<Impl> m_Impl;
     };

@@ -142,6 +142,8 @@ message ProbeBrick
     // Older runtimes safely ignore these optional diagnostic arrays.
     repeated uint32 initial_validity = 12;
     repeated float sample_variance = 13;
+    optional uint32 visibility_resolution = 14 [default = 0];
+    optional bytes visibility_depth = 15;
 }
 
 message ProbeBrickRef

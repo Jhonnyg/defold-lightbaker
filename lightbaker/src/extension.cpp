@@ -133,17 +133,33 @@ static void PushFloat3(lua_State* L, const T& values)
     dmScript::PushVector3(L, dmVMath::Vector3(values[0], values[1], values[2]));
 }
 
-static int GetProbeVolume(lua_State* L)
+// Bricks can reload independently of the volume. Confirm the current layout
+// before using it to calculate offsets into the coefficient or depth arrays.
+static dmLightbaker::ProbeVolumeResource* AcquireProbeVolume(lua_State* L)
 {
     dmhash_t path = dmScript::CheckHashOrString(L, 1);
     dmLightbaker::ProbeVolumeResource* resource = 0;
-    dmResource::Result load_result = dmResource::Get(
-            g_ResourceFactory, path, (void**) &resource);
-    if (load_result != dmResource::RESULT_OK)
-        return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+    ResourceResult result = ResourceGetByHashAndExt(g_ResourceFactory, path,
+            dmHashString64("probevolumec"), (void**)&resource);
+    if (result != RESOURCE_RESULT_OK)
+    {
+        luaL_error(L, "Unable to load probe volume resource (%d)", result);
+        return 0;
+    }
+    if (!dmLightbaker::ValidateProbeVolume(resource))
+    {
+        dmResource::Release(g_ResourceFactory, resource);
+        luaL_error(L, "Incompatible probe bricks in volume");
+        return 0;
+    }
+    return resource;
+}
 
+static int GetProbeVolume(lua_State* L)
+{
+    dmLightbaker::ProbeVolumeResource* resource = AcquireProbeVolume(L);
     const dmLightbakerDDF::ProbeVolume* ddf = resource->m_DDF;
-    lua_createtable(L, 0, 12);
+    lua_createtable(L, 0, 13);
     lua_pushliteral(L, "format_version");
     lua_pushinteger(L, ddf->m_FormatVersion);
     lua_settable(L, -3);
@@ -165,6 +181,8 @@ static int GetProbeVolume(lua_State* L)
             (float) ddf->m_GridY,
             (float) ddf->m_GridZ));
     lua_settable(L, -3);
+    lua_pushinteger(L, resource->m_Bricks[0]->m_DDF->m_VisibilityResolution);
+    lua_setfield(L, -2, "visibility_resolution");
     lua_pushliteral(L, "brick_count");
     lua_pushinteger(L, ddf->m_Bricks.m_Count);
     lua_settable(L, -3);
@@ -300,12 +318,76 @@ static int GetProbeVolumeTextureData(lua_State* L)
     return 1;
 }
 
+// One record per physical probe keeps SH, relocation, validity and depth in
+// the same coordinate system. vec4s are padded to std430 alignment.
+static int GetProbeVisibilityData(lua_State* L)
+{
+    dmLightbaker::ProbeVolumeResource* resource = AcquireProbeVolume(L);
+    const dmLightbakerDDF::ProbeVolume* volume = resource->m_DDF;
+    const uint32_t side = resource->m_Bricks[0]->m_DDF->m_VisibilityResolution;
+    if (side == 0)
+    {
+        dmResource::Release(g_ResourceFactory, resource);
+        return 0;
+    }
+    const bool l2 = volume->m_ShOrder == 2;
+    const uint32_t width = l2 ? 9 : 4;
+    const uint32_t sh_floats = l2 ? 28 : 12;
+    const uint32_t depth_bytes = 12 * side * side;
+    const uint32_t stride = (sh_floats + 4) * sizeof(float) + depth_bytes;
+    const uint64_t bytes = uint64_t(stride) * volume->m_GridX * volume->m_GridY * volume->m_GridZ;
+    if (bytes > UINT32_MAX)
+    {
+        dmResource::Release(g_ResourceFactory, resource);
+        return luaL_error(L, "Probe visibility buffer exceeds the graphics buffer size limit");
+    }
+    std::vector<uint8_t> payload((size_t)bytes);
+    uint8_t* cursor = payload.data();
+    for (size_t b = 0; b < resource->m_Bricks.size(); ++b)
+    {
+        const dmLightbakerDDF::ProbeBrick* brick = resource->m_Bricks[b]->m_DDF;
+        for (uint32_t p = 0; p < brick->m_Validity.m_Count; ++p)
+        {
+            float record[32] = {};
+            for (uint32_t channel = 0; channel < 3; ++channel)
+            {
+                const float* sh = &brick->m_ShCoefficients[(p * 3 + channel) * width];
+                for (uint32_t k = 0; k < 4; ++k)
+                {
+                    record[channel * 4 + k] = volume->m_Intensity * sh[k];
+                    if (l2)
+                    {
+                        record[12 + channel * 4 + k] = volume->m_Intensity * sh[k + 4];
+                    }
+                }
+                if (l2)
+                {
+                    record[24 + channel] = volume->m_Intensity * sh[8];
+                }
+                record[sh_floats + channel] = brick->m_RelocationOffsets[p * 3 + channel];
+            }
+            const uint32_t validity = brick->m_Validity[p];
+            record[sh_floats + 3] = (validity == dmLightbakerDDF::PROBE_VALIDITY_VALID ||
+                validity == dmLightbakerDDF::PROBE_VALIDITY_RELOCATED ||
+                validity == dmLightbakerDDF::PROBE_VALIDITY_REPAIRED) ? 1.0f : 0.0f;
+            const size_t header = (sh_floats + 4) * sizeof(float);
+            memcpy(cursor, record, header);
+            memcpy(cursor + header, brick->m_VisibilityDepth.m_Data + size_t(p) * depth_bytes, depth_bytes);
+            cursor += stride;
+        }
+    }
+    dmResource::Release(g_ResourceFactory, resource);
+    lua_pushlstring(L, (const char*)payload.data(), payload.size());
+    return 1;
+}
+
 static const luaL_reg LIGHTBAKER_FUNCTIONS[] =
 {
     {"get", GetLightmap},
     {"get_probe_volume", GetProbeVolume},
     {"sample_probe_volume", SampleProbeVolumeLua},
     {"get_probe_volume_texture_data", GetProbeVolumeTextureData},
+    {"get_probe_visibility_data", GetProbeVisibilityData},
     {0, 0}
 };
 

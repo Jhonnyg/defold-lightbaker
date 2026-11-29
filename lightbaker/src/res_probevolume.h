@@ -48,6 +48,8 @@ namespace dmLightbaker
         }
     };
 
+    bool ValidateProbeVolume(const ProbeVolumeResource* resource);
+
     bool SampleProbeVolume(
             const ProbeVolumeResource* resource,
             const dmVMath::Vector3& world_position,

@@ -34,6 +34,7 @@ import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.bob.fs.ResourceUtil;
+import com.google.protobuf.ByteString;
 
 /** PV-026 through PV-029 brick requests, payload compilation, and metadata. */
 public final class ProbeVolumeAssembler {
@@ -190,11 +191,17 @@ public final class ProbeVolumeAssembler {
             diagnostic.cacheKey = baked.getCacheKey();
             diagnostic.elapsedMillis = baked.getElapsedMillis();
             diagnostic.preview = baked.getPreview();
+            int faceSize = descriptor.getSettings().getVisibilityResolution();
+            ByteString.Output depths = ByteString.newOutput();
             int layerSize = grid.gridX * grid.gridY;
             for (int localZ = 0; localZ < outputGridZ; localZ++) {
                 int sourceBase = (cropStart + localZ) * layerSize;
                 for (int index = 0; index < layerSize; index++) {
                     ProbeData probe = host.getProbes(sourceBase + index);
+                    if (probe.getVisibilityDepth().size() != 12 * faceSize * faceSize) {
+                        throw new CompileExceptionError(owner, 0, "Host baker returned mismatched probe visibility data");
+                    }
+                    probe.getVisibilityDepth().writeTo(depths);
                     payload.addAllShCoefficients(probe.getShCoefficientsList());
                     payload.addAllRelocationOffsets(probe.getRelocationOffsetList());
                     payload.addValidity(probe.getValidity().getNumber());
@@ -219,6 +226,9 @@ public final class ProbeVolumeAssembler {
                         default: diagnostic.unusable++; break;
                     }
                 }
+            }
+            if (faceSize != 0) {
+                payload.setVisibilityResolution(faceSize).setVisibilityDepth(depths.toByteString());
             }
             ProbeBrick brick = payload.build();
             diagnostic.serializedBytes = brick.getSerializedSize();

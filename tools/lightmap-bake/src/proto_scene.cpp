@@ -472,6 +472,7 @@ namespace lightbaker
         options->filter_strength = settings.filter_strength();
         options->variance_warning_threshold = settings.variance_warning_threshold();
         options->sh_order = settings.sh_order();
+        options->visibility_resolution = settings.visibility_resolution();
         if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f ||
             !std::isfinite(options->indirect_intensity) ||
             !std::isfinite(options->indirect_saturation) ||
@@ -576,6 +577,10 @@ namespace lightbaker
                 }
             }
             probe->set_sample_variance(sample.sample_variance);
+            if (!sample.visibility_depth.empty())
+            {
+                probe->set_visibility_depth(sample.visibility_depth.data(), sample.visibility_depth.size());
+            }
         }
         dmLightbakerDDF::ProbeDiagnostic* diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);

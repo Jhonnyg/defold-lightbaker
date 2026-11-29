@@ -208,6 +208,7 @@ namespace lightbaker
         float filter_strength = 0.35f;
         float variance_warning_threshold = 0.25f;
         uint32_t sh_order = 1;
+        uint32_t visibility_resolution = 0;
         uint32_t samples = 64;
         uint32_t bounces = 2;
         uint32_t seed = 1;
@@ -236,6 +237,7 @@ namespace lightbaker
         // Internal storage always reserves the L2 maximum. Active coefficients
         // are color-major with a fixed nine-float channel stride.
         std::array<float, 27> irradiance_sh = {};
+        std::vector<uint8_t> visibility_depth;
         ProbeValidity validity = ProbeValidity::Unknown;
         ProbeValidity initial_validity = ProbeValidity::Unknown;
         float nearest_distance = 0.0f;
