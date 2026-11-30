@@ -419,6 +419,16 @@ namespace lightbaker
                                     SurfaceHit* hit,
                                     bool cull_back_faces) const
     {
+        return TraceIntersection(origin, direction, near_distance, far_distance, hit,
+                                 cull_back_faces ? RayQuery::Surface : RayQuery::TwoSidedSurface);
+    }
+
+    bool SceneIntegrator::TraceIntersection(const Vec3& origin, const Vec3& direction,
+                                            float near_distance, float far_distance, SurfaceHit* hit,
+                                            RayQuery purpose, uint32_t emitter_triangle) const
+    {
+        const bool cull_back_faces = purpose == RayQuery::Surface || purpose == RayQuery::EmitterVisibility;
+        const bool shadow_ray = purpose == RayQuery::Shadow || purpose == RayQuery::EmitterVisibility;
         const Scene& scene = *m_Impl->scene;
         float cursor = near_distance;
         for (size_t attempt = 0; attempt <= scene.triangles.size(); ++attempt)
@@ -456,7 +466,9 @@ namespace lightbaker
             const Material& material = scene.materials[
                 std::min<size_t>(triangle.material, scene.materials.size() - 1)];
             const bool back_facing = Dot(normal, direction) > 0.0f;
-            if ((cull_back_faces && back_facing && !material.double_sided) ||
+            // A non-casting emitter can still be the sampled light or a radiance hit.
+            const bool skip_shadow = shadow_ray && !triangle.casts_shadows && query.hit.primID != emitter_triangle;
+            if (skip_shadow || (cull_back_faces && back_facing && !material.double_sided) ||
                 IsMasked(triangle.material, uv))
             {
                 cursor = query.ray.tfar + std::max(1.0e-5f, query.ray.tfar * 1.0e-5f);
@@ -482,7 +494,7 @@ namespace lightbaker
                                    float far_distance) const
     {
         SurfaceHit hit;
-        return Intersect(origin, direction, near_distance, far_distance, &hit, false);
+        return TraceIntersection(origin, direction, near_distance, far_distance, &hit, RayQuery::Shadow);
     }
 
     bool SceneIntegrator::ClosestSurface(const Vec3& position,
@@ -624,7 +636,8 @@ namespace lightbaker
         // ray. A different first hit means this emitter sample is occluded.
         SurfaceHit hit;
         ray_count->fetch_add(1, std::memory_order_relaxed);
-        if (!Intersect(origin, direction, epsilon, distance + std::max(epsilon, distance * 1.e-5f), &hit) ||
+        if (!TraceIntersection(origin, direction, epsilon, distance + std::max(epsilon, distance * 1.e-5f),
+                               &hit, RayQuery::EmitterVisibility, emitter->triangle) ||
             hit.triangle != emitter->triangle)
         {
             return {};
@@ -635,14 +648,17 @@ namespace lightbaker
     }
 
     ProbeRadianceSample SceneIntegrator::SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
-                                                    IntegratorRng* rng, std::atomic<uint64_t>* ray_count) const
+                                                    IntegratorRng* rng, std::atomic<uint64_t>* ray_count, bool exclude_direct_emission) const
     {
         ProbeRadianceSample sample;
         const bool has_emitters = !m_Impl->emitters.empty();
         const float pdf = has_emitters ? 1.0f / (4.0f * PI) : 0.0f;
         sample.sphere.direction = SampleSphereDirection(rng);
-        sample.sphere.radiance = TracePath(position, sample.sphere.direction, depth, epsilon, rng, ray_count, pdf);
-        if (has_emitters)
+        sample.sphere.radiance = TracePath(position, sample.sphere.direction, depth, epsilon, rng, ray_count,
+                                           pdf, !exclude_direct_emission);
+        // Both sampling strategies can connect the probe straight to a mesh light.
+        // Secondary vertices still sample emitters and use their usual MIS weights.
+        if (has_emitters && !exclude_direct_emission)
         {
             sample.emitter = SampleEmitter(position, nullptr, epsilon, rng, ray_count);
         }
@@ -651,14 +667,14 @@ namespace lightbaker
 
     Vec3 SceneIntegrator::TracePath(const Vec3& origin, const Vec3& direction, uint32_t depth,
                                     float epsilon, IntegratorRng* rng, std::atomic<uint64_t>* ray_count,
-                                    float direction_pdf) const
+                                    float direction_pdf, bool include_hit_emission) const
     {
         ray_count->fetch_add(1, std::memory_order_relaxed);
         SurfaceHit hit;
         if (!Intersect(origin, direction, epsilon, FLT_MAX, &hit))
             return {};
         const MaterialSample material = SampleMaterial(hit.material, hit.texcoord);
-        Vec3 emission = material.emissive;
+        Vec3 emission = include_hit_emission ? material.emissive : Vec3{};
         if (direction_pdf > 0.0f && Luminance(emission) > 0.0f)
         {
             const auto& emitters = m_Impl->emitters;

@@ -667,7 +667,7 @@ public final class SceneDiscovery {
         return compilePatternUnchecked(pattern).matcher(componentPath).matches();
     }
 
-    private static List<Pattern> compilePatterns(
+    static List<Pattern> compilePatterns(
             List<String> patterns,
             String field,
             IResource owner) throws CompileExceptionError {
@@ -713,7 +713,7 @@ public final class SceneDiscovery {
         return Pattern.compile(regex.toString());
     }
 
-    private static boolean matchesAny(List<Pattern> patterns, String path) {
+    static boolean matchesAny(List<Pattern> patterns, String path) {
         for (Pattern pattern : patterns) {
             if (pattern.matcher(path).matches()) {
                 return true;

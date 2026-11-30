@@ -101,18 +101,22 @@ namespace lightbaker
         void PrepareProbeEmitters();
         // Both directions contribute to one estimate, but must be projected into SH separately.
         ProbeRadianceSample SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
-                                        IntegratorRng* rng, std::atomic<uint64_t>* ray_count) const;
+                                        IntegratorRng* rng, std::atomic<uint64_t>* ray_count, bool exclude_direct_emission) const;
 
         static Vec3 SampleCosineDirection(const Vec3& normal, IntegratorRng* rng);
         static Vec3 SampleSphereDirection(IntegratorRng* rng);
 
     private:
+        enum class RayQuery { Surface, TwoSidedSurface, Shadow, EmitterVisibility };
+        bool TraceIntersection(const Vec3& origin, const Vec3& direction, float near_distance,
+                               float far_distance, SurfaceHit* hit, RayQuery query,
+                               uint32_t emitter_triangle = UINT32_MAX) const;
         DirectionalSample SampleEmitter(const Vec3& origin, const Vec3* receiver_normal,
                                         float epsilon, IntegratorRng* rng,
                                         std::atomic<uint64_t>* ray_count) const;
         Vec3 TracePath(const Vec3& origin, const Vec3& direction, uint32_t depth,
                        float epsilon, IntegratorRng* rng, std::atomic<uint64_t>* ray_count,
-                       float direction_pdf) const;
+                       float direction_pdf, bool include_hit_emission = true) const;
         struct Impl;
         std::unique_ptr<Impl> m_Impl;
     };

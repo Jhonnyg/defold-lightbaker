@@ -6,6 +6,7 @@
             [clojure.string :as string]
             [dynamo.graph :as g]
             [editor.build-target :as bt]
+            [editor.defold-project :as project]
             [editor.geom :as geom]
             [editor.gl :as gl]
             [editor.gl.pass :as pass]
@@ -530,7 +531,7 @@
                       [[:settings :grid-x] [:settings :grid-y] [:settings :grid-z]
                        [:settings :cell-spacing] [:settings :boundary-margin]
                        [:settings :sh-order] [:settings :visibility-resolution] [:settings :samples-per-probe]
-                       [:settings :max-bounces]
+                       [:settings :max-bounces] [:settings :exclude-direct-emission]
                        [:settings :random-seed] [:settings :firefly-clamp]
                        [:settings :indirect-intensity]
                        [:settings :indirect-saturation]
@@ -539,7 +540,7 @@
                        [:settings :max-relocation-distance] [:settings :relocation-attempts]
                        [:settings :repair-iterations] [:settings :filter-iterations]
                        [:settings :filter-strength] [:settings :variance-warning-threshold]
-                       [:include-component-paths] [:exclude-component-paths]]
+                       [:include-component-paths] [:exclude-component-paths] [:shadow-exclude-component-paths]]
                       (map #(vector :runtime :fallback-irradiance %) (range 3))
                       [[:runtime :intensity] [:runtime :outside-volume-mode]
                        [:editor :show-bounds] [:editor :show-grid]
@@ -574,6 +575,8 @@
                  :help "L1 stores 4 coefficients per color channel and is the portable default. L2 stores 9 for stronger directional fidelity."}
                 {:path [:settings :visibility-resolution] :label "Visibility Face Size" :type :integer
                  :help "Choose 0 (disabled), 16 or 32 texels per cube face."}
+                {:path [:settings :exclude-direct-emission] :label "Exclude Direct Emission" :type :boolean
+                 :help "Use when runtime lights supply direct lamp lighting. Reflected mesh emission still contributes to probes."}
                 {:path [:settings :samples-per-probe] :label "Samples Per Probe" :type :integer :minimum 1}
                 {:path [:settings :max-bounces] :label "Maximum Bounces" :type :integer :minimum 0}
                 {:path [:settings :random-seed] :label "Random Seed" :type :integer :minimum 0}
@@ -597,7 +600,9 @@
        :fields [{:path [:include-component-paths] :label "Include Paths" :type :list
                  :element {:type :string :default "/**#model"}}
                 {:path [:exclude-component-paths] :label "Exclude Paths" :type :list
-                 :element {:type :string :default "/dynamic/**"}}]}
+                 :element {:type :string :default "/dynamic/**"}}
+                {:path [:shadow-exclude-component-paths] :label "Exclude From Shadow Casting" :type :list
+                 :element {:type :string :default "/sky#model"}}]}
       {:title "Runtime"
        :fields (vec (concat
                       (vector-fields [:runtime :fallback-irradiance] "Fallback")
@@ -753,7 +758,7 @@
   ;; repackage the last successful metadata and atlas outputs without baking.
   (output build-targets g/Any produce-lightmap-build-targets))
 
-(g/defnk produce-probe-build-targets [_node-id resource pb]
+(g/defnk produce-probe-build-targets [_node-id resource pb _bake-report-sha256]
   (try
     (let [{:keys [brick-count]} (probe-grid-info pb)
           volume-resource (workspace/make-build-resource resource)
@@ -1137,7 +1142,7 @@
       (mapv #(/ (+ %1 %2) 2.0)
             (:bounds-min grid-info) (:bounds-max grid-info)))))
 
-(g/defnk produce-probe-scene [_node-id pb resource]
+(g/defnk produce-probe-scene [_node-id pb resource _bake-report-sha256]
   (let [{:keys [bounds-min bounds-max] :as grid-info} (probe-grid-info pb)
         aabb (types/->AABB (Point3d. (bounds-min 0) (bounds-min 1) (bounds-min 2))
                            (Point3d. (bounds-max 0) (bounds-max 1) (bounds-max 2)))
@@ -1208,6 +1213,16 @@
 (g/defnode ProbeVolumeNode
   (inherits resource-node/ResourceNode)
 
+  ;; Bob writes outside the watched source tree. The published report signals
+  ;; that the bricks are ready, including to cached parent collection targets.
+  (input _bake-report-sha256 g/Str :substitute nil)
+  (property bake-report resource/Resource
+            (dynamic visible (g/constantly false))
+            (set (fn set-bake-report [evaluation-context self old-value new-value]
+                   (project/resource-setter
+                     evaluation-context self old-value new-value
+                     [:sha256 :_bake-report-sha256]))))
+
   (property pb g/Any
             (dynamic visible (g/constantly false)))
 
@@ -1224,19 +1239,26 @@
   (output build-targets g/Any produce-probe-build-targets)
   (output scene g/Any produce-probe-scene))
 
-(defn- load-probe-volume [_project self _resource pb-map-without-defaults]
-  (g/set-property self :pb
-                  (let [pb (protobuf/inject-defaults
-                             @probe-volume-desc-cls
-                             pb-map-without-defaults)
-                        editor-defaults {:show-bounds true
-                                         :show-grid true
-                                         :show-probe-diagnostics true
-                                         :preview-direction :probe-preview-direction-ambient
-                                         :preview-normal [0.0 1.0 0.0]
-                                         :probe-point-size 5.0
-                                         :receiver-point-size 11.0}]
-                    (update pb :editor #(merge editor-defaults %)))))
+(defn- load-probe-volume [_project self owner-resource pb-map-without-defaults]
+  (let [report-path
+        (string/replace (resource/proj-path owner-resource) #"\.probevolume$" "_probe_report.json")
+
+        report-resource (workspace/resolve-resource owner-resource report-path)
+
+        pb
+        (protobuf/inject-defaults @probe-volume-desc-cls pb-map-without-defaults)
+
+        editor-defaults
+        {:show-bounds true
+         :show-grid true
+         :show-probe-diagnostics true
+         :preview-direction :probe-preview-direction-ambient
+         :preview-normal [0.0 1.0 0.0]
+         :probe-point-size 5.0
+         :receiver-point-size 11.0}]
+    (concat
+      (g/set-property self :bake-report report-resource)
+      (g/set-property self :pb (update pb :editor #(merge editor-defaults %))))))
 
 (defn- register-resource-types [workspace]
   (concat

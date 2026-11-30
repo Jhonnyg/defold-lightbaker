@@ -524,7 +524,8 @@ namespace lightbaker
                     for (uint32_t sample = 0; sample < resolved_options.samples; ++sample)
                     {
                         const ProbeRadianceSample pair = integrator.SampleProbe(
-                            position, resolved_options.bounces + 1, epsilon, &rng, &ray_count);
+                            position, resolved_options.bounces + 1, epsilon, &rng, &ray_count,
+                            resolved_options.exclude_direct_emission);
                         const float luminance = Luminance(pair.sphere.radiance + pair.emitter.radiance);
                         float scale = 1.0f;
                         if (resolved_options.firefly_clamp > 0.0f && luminance > resolved_options.firefly_clamp)
@@ -617,6 +618,14 @@ namespace lightbaker
         if (result.irradiance.size() != 1 || Luminance(result.irradiance[0]) > 1.0e-6f)
         {
             *error = "two-sided shadow visibility self-test failed";
+            return false;
+        }
+        scene.triangles.back().casts_shadows = false;
+        if (!Bake(scene, {light}, options, &result, error))
+            return false;
+        if (Luminance(result.irradiance[0]) <= 1.0e-6f)
+        {
+            *error = "non-casting mesh blocked direct light";
             return false;
         }
         return true;

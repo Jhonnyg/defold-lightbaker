@@ -18,6 +18,11 @@ authoring resource and `ProbeBakeRequest` aligned. It covers:
 - SH order 1 (four coefficients/channel) or order 2 (nine/channel).
 - Invalid-probe repair, geometry-aware filtering, and variance warnings.
 
+Set `settings.exclude_direct_emission = true` when runtime lights represent the scene's mesh emitters.
+This skips the direct path from every emissive surface to a probe. Emission reflected from another
+surface still contributes. Keep lights that approximate those same mesh emitters in the playable
+collection and out of the bake. The default is `false` for scenes lit entirely by baked emission.
+
 Exactly one grid mode is valid: all three explicit dimensions with
 `cell_spacing = 0`, or zero explicit dimensions with positive spacing. Bounds
 must contain three finite values each. PV-021 performs these and the remaining
@@ -133,3 +138,5 @@ grid now needs a different number of bricks, Build Errors asks the author to
 run **Bake Probe Volume** first.
 
 See `fixtures/minimal/minimal.probevolume` for the Cornell-box example.
+
+An included model can emit light without blocking shadow rays. Add its collection-relative component path to `shadow_exclude_component_paths`, using the same path patterns as the contributor filters. This lets sunlight pass through an emissive sky dome during baking. Radiance rays can still hit the dome.

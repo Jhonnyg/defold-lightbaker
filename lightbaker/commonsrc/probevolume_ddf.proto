@@ -101,6 +101,10 @@ message ProbeVolumeDesc
     // Authoring and diagnostic presentation only; never copied into the
     // runtime resource or host probe-bake request.
     optional ProbeEditorSettings editor = 7;
+
+    // Included meshes matching these paths remain visible to bounce rays and
+    // emit light, but do not occlude a light sample. Uses the contributor path syntax.
+    repeated string shadow_exclude_component_paths = 8;
 }
 
 enum ProbeCoefficientFormat

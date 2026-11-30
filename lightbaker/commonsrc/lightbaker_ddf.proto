@@ -239,6 +239,10 @@ message ProbeBakeSettings
 
     // Texels per cube face for directional visibility. Zero omits the maps.
     optional uint32 visibility_resolution = 25 [default = 0];
+
+    // Omit unreflected mesh emission when runtime lights represent those fixtures.
+    // Emission reaching a probe after a surface bounce still contributes.
+    optional bool exclude_direct_emission = 26 [default = false];
 }
 
 // Versioned Bob/editor-to-host request. It deliberately carries BakeScene so

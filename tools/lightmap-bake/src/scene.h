@@ -129,6 +129,7 @@ namespace lightbaker
         uint32_t material = 0;
         std::string source;
         bool receives_lightmap = true;
+        bool casts_shadows = true;
     };
 
     struct Scene
@@ -209,6 +210,7 @@ namespace lightbaker
         float variance_warning_threshold = 0.25f;
         uint32_t sh_order = 1;
         uint32_t visibility_resolution = 0;
+        bool exclude_direct_emission = false;
         uint32_t samples = 64;
         uint32_t bounces = 2;
         uint32_t seed = 1;

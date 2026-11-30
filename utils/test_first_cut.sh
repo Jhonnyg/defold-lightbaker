@@ -160,6 +160,15 @@ REQUEST_INSPECTION="$("${TOOL}" --inspect-probe-volume "${TEST_DIR}/request.prob
 echo "${REQUEST_INSPECTION}" | grep -F '"grid":[2,2,2],"sh_order":1,"probes":8' >/dev/null
 echo "${REQUEST_INSPECTION}" | grep -F '"has_lighting":true' >/dev/null
 
+# The fixture contains only an emitter and allows zero bounces. With runtime
+# direct lighting enabled, neither primary emitter sampling strategy may light a probe.
+sed 's/max_bounces: 0/max_bounces: 0 exclude_direct_emission: true/' \
+    "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" > "${TEST_DIR}/bounce-only.textproto"
+"${TOOL}" --bake-probes "${TEST_DIR}/bounce-only.textproto" \
+    --output "${TEST_DIR}/bounce-only.probevol" --preview "${TEST_DIR}/bounce-only.png"
+"${TOOL}" --inspect-probe-volume "${TEST_DIR}/bounce-only.probevol" \
+    | grep -F '"has_lighting":false' >/dev/null
+
 # PV-005 resolves this fixture from cell_spacing plus boundary_margin. PV-006
 # sees one nominal point inside a closed cube and two exactly on its surface;
 # PV-007 must relocate all three and preserve five logical grid positions.

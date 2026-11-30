@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import javax.vecmath.Matrix4d;
 import javax.vecmath.Quat4d;
@@ -165,7 +166,10 @@ public final class BakeSceneAssembler {
                     .addAllWorldTransform(floats(light.getWorldTransform()))
                     .setLight(light.getLight()));
         }
+        List<Pattern> shadowExcludes = SceneDiscovery.compilePatterns(
+                descriptor.getShadowExcludeComponentPathsList(), "shadow_exclude_component_paths", owner);
         for (ModelExtractor.ModelData model : models) {
+            boolean castsShadows = !SceneDiscovery.matchesAny(shadowExcludes, model.getComponentPath());
             int materialBase = scene.getMaterialsCount();
             for (ModelExtractor.MaterialData material : model.getMaterials()) {
                 BakeMaterial source = material.getBakeMaterial();
@@ -206,6 +210,7 @@ public final class BakeSceneAssembler {
                             .setComponentPath(model.getComponentPath())
                             .setMeshIndex(meshIndex)
                             .addAllWorldTransform(floats(toColumnMajor(worldTransform)))
+                            .setCastsShadows(castsShadows)
                             .setReceivesLightmap(false));
                 }
             }

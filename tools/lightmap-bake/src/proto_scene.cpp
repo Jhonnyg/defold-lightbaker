@@ -301,6 +301,7 @@ namespace lightbaker
                 Triangle triangle;
                 triangle.material = mesh.material_index();
                 triangle.source = mesh.id();
+                triangle.casts_shadows = instance.casts_shadows();
                 triangle.receives_lightmap = instance.receives_lightmap();
                 if (triangle.material >= scene->materials.size())
                 {
@@ -473,6 +474,7 @@ namespace lightbaker
         options->variance_warning_threshold = settings.variance_warning_threshold();
         options->sh_order = settings.sh_order();
         options->visibility_resolution = settings.visibility_resolution();
+        options->exclude_direct_emission = settings.exclude_direct_emission();
         if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f ||
             !std::isfinite(options->indirect_intensity) ||
             !std::isfinite(options->indirect_saturation) ||
