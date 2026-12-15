@@ -23,7 +23,7 @@ uniform lightmap_uniforms
 void main()
 {
     vec3 total = ambient_light();
-    total += diffuse_lambert(normalize(var_normal), var_position.xyz);
+    total += diffuse_lambert(normalize(var_normal), var_position.xyz, var_view);
     total = lightbaker_prepare_dynamic(total, lightmap_display_params.x);
 
     vec3 baked = lightbaker_prepare_baked(

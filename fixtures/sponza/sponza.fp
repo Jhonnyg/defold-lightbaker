@@ -32,7 +32,7 @@ void main()
         discard;
 
     vec3 dynamic_light = ambient_light();
-    dynamic_light += diffuse_lambert(normalize(var_normal), var_position.xyz);
+    dynamic_light += diffuse_lambert(normalize(var_normal), var_position.xyz, var_view);
     dynamic_light = lightbaker_prepare_dynamic(
         dynamic_light, lightmap_display_params.x);
 

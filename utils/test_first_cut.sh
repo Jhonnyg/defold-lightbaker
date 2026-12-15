@@ -136,7 +136,7 @@ grep -F '"preview_panels": ["irradiance","validity","relocation_distance","sampl
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/probes-first.probevol" \
     | grep -F '"grid":[5,5,5],"sh_order":1,"probes":125' >/dev/null
 
-# PV-055 keeps L1 as the default but supports an explicit nine-coefficient
+# The baker keeps L1 as the default but supports an explicit nine-coefficient
 # per-channel L2 projection for stronger directional fidelity.
 L2_DIAGNOSTICS="$("${TOOL}" --bake-probes "${FIXTURE}" \
     --output "${TEST_DIR}/probes-l2.probevol" \
@@ -151,8 +151,7 @@ echo "${L2_DIAGNOSTICS}" | grep -F '"sh_order":2' >/dev/null
 grep -F '"sh_basis": "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2xx_minus_yy"' \
     "${TEST_DIR}/probes-l2_diagnostics.json" >/dev/null
 
-# PV-003 request parsing and PV-004's UV-independent integrator are covered by
-# a text-format request whose only mesh deliberately omits lightmap_uv.
+# Test probe requests without lightmap UVs.
 "${TOOL}" --bake-probes "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" \
     --output "${TEST_DIR}/request.probevol" \
     --preview "${TEST_DIR}/request.png"
@@ -169,9 +168,7 @@ sed 's/max_bounces: 0/max_bounces: 0 exclude_direct_emission: true/' \
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/bounce-only.probevol" \
     | grep -F '"has_lighting":false' >/dev/null
 
-# PV-005 resolves this fixture from cell_spacing plus boundary_margin. PV-006
-# sees one nominal point inside a closed cube and two exactly on its surface;
-# PV-007 must relocate all three and preserve five logical grid positions.
+# Classify three obstructed sample positions and relocate them without changing the grid.
 OBSTRUCTED_DIAGNOSTICS="$("${TOOL}" --bake-probes \
     "${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto" \
     --output "${TEST_DIR}/obstructed.probevol" \
@@ -182,4 +179,4 @@ echo "${OBSTRUCTED_DIAGNOSTICS}" | grep -F '"inside":1,"too_close":2,"failed_rel
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/obstructed.probevol" \
     | grep -F '"grid":[5,1,1],"sh_order":1,"probes":5,"valid":2,"relocated":3' >/dev/null
 
-echo "First Cut smoke test passed (${PLATFORM})"
+echo "Lightmap and probe smoke tests passed (${PLATFORM})"

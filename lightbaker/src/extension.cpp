@@ -1,5 +1,18 @@
-#define EXTENSION_NAME LightbakerExt
-#define LIB_NAME "LightbakerExt"
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+#define DLIB_LOG_DOMAIN "Lightbaker"
 
 #include <dmsdk/sdk.h>
 
@@ -9,10 +22,10 @@
 static dmResource::HFactory g_ResourceFactory = 0;
 
 static bool PushModels(
-        lua_State* L,
-        const dmLightbakerDDF::LightmapModel* models,
-        uint32_t model_count,
-        const char** invalid_component)
+    lua_State* L,
+    const dmLightbakerDDF::LightmapModel* models,
+    uint32_t model_count,
+    const char** invalid_component)
 {
     lua_createtable(L, model_count, 0);
     for (uint32_t index = 0; index < model_count; ++index)
@@ -24,6 +37,7 @@ static bool PushModels(
             lua_pop(L, 1);
             return false;
         }
+
         lua_createtable(L, 0, 4);
         lua_pushliteral(L, "component_path");
         lua_pushstring(L, model.m_ComponentPath);
@@ -31,7 +45,7 @@ static bool PushModels(
         lua_pushliteral(L, "scale_offset");
         const float* values = model.m_LightmapScaleOffset.m_Data;
         dmScript::PushVector4(L, dmVMath::Vector4(
-                values[0], values[1], values[2], values[3]));
+                                  values[0], values[1], values[2], values[3]));
         lua_settable(L, -3);
         lua_pushliteral(L, "atlas_index");
         lua_pushinteger(L, model.m_AtlasIndex);
@@ -41,6 +55,7 @@ static bool PushModels(
         lua_settable(L, -3);
         lua_rawseti(L, -2, index + 1);
     }
+
     return true;
 }
 
@@ -49,9 +64,11 @@ static int GetLightmap(lua_State* L)
     dmhash_t path = dmScript::CheckHashOrString(L, 1);
     dmLightbaker::LightmapResource* resource = 0;
     dmResource::Result result = dmResource::Get(
-            g_ResourceFactory, path, (void**) &resource);
+        g_ResourceFactory, path, (void**) &resource);
     if (result != dmResource::RESULT_OK)
+    {
         return luaL_error(L, "Unable to load lightmap resource (%d)", result);
+    }
 
     const dmLightbakerDDF::Lightmap* ddf = resource->m_DDF;
     lua_createtable(L, 0, 7);
@@ -79,10 +96,11 @@ static int GetLightmap(lua_State* L)
     {
         dmResource::Release(g_ResourceFactory, resource);
         return luaL_error(
-                L,
-                "Invalid lightmap scale/offset for '%s'",
-                invalid_component);
+            L,
+            "Invalid lightmap scale/offset for '%s'",
+            invalid_component);
     }
+
     lua_settable(L, -3);
 
     lua_pushliteral(L, "batches");
@@ -115,13 +133,15 @@ static int GetLightmap(lua_State* L)
         {
             dmResource::Release(g_ResourceFactory, resource);
             return luaL_error(
-                    L,
-                    "Invalid lightmap scale/offset for '%s'",
-                    invalid_component);
+                L,
+                "Invalid lightmap scale/offset for '%s'",
+                invalid_component);
         }
+
         lua_settable(L, -3);
         lua_rawseti(L, -2, batch_index + 1);
     }
+
     lua_settable(L, -3);
     dmResource::Release(g_ResourceFactory, resource);
     return 1;
@@ -140,18 +160,20 @@ static dmLightbaker::ProbeVolumeResource* AcquireProbeVolume(lua_State* L)
     dmhash_t path = dmScript::CheckHashOrString(L, 1);
     dmLightbaker::ProbeVolumeResource* resource = 0;
     ResourceResult result = ResourceGetByHashAndExt(g_ResourceFactory, path,
-            dmHashString64("probevolumec"), (void**)&resource);
+                                                    dmHashString64("probevolumec"), (void**)&resource);
     if (result != RESOURCE_RESULT_OK)
     {
         luaL_error(L, "Unable to load probe volume resource (%d)", result);
         return 0;
     }
+
     if (!dmLightbaker::ValidateProbeVolume(resource))
     {
         dmResource::Release(g_ResourceFactory, resource);
         luaL_error(L, "Incompatible probe bricks in volume");
         return 0;
     }
+
     return resource;
 }
 
@@ -177,9 +199,9 @@ static int GetProbeVolume(lua_State* L)
     lua_settable(L, -3);
     lua_pushliteral(L, "grid");
     dmScript::PushVector3(L, dmVMath::Vector3(
-            (float) ddf->m_GridX,
-            (float) ddf->m_GridY,
-            (float) ddf->m_GridZ));
+                              (float) ddf->m_GridX,
+                              (float) ddf->m_GridY,
+                              (float) ddf->m_GridZ));
     lua_settable(L, -3);
     lua_pushinteger(L, resource->m_Bricks[0]->m_DDF->m_VisibilityResolution);
     lua_setfield(L, -2, "visibility_resolution");
@@ -209,16 +231,20 @@ static int SampleProbeVolumeLua(lua_State* L)
     const dmVMath::Vector3 position = *dmScript::CheckVector3(L, 2);
     dmLightbaker::ProbeVolumeResource* resource = 0;
     dmResource::Result load_result = dmResource::Get(
-            g_ResourceFactory, path, (void**) &resource);
+        g_ResourceFactory, path, (void**) &resource);
     if (load_result != dmResource::RESULT_OK)
+    {
         return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+    }
 
     dmLightbaker::ProbeInterpolation interpolation;
     const bool sampled = dmLightbaker::SampleProbeVolume(
-            resource, position, &interpolation);
+        resource, position, &interpolation);
     dmResource::Release(g_ResourceFactory, resource);
     if (!sampled)
+    {
         return luaL_error(L, "Invalid probe volume runtime data");
+    }
 
     lua_createtable(L, 0, 10);
     lua_pushliteral(L, "sh_r");
@@ -259,9 +285,11 @@ static int GetProbeVolumeTextureData(lua_State* L)
     dmhash_t path = dmScript::CheckHashOrString(L, 1);
     dmLightbaker::ProbeVolumeResource* resource = 0;
     dmResource::Result load_result = dmResource::Get(
-            g_ResourceFactory, path, (void**) &resource);
+        g_ResourceFactory, path, (void**) &resource);
     if (load_result != dmResource::RESULT_OK)
+    {
         return luaL_error(L, "Unable to load probe volume resource (%d)", load_result);
+    }
 
     dmBuffer::HBuffer buffers[7] = {};
     uint32_t buffer_count = 0;
@@ -314,6 +342,7 @@ static int GetProbeVolumeTextureData(lua_State* L)
         dmScript::PushBuffer(L, lua_buffer);
         lua_settable(L, -3);
     }
+
     dmResource::Release(g_ResourceFactory, resource);
     return 1;
 }
@@ -330,6 +359,7 @@ static int GetProbeVisibilityData(lua_State* L)
         dmResource::Release(g_ResourceFactory, resource);
         return 0;
     }
+
     const bool l2 = volume->m_ShOrder == 2;
     const uint32_t width = l2 ? 9 : 4;
     const uint32_t sh_floats = l2 ? 28 : 12;
@@ -341,9 +371,11 @@ static int GetProbeVisibilityData(lua_State* L)
         dmResource::Release(g_ResourceFactory, resource);
         return luaL_error(L, "Probe visibility buffer exceeds the graphics buffer size limit");
     }
-    std::vector<uint8_t> payload((size_t)bytes);
-    uint8_t* cursor = payload.data();
-    for (size_t b = 0; b < resource->m_Bricks.size(); ++b)
+
+    dmArray<uint8_t> payload;
+    payload.EnsureSize((uint32_t)bytes);
+    uint8_t* cursor = payload.Begin();
+    for (uint32_t b = 0; b < resource->m_Bricks.Size(); ++b)
     {
         const dmLightbakerDDF::ProbeBrick* brick = resource->m_Bricks[b]->m_DDF;
         for (uint32_t p = 0; p < brick->m_Validity.m_Count; ++p)
@@ -360,57 +392,61 @@ static int GetProbeVisibilityData(lua_State* L)
                         record[12 + channel * 4 + k] = volume->m_Intensity * sh[k + 4];
                     }
                 }
+
                 if (l2)
                 {
                     record[24 + channel] = volume->m_Intensity * sh[8];
                 }
+
                 record[sh_floats + channel] = brick->m_RelocationOffsets[p * 3 + channel];
             }
+
             const uint32_t validity = brick->m_Validity[p];
             record[sh_floats + 3] = (validity == dmLightbakerDDF::PROBE_VALIDITY_VALID ||
-                validity == dmLightbakerDDF::PROBE_VALIDITY_RELOCATED ||
-                validity == dmLightbakerDDF::PROBE_VALIDITY_REPAIRED) ? 1.0f : 0.0f;
+                                     validity == dmLightbakerDDF::PROBE_VALIDITY_RELOCATED ||
+                                     validity == dmLightbakerDDF::PROBE_VALIDITY_REPAIRED) ? 1.0f : 0.0f;
             const size_t header = (sh_floats + 4) * sizeof(float);
             memcpy(cursor, record, header);
             memcpy(cursor + header, brick->m_VisibilityDepth.m_Data + size_t(p) * depth_bytes, depth_bytes);
             cursor += stride;
         }
     }
+
     dmResource::Release(g_ResourceFactory, resource);
-    lua_pushlstring(L, (const char*)payload.data(), payload.size());
+    lua_pushlstring(L, (const char*)payload.Begin(), payload.Size());
     return 1;
 }
 
 static const luaL_reg LIGHTBAKER_FUNCTIONS[] =
 {
-    {"get", GetLightmap},
-    {"get_probe_volume", GetProbeVolume},
-    {"sample_probe_volume", SampleProbeVolumeLua},
-    {"get_probe_volume_texture_data", GetProbeVolumeTextureData},
-    {"get_probe_visibility_data", GetProbeVisibilityData},
-    {0, 0}
+    { "get", GetLightmap },
+    { "get_probe_volume", GetProbeVolume },
+    { "sample_probe_volume", SampleProbeVolumeLua },
+    { "get_probe_volume_texture_data", GetProbeVolumeTextureData },
+    { "get_probe_visibility_data", GetProbeVisibilityData },
+    { 0, 0 }
 };
 
-static dmExtension::Result InitializeLightbaker(dmExtension::Params* params)
+static ExtensionResult InitializeLightbaker(ExtensionParams* params)
 {
     g_ResourceFactory = params->m_ResourceFactory;
     luaL_register(params->m_L, "lightbaker", LIGHTBAKER_FUNCTIONS);
     lua_pop(params->m_L, 1);
-    return dmExtension::RESULT_OK;
+    return EXTENSION_RESULT_OK;
 }
 
-static dmExtension::Result FinalizeLightbaker(dmExtension::Params* params)
+static ExtensionResult FinalizeLightbaker(ExtensionParams* params)
 {
     (void) params;
     g_ResourceFactory = 0;
-    return dmExtension::RESULT_OK;
+    return EXTENSION_RESULT_OK;
 }
 
-DM_DECLARE_EXTENSION(EXTENSION_NAME,
-                     LIB_NAME,
-                     0,
-                     0,
-                     InitializeLightbaker,
-                     0,
-                     0,
-                     FinalizeLightbaker)
+static ExtensionResult RegisterLightbaker(HExtension extension)
+{
+    ExtensionSetInitializeFn(extension, InitializeLightbaker);
+    ExtensionSetFinalizeFn(extension, FinalizeLightbaker);
+    return EXTENSION_RESULT_OK;
+}
+
+DM_DECLARE_EXTENSION(LightbakerExt, RegisterLightbaker, 0)

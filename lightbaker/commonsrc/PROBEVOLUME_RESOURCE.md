@@ -1,10 +1,9 @@
-# `.probevolume` authoring resource
+# Probe volume settings
 
-PV-020 defines `ProbeVolumeDesc`, the versioned source resource consumed by the
-Cut 2 Bob and runtime pipeline. It is separate from `ProbeVolumeData`, which is
-the host baker's sampled output.
+A `.probevolume` file describes where to sample lighting. Bob stores the
+results in a `.probevolumec` resource and one or more probe bricks.
 
-## Shared bake settings
+## Bake settings
 
 The descriptor embeds `ProbeBakeSettings` from `lightbaker_ddf.proto` rather
 than defining another placement or transport message. This keeps the
@@ -25,7 +24,7 @@ collection and out of the bake. The default is `false` for scenes lit entirely b
 
 Exactly one grid mode is valid: all three explicit dimensions with
 `cell_spacing = 0`, or zero explicit dimensions with positive spacing. Bounds
-must contain three finite values each. PV-021 performs these and the remaining
+must contain three finite values each. Bob performs these and the remaining
 numeric validations before creating a bake task.
 
 `indirect_intensity` and `indirect_saturation` apply the same artistic
@@ -43,7 +42,7 @@ They use the same canonical collection-relative URLs and segment-aware `*` and
 excludes are applied afterward and always win. Dynamic receiver models should
 normally be excluded from baked geometry.
 
-PV-022 through PV-024 apply these filters through shared collection traversal
+The lightmap and probe bakers apply these filters through shared collection traversal
 and reuse Defold's existing light components plus Bob's compiled model,
 material, and model-component texture data. Probe contributors need positions
 and indices, but do not require `TEXCOORD_1` lightmap UVs.
@@ -53,10 +52,10 @@ and indices, but do not require `TEXCOORD_1` lightmap UVs.
 `runtime.fallback_irradiance` is linear RGB used when interpolation cannot
 produce a value. The outside-volume mode either selects this fallback or clamps
 the lookup to the nearest volume edge. `runtime.intensity` scales evaluated SH
-and fallback lighting. PV-029 emits the validated values into compact runtime
+and fallback lighting. Bob writes the validated values into compact runtime
 metadata. Coefficients, relocation offsets, and validity values live in
-independently cached `.probebrickc` Z slabs. PV-030 and PV-031 preload those
-bricks and perform relocation-aware, validity-filtered CPU interpolation.
+independently cached `.probebrickc` Z slabs. The runtime loads those
+bricks and performs relocation-aware, validity-filtered CPU interpolation.
 
 The runtime API is:
 
@@ -71,36 +70,23 @@ local sample = lightbaker.sample_probe_volume(
 ```
 
 `lightbaker/assets/probe_volume_receiver.script` applies those vectors to the
-Editor-safe `lightbaker/assets/probe_lit.material`. PV-050 makes the script
-switch to an L1 or L2 GPU material at runtime when the adapter supports shared
-RGBA32F 3D textures. L1 uses three grids; L2 uses seven, adding three grids for
-coefficients 4..7 and one RGB grid for coefficient 8. Keeping `sampler3D` out of the model's
-authored material also avoids the Defold 1.13.2 Editor preview reflection error
-for `GL_SAMPLER_3D`. At runtime the model binds those sampler units through its
-`texture1` onward overrides before activating the matching GPU
-material; a failed bind retains the CPU material. Each voxel stores one color
-channel's `[L00, L1x, L1y, L1z]` vector; the shader trilinearly samples the
-three grids at each fragment's world position and evaluates SH against its
-world normal. Grid texels are prepared through the existing validity- and
-relocation-aware sampler before upload. Set `prefer_gpu_sampling` to false for
-debug comparisons. If 3D textures or RGBA32F are unavailable—or texture
-creation fails—the script updates the original CPU-interpolated constants each
-frame. Its model does not need lightmap UVs. All probe materials output linear
-HDR lighting. `lightbaker/assets/hdr.render` draws the world into a float render
-target and applies exposure plus ACES tone mapping once with the bundled
-fullscreen model. Configure the default multiplier with `lightbaker.exposure`
-in `game.project`, or post `set_exposure` to `@render:` at runtime. A
-`.probevolume` may also be attached to a game object as a
-data-only component; this keeps the compiled metadata and bricks in the normal
-collection build graph without adding per-frame component behavior. Because
-Cut 2 stores bounds in collection-root space and emits an identity volume
-transform, attach that data-only component to an identity-transform game
-object. Receiver objects should only reference the compiled resource.
+Editor-safe `lightbaker/assets/probe_lit.material`. The receiver script switches to GPU sampling
+when the device can create RGBA32F 3D textures. L1 requires three textures
+and L2 requires seven. The script binds them starting at `texture1`
+before it activates the GPU material. Each fragment samples the grid at its
+world position and evaluates the coefficients against its world normal.
+
+If binding fails or `prefer_gpu_sampling` is false, the script updates the
+CPU material once per frame using the receiver position. Both materials
+output linear HDR and work without lightmap UVs.
+
+Attach `.probevolume` to a separate game object with an identity transform
+to include the data in a build. The bounds use collection coordinates.
+Reference the compiled path on the moving receiver.
 
 ## Editor authoring and diagnostics
 
-PV-040 through PV-045 register `.probevolume` as a typed Editor component
-resource. The form exposes collection, bounds, explicit grid or spacing,
+The form exposes collection, bounds, explicit grid or spacing,
 transport, placement, repair/filtering, contributor filters, runtime fallback,
 and preview controls. The bounds section reports the resolved probe/brick count
 and an estimated runtime memory footprint.

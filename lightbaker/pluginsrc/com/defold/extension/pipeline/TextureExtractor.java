@@ -154,7 +154,7 @@ final class TextureExtractor {
             }
             if (image == null) {
                 throw error("Unable to decode model-component texture '" + path
-                        + "'. LB-050 currently supports PNG and JPEG source images");
+                        + "'. Use a PNG or JPEG source image.");
             }
             int width = image.getWidth();
             int height = image.getHeight();

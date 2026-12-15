@@ -1,10 +1,16 @@
-# Native surface transfer
+# Surface GI for changing lights
 
-This workflow bakes static Defold collections, including textured models and alpha cutouts. Bob exports the authored collection to the existing BakeScene protobuf. The C++ host tool builds one diffuse bounce with Embree and writes a DGI2 or DGI4 package for the DRP surface transfer renderer. Lights can change at runtime. There is no lightmap UV or probe volume requirement.
+The baker divides the static surfaces into small patches. Each patch keeps
+up to 128 links to other patches it can see. Defold Render Pipeline (DRP)
+uses those links to update one diffuse bounce as the sun and lights change.
+You can change the lighting without baking every sun angle. Moving a wall
+or changing the static materials requires another bake.
 
 ## Bake in the Defold editor
 
-Build the host with `DYNAMO_HOME` set and `./utils/build_host_tool.sh` in the Lightbaker checkout. Install the extension with its matching host executable and pipeline jar. Fetch the game project's libraries before baking.
+[Install Lightbaker](../../README.md#install-in-your-game) and fetch your
+project's libraries. If working from source, [build the tools](../../docs/DEVELOPMENT.md)
+before opening Defold. You do not need a lightmap UV set or probes.
 
 1. Create a **Surface GI** resource, or open [minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi). Choose the collection containing the static models and fixed lights. Leave Include Models empty to include all models, or filter by component address. Exclude moving actors.
 2. Set the patch spacing (zero for automatic), sky, and light rules. Transfer Rays controls sampling quality. Every patch retains up to 128 links.
@@ -78,7 +84,7 @@ Group 0 includes sky and any fixtures assigned to it. Groups 1 and 2 have indepe
 * Colors and sky radiance are nonnegative linear RGB. Intensity uses inverse-square attenuation. The spot angle is the outer half angle in radians. Penumbra ranges from zero to one. The shadow endpoint uses `near_clip` (default 0.01). Set `falloff` to `"hard"` to disable smooth range attenuation.
 * `contact_range` controls depth precision and defaults to 4 world units. The 10 × 10 visibility tile uses the first sample on each patch. Sky visibility still accounts for blockers beyond this distance. An empty object `{}` bakes contact data without static lighting.
 * `shadow_exclude` accepts an array of model material slot names. It removes fixture shells from fixed-light paths only. Contact depth and live transfer include those shells. Re-export older scenes to preserve distinct names on slots with identical properties.
-* By default fixed bounce uses the 128 links. Set `fixed_rays` to a positive multiple of eight up to 4096 to trace additional cosine-weighted rays per patch and evaluate fixed lighting at each hit. This keeps 128 links for live lighting. The native solver seeds each receiver independently, so changing worker scheduling leaves the result unchanged. Individual rays differ from the Python implementation.
+* By default fixed bounce uses the 128 links. Set `fixed_rays` to a positive multiple of eight up to 4096 to trace additional cosine-weighted rays per patch and evaluate fixed lighting at each hit. This keeps 128 links for live lighting. The native solver seeds each receiver independently, so changing worker scheduling leaves the result unchanged.
 * With at least 64 fixed rays, `exposed_receivers` can favor unobstructed samples and `distant_bounce` can store the far part of the bounce for moving receivers. Both are optional booleans. The far RGB uses the spare half words in the three lighting fields.
 * An optional `detail` object accepts world-space `min` and `max` triples and a `spacing` finer than the initial outer spacing. The box snaps outward to fine cell boundaries. Both grids share the 65,535 patch limit. Keep the longest scene dimension below 8,191 fine cells. Automatic coarsening only affects the outer grid.
 

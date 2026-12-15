@@ -1,34 +1,24 @@
-# Sponza integration fixture
+# Sponza
 
-This fixture exercises the full lightbaker path on the high-resolution Sponza
-asset already stored in `main/sponza-avif-hi.glb`:
+The source project starts here. For a faster first test, use the
+[small Cornell room](../minimal/README.md).
 
-- externally assigned PNG base-color textures for LB-050 material fidelity;
-- generated, validated `TEXCOORD_1` geometry;
-- a 2048x2048 HDR lightmap with three diffuse bounces and denoising;
-- ambient, directional, point, and spot Defold light extraction;
-- an 11x5x7 L2 irradiance probe volume with relocation, repair, and filtering;
-- GPU 3D-texture probe sampling on a moving solid-white receiver sphere;
-- the shared RGBA16F render target, exposure, and ACES tone mapping path.
+1. Right-click `sponza.lightmap` and choose
+   **Bake Lightmaps**. This refreshes the editor preview and builds the
+   HDR lightmap.
+2. Right-click `sponza.probevolume` and choose **Bake Probe Volume**.
+3. Build and run. Compare the stonework with the moving white sphere,
+   especially as it crosses shadowed areas.
 
-## Bake and run
+The scene uses a 2048 × 2048 atlas with three bounces and an 11 × 5 × 7
+probe grid. For quicker iterations, reduce the lightmap samples from 32 to
+8 and the probe samples from 96 to 24. Restore those settings before the
+final bake. Sponza is one model component, so splitting by model count
+still gives one atlas. See `fixtures/traversal` for a multiple-atlas example.
 
-1. Select `sponza.lightmap` and choose **Bake Lightmaps**.
-2. Select `sponza.probevolume` and choose **Bake Probe Volume**.
-3. Build and run the project. `game.project` selects this fixture by default.
+## Why the textures are separate
 
-The checked-in lightmap preview is only a bootstrap texture. The first
-lightmap bake replaces `sponza_lightmap_preview.png` with the reversible HDR
-preview encoding used by the Editor material and emits the compiled HDR texture
-used at runtime. Rebake after changing extension versions because legacy
-tone-mapped preview PNGs cannot be decoded by the new material. The probe bake
-must complete before a normal build can package its `.probevolumec` and brick
-resources.
-
-The model is a single Defold model component, so LB-052 component-level atlas
-partitioning intentionally resolves to one atlas here. Use the traversal
-fixture for the explicit multiple-atlas partition test.
-
-The default bake settings favor a useful integration result over a fast smoke
-test. For iteration, reduce lightmap samples to 8 and probe samples to 24; for
-a final comparison, increase both from their authored 32/96 values.
+`main/sponza-avif-hi.glb` has embedded AVIF images. The model uses separate
+`base_color_*.png` textures so both the baker and the game can read them.
+Each material slot binds the lightmap first and the base-color map second.
+Keep those bindings when replacing the model.

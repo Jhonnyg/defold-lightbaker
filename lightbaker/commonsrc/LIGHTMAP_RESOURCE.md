@@ -1,9 +1,7 @@
-# `.lightmap` source resource
+# Lightmap settings
 
-`lightmap_ddf.proto` defines both the author-facing resource consumed by the
-Cut 2 Bob pipeline and the compact runtime metadata emitted by LB-028. It is
-intentionally separate from `lightbaker_ddf.proto`, which is the flattened
-Bob-to-baker interchange.
+The `.lightmap` file describes what to bake. Bob compiles it into a
+`.lightmapc` resource that maps models to textures.
 
 ## Paths and filtering
 
@@ -17,22 +15,15 @@ Filters support exact paths plus two segment-aware wildcards:
 - `**` matches across path segments.
 
 An empty include list includes every supported model component. Exclusions are
-applied after inclusions and always win. LB-022 implements traversal and these
-matching rules. Traversal covers referenced and embedded game objects, nested
+applied after inclusions and always win. Bob follows referenced and embedded game objects, nested
 collection instances, parent/child game-object transforms, and component-local
 transforms. Collection and hierarchy cycles are reported as build errors.
 
-LB-023 extracts point, directional, spot, and ambient light components from the
-traversed scene. Lights retain the existing engine `Data` payload with the same
-normalization and tags as `LightBuilder`; no parallel light representation is
-introduced. Ambient illumination must therefore be authored with a Defold
-Ambient Light component in the collection; `.lightmap` has no duplicate
-environment setting. LB-024 resolves filtered models through Bob's compiled
-`Rig.MeshSet`, preserving mesh/material indices and mapping PBR material factors
-into `BakeMaterial`. LB-050 combines those factors with texture resources
-assigned by the Defold model component. LB-025
-records every traversed source and compiled model dependency. Results are sorted
-by canonical component path.
+Bob reads point, directional, spot and ambient lights from the collection.
+Use an Ambient Light component to change the environment contribution.
+Bob combines the compiled mesh and glTF material factors with the textures
+assigned on the model component. It tracks those inputs as build dependencies
+and sorts models by component path.
 
 ## Atlas sizing
 
@@ -41,13 +32,11 @@ area from world-space surface area and `texels_per_world_unit`, then packs one
 atlas no larger than `max_width` by `max_height`. Both modes apply
 `padding_texels` after chart packing.
 
-`max_models_per_atlas` enables LB-052 partitioning. Zero preserves the original
+`max_models_per_atlas` enables atlas splitting. Zero preserves the original
 single-atlas behavior. A positive value partitions the canonical component-path
 order into batches of at most that many model components. Every bake retains
 the complete scene as shadow/indirect occluders, while only the models assigned
-to that atlas are rasterized as receivers. The current partition unit is a
-model component; splitting one component's primitives across atlases remains a
-future packing improvement.
+to that atlas are rasterized as receivers. All primitives in one model component stay on the same atlas.
 
 ## Materials
 
@@ -57,7 +46,7 @@ linear; base color has four components and emissive color has three. A builder
 must reject malformed vector lengths and multiple overrides that target the
 same component and slot. Imported opaque and masked materials map directly to
 the V1 bake schema. Blended materials require an override to opaque or masked.
-LB-050 gives an explicit `base_color_texture` override highest priority, then
+The baker gives an explicit `base_color_texture` override highest priority, then
 uses per-material-slot model component texture assignments. Base-color sampler
 names containing `base`, `albedo`, `diffuse`, or `color` are preferred; when no
 semantic name exists, the first texture that is not a lightmap, normal,
@@ -71,21 +60,14 @@ receiver coverage and ray visibility. Blended materials remain unsupported.
 
 ## UV generation
 
-- `REQUIRE_EXISTING` reports every included primitive without `TEXCOORD_1`.
-- `GENERATE_MISSING` preserves authored UV1 and generates only missing sets.
-- `REGENERATE_ALL` replaces UV1 for all included meshes.
+Supply a non-overlapping second UV set (`TEXCOORD_1`) on each lightmap
+receiver. To create one, right-click the source GLB in Assets and select
+**Generate Lightmap UVs**. Assign the sibling `_lightmapped.glb` to the
+model. The editor uses a 2048-pixel atlas and four texels of padding.
+Automatic generation during collection builds is unavailable, including
+when `GENERATE_MISSING` or `REGENERATE_ALL` is selected.
 
-Generated UV geometry is written to generated build outputs. Source GLBs are
-never overwritten.
-
-The Bob assembler currently implements `REQUIRE_EXISTING`. If an included
-model lacks `TEXCOORD_1`, select its source GLB in Assets and choose **Generate
-Lightmap UVs**, then point the model at the generated sibling
-`_lightmapped.glb`. The first Editor pass uses a 2048 resolution and four-texel
-padding. Applying the descriptor's `GENERATE_MISSING` and `REGENERATE_ALL`
-policies automatically during Bob assembly remains follow-up work.
-
-## Artistic indirect-light controls
+## Indirect lighting
 
 `bake.indirect_intensity` multiplies diffuse-indirect illumination without
 changing direct light. `1.0` preserves the physically based result, `0.0`
@@ -122,7 +104,7 @@ zero for compatibility.
 
 The native `lightmapc` resource preloads and retains every compiled texture.
 Lua `lightbaker.get(path_or_hash)` returns `batches`, each containing one atlas
-texture and its models. LB-053's controller applies mappings batch-by-batch so
+texture and its models. The controller applies mappings batch-by-batch so
 models sharing an atlas retain coherent texture/material state. The reusable
 material carries world/normal matrices and `lightmap_scale_offset` as instance
 vertex attributes. Defold therefore excludes the per-model UV transform from

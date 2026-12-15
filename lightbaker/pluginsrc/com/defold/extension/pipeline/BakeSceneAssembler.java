@@ -46,7 +46,7 @@ import com.dynamo.proto.DdfMath.Transform;
 import com.dynamo.proto.DdfMath.Vector3;
 import com.dynamo.rig.proto.Rig;
 
-/** Builds the stable LB-003 BakeScene consumed by the packaged host baker. */
+/** Builds the BakeScene consumed by the packaged host baker. */
 public final class BakeSceneAssembler {
     private BakeSceneAssembler() {
     }
@@ -160,7 +160,7 @@ public final class BakeSceneAssembler {
         return new Result(atlases);
     }
 
-    /** PV-023 scene assembly: shared materials/textures/lights without UV1. */
+    /** Shares materials/textures/lights without UV1. */
     public static BakeScene assembleProbeScene(
             Project project,
             IResource owner,
@@ -422,7 +422,7 @@ public final class BakeSceneAssembler {
         if (!hasUv1) {
             String policy = uvMode == UvGenerationMode.UV_GENERATION_MODE_REQUIRE_EXISTING
                     ? "requires authored TEXCOORD_1"
-                    : "needs generated TEXCOORD_1; run lightmap-bake --generate-uv first (LB-042 will automate this)";
+                    : "needs a second UV set (TEXCOORD_1). Choose Generate Lightmap UVs on the source mesh and use the generated mesh.";
             throw error(owner, model.getComponentPath() + " " + policy);
         }
 

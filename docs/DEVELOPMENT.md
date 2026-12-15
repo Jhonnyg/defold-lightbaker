@@ -1,0 +1,133 @@
+# Building Defold Lightbaker
+
+Use this guide if you are working from source. For a game using the
+assembled extension, follow the [installation steps](../README.md).
+
+## Build locally
+
+Use a full Defold SDK for your computer. It must include Bob, protoc,
+protobuf, dmSDK headers and host dlib. Use a matching JDK (tested with
+JDK 25), CMake, a C++17 compiler and zlib development files. The scripts
+run in Bash. The initial configure downloads pinned versions of tinygltf,
+xatlas, Embree and, on supported hosts, Open Image Denoise (OIDN).
+There is no Python step in the baker.
+
+```sh
+export DYNAMO_HOME=/path/to/dynamo_home
+./utils/build_pipeline_plugin.sh
+./utils/build_host_tool.sh
+```
+
+The first command rebuilds `lightbaker/plugins/share/pluginLightbakerExt.jar`.
+The second installs and tests the native baker in `lightbaker/plugins/bin/<platform>`.
+Reopen the Defold project after replacing a plugin.
+
+## Check a change
+
+Run the following from the repository root. Replace `arm64-macos` with your
+platform.
+
+```sh
+./utils/validate_schema.sh "$DYNAMO_HOME"
+./utils/test_editor_plugin.sh "$DYNAMO_HOME"
+SKIP_BUILD=1 ./utils/test_first_cut.sh arm64-macos
+SKIP_BUILD=1 ./utils/test_pipeline_plugin.sh "$DYNAMO_HOME"
+./utils/test_surface_transfer.sh lightbaker/plugins/bin/arm64-macos/lightmap-bake
+```
+
+The editor script test checks commands with a simulated editor. For a visual
+check, run the [Cornell room](../fixtures/minimal/README.md) in Defold.
+The [Surface GI reference](../tools/lightmap-bake/SURFACE_TRANSFER.md)
+describes the local bake command, lighting groups and package format.
+
+## Reuse a bake
+
+Bob caches results under `.lightbaker-cache` in the active build directory.
+Check `cache` and `cache_key` in the diagnostics if a bake seems stale.
+Set `LIGHTBAKER_FORCE_REBAKE=1` to replace an entry or
+`LIGHTBAKER_CACHE_DISABLE=1` to bypass the cache. Keep shared caches
+private because they contain lighting and previews from the scene.
+
+## Where the code lives
+
+| Change | Start here |
+| --- | --- |
+| Editor forms and context menus | [Editor](../lightbaker/editor/src/) and [commands](../lightbaker/lightbaker.editor_script) |
+| Collection traversal, model extraction and bake requests | [Bob plugin](../lightbaker/pluginsrc/com/defold/extension/pipeline/) |
+| File formats and settings | [Resource reference](../lightbaker/commonsrc/README.md) |
+| CPU ray tracing and light transport | [Native baker](../tools/lightmap-bake/src/) |
+| Game resources and Lua functions | [Runtime](../lightbaker/src/) |
+| Materials, controllers and HDR display | [Assets](../lightbaker/assets/) |
+
+The host uses dmSDK for jobs and surface transfer storage. It uses
+specialized libraries for ray intersection, unwrapping, denoising and
+file formats. Keep those dependencies out of the game extension.
+Workers own their counters and write to independent output ranges.
+Keep random seeds tied to the sample being baked so scheduling doesn't
+affect the result.
+
+## Custom materials
+
+The sample vertex programs pass `var_view` to the fragment shader.
+Pass it as the third argument to `diffuse_lambert` when using the engine’s
+built-in lighting functions.
+
+For lightmaps, include `/lightbaker/assets/lightmap_display.glsl` and
+default `lightmap_display_params.x` to 1. The controller switches it to
+0 after binding the compiled HDR atlas. Decode the editor PNG before
+applying the material color and display transform.
+
+## Bake individual files
+
+For a standalone GLB, generate the second UV set and check it before baking.
+The commands below write to `build/` and keep the original file intact.
+
+```sh
+mkdir -p build
+TOOL=./lightbaker/plugins/bin/arm64-macos/lightmap-bake
+"$TOOL" --generate-uv input.glb build/input-lightmapped.glb --resolution 2048 --padding 4
+"$TOOL" --validate-uv build/input-lightmapped.glb --resolution 2048
+"$TOOL" --bake build/input-lightmapped.glb \
+    --output build/lightmap.hdr --preview build/lightmap.png \
+    --width 1024 --height 1024 --samples 32 --bounces 2 --padding 4 \
+    --ambient 1,1,1,0.03 --directional 0.4,-1,-0.2,1,0.95,0.9,1.5
+```
+
+For probes, use the original mesh. The preview shows light, validity,
+relocation distance and variance in four panels.
+
+```sh
+"$TOOL" --bake-probes fixtures/minimal/minimal.gltf \
+    --output build/minimal.probevol --preview build/minimal-probes.png \
+    --diagnostics build/minimal-probes.json \
+    --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
+    --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 --sh-order 2 \
+    --repair-iterations 4 --filter-iterations 1 --filter-strength 0.35
+```
+
+These commands exercise the host directly. To generate game resources,
+bake the collection through the [editor](../lightbaker/README.md).
+
+## Prepare a release
+
+Use the [release workflow](../.github/workflows/release-host-tools.yml)
+with an SDK archive URL and SHA-256 digest. The archive must include the
+tools and libraries for each host. The workflow builds packages for Apple
+silicon and Intel macOS, arm64 and x86_64 Linux, and x86_64 Windows.
+Linux arm64 uses the bilateral filter when OIDN is unavailable.
+
+To test a host package locally, run `./utils/package_host_artifact.sh`.
+The script extracts the archive and starts the packaged tool. After collecting
+all five host packages in `build/releases/`, run the following.
+
+```sh
+./utils/generate_release_manifest.sh
+./utils/assemble_extension_release.sh
+./utils/generate_release_manifest.sh
+```
+
+Check the combined `defold-lightbaker-<version>.zip` in a clean game.
+Its root `game.project` exposes only `lightbaker/`. The sample project,
+fixtures and Java source stay out of the game dependency. Keep the
+[third-party notices](../THIRD_PARTY_NOTICES.md) and host licenses with
+the release. The workflow creates artifacts and leaves publication to you.

@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 package com.defold.extension.pipeline;
 
 import java.util.Locale;
@@ -10,7 +24,7 @@ import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeVolumeDesc;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.fs.IResource;
 
-/** Validation and deterministic grid/brick resolution shared by PV-021+. */
+/** Validation and deterministic grid/brick resolution for the editor and Bob. */
 public final class ProbeVolumeUtil {
     public static final int DESCRIPTOR_FORMAT_VERSION = 1;
     public static final int RUNTIME_FORMAT_VERSION = 1;
@@ -130,7 +144,7 @@ public final class ProbeVolumeUtil {
                 : countForSpacing(owner, innerMax[2] - innerMin[2], cellSpacing);
         long probeCount = (long) gridX * gridY * gridZ;
         if (probeCount <= 0 || probeCount > MAX_PROBES) {
-            throw error(owner, "Probe grid exceeds the Cut 2 limit of " + MAX_PROBES + " probes");
+            throw error(owner, "Probe grid exceeds " + MAX_PROBES + " probes. Increase spacing or reduce the bounds.");
         }
 
         if (settings.getSamplesPerProbe() == 0) {

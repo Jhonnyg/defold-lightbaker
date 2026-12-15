@@ -16,3 +16,6 @@ Thumbs.db
 .project
 .cproject
 builtins
+
+# Local implementation notes
+/IMPLEMENTATION_SUMMARY.md

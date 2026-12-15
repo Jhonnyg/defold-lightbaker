@@ -67,10 +67,23 @@ jobs:
         shell: bash
         run: ./utils/build_host_tool.sh "${{ matrix.platform }}"
 
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'x86_64-linux'
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - name: Build Bob pipeline plugin
         if: matrix.platform == 'x86_64-linux'
         shell: bash
         run: ./utils/build_pipeline_plugin.sh
+
+      - name: Verify native bakes before packaging
+        if: matrix.platform == 'x86_64-linux'
+        shell: bash
+        run: |
+          SKIP_BUILD=1 ./utils/test_first_cut.sh "${{ matrix.platform }}"
+          ./utils/test_surface_transfer.sh lightbaker/plugins/bin/${{ matrix.platform }}/lightmap-bake
 
       - name: Upload Bob pipeline plugin
         if: matrix.platform == 'x86_64-linux'

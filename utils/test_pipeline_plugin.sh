@@ -32,19 +32,17 @@ CLASSPATH_SEPARATOR=":"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEPARATOR=";" ;;
 esac
-java \
+java -Djava.awt.headless=true \
     -classpath "${BOB_JAR}${CLASSPATH_SEPARATOR}${VERIFY_CLASSES}" \
     com.defold.lightbaker.verify.LightmapPluginVerifier \
     "${REPO_ROOT}"
 
-jar --list \
-    --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    | grep -q 'com/defold/extension/pipeline/LightmapBuilder.class'
-jar --list \
-    --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    | grep -q 'com/defold/extension/pipeline/ProbeVolumeBuilder.class'
-jar --list \
-    --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    | grep -q 'com/defold/lightbaker/proto/ProbeVolumeDDF\$ProbeVolumeDesc.class'
+classes="$(jar --list --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar")"
+for class in LightmapBuilder ProbeVolumeBuilder TransferSceneBuilder SurfaceGIBuilder SurfaceGIBake; do
+    grep -Fxq "com/defold/extension/pipeline/${class}.class" <<< "${classes}"
+done
+for descriptor in 'ProbeVolumeDDF$ProbeVolumeDesc' 'LightbakerDDF$SurfaceGIDesc'; do
+    grep -Fxq "com/defold/lightbaker/proto/${descriptor}.class" <<< "${classes}"
+done
 
-echo "Verified lightmap pipeline behavior plus PV-020 through PV-055 runtime and Editor assets"
+echo "Verified the pipeline plugin, runtime assets and editor integration"

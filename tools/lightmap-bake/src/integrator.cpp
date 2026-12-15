@@ -554,7 +554,7 @@ namespace lightbaker
     Vec3 SceneIntegrator::EvaluateDirect(const Vec3& position,
                                          const Vec3& normal,
                                          float epsilon,
-                                         std::atomic<uint64_t>* ray_count) const
+                                         uint64_t* ray_count) const
     {
         Vec3 total;
         for (const Light& light : *m_Impl->lights)
@@ -592,7 +592,7 @@ namespace lightbaker
             const float cosine = std::max(0.0f, Dot(normal, direction));
             if (cosine <= 0.0f)
                 continue;
-            ray_count->fetch_add(1, std::memory_order_relaxed);
+            ++(*ray_count);
             if (!Occluded(position + normal * epsilon, direction, epsilon, maximum_distance))
                 total += light.color * (light.intensity * cosine * attenuation);
         }
@@ -626,14 +626,14 @@ namespace lightbaker
                                         uint32_t depth,
                                         float epsilon,
                                         IntegratorRng* rng,
-                                        std::atomic<uint64_t>* ray_count) const
+                                        uint64_t* ray_count) const
     {
         return TracePath(origin, direction, depth, epsilon, rng, ray_count, 0.0f);
     }
 
     DirectionalSample SceneIntegrator::SampleEmitter(const Vec3& origin, const Vec3* receiver_normal,
                                                     float epsilon, IntegratorRng* rng,
-                                                    std::atomic<uint64_t>* ray_count) const
+                                                    uint64_t* ray_count) const
     {
         const auto& emitters = m_Impl->emitters;
         const double total_mass = emitters.back().cumulative_mass;
@@ -663,7 +663,7 @@ namespace lightbaker
         // Intersect with the same sidedness and alpha tests as the continuation
         // ray. A different first hit means this emitter sample is occluded.
         SurfaceHit hit;
-        ray_count->fetch_add(1, std::memory_order_relaxed);
+        ++(*ray_count);
         if (!TraceIntersection(origin, direction, epsilon, distance + std::max(epsilon, distance * 1.e-5f),
                                &hit, RayQuery::EmitterVisibility, emitter->triangle) ||
             hit.triangle != emitter->triangle)
@@ -676,7 +676,7 @@ namespace lightbaker
     }
 
     ProbeRadianceSample SceneIntegrator::SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
-                                                    IntegratorRng* rng, std::atomic<uint64_t>* ray_count, bool exclude_direct_emission) const
+                                                    IntegratorRng* rng, uint64_t* ray_count, bool exclude_direct_emission) const
     {
         ProbeRadianceSample sample;
         const bool has_emitters = !m_Impl->emitters.empty();
@@ -694,10 +694,10 @@ namespace lightbaker
     }
 
     Vec3 SceneIntegrator::TracePath(const Vec3& origin, const Vec3& direction, uint32_t depth,
-                                    float epsilon, IntegratorRng* rng, std::atomic<uint64_t>* ray_count,
+                                    float epsilon, IntegratorRng* rng, uint64_t* ray_count,
                                     float direction_pdf, bool include_hit_emission) const
     {
-        ray_count->fetch_add(1, std::memory_order_relaxed);
+        ++(*ray_count);
         SurfaceHit hit;
         if (!Intersect(origin, direction, epsilon, FLT_MAX, &hit))
             return {};

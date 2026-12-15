@@ -159,6 +159,7 @@ target_include_directories(lightbaker_xatlas PUBLIC
 )
 
 add_executable(lightmap-bake
+    src/bake_jobs.cpp
     src/baker.cpp
     src/denoiser.cpp
     src/gltf_scene.cpp
@@ -207,22 +208,28 @@ if(PROTOBUF_SUPPORT)
     endif()
 endif()
 
-if(LIGHTBAKER_SURFACE_TRANSFER)
-    find_package(ZLIB REQUIRED)
-    find_library(DEFOLD_DLIB NAMES dlib_noasan dlib libdlib_noasan libdlib
-        PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
+find_library(DEFOLD_DLIB NAMES dlib_noasan dlib libdlib_noasan libdlib
+    PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
+if(DEFOLD_DLIB AND EXISTS "${DEFOLD_SDK_ROOT}/sdk/include/dmsdk/dlib/array.h")
     find_library(DEFOLD_PROFILE_NULL NAMES profile_null_noasan profile_null libprofile_null_noasan libprofile_null
         PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
-    if(NOT DEFOLD_DLIB OR NOT EXISTS "${DEFOLD_SDK_ROOT}/sdk/include/dmsdk/dlib/array.h")
-        message(FATAL_ERROR "Surface transfer requires the host Defold SDK headers and dlib. Disable with -DLIGHTBAKER_SURFACE_TRANSFER=OFF")
-    endif()
-    target_sources(lightmap-bake PRIVATE src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp src/transfer_rig.cpp)
     target_include_directories(lightmap-bake SYSTEM PRIVATE "${DEFOLD_SDK_ROOT}/sdk/include")
-    target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_SURFACE_TRANSFER=1)
-    target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_DLIB}" ZLIB::ZLIB)
+    target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_HAS_DLIB=1)
+    target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_DLIB}")
     if(DEFOLD_PROFILE_NULL)
         target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_PROFILE_NULL}")
     endif()
+elseif(LIGHTBAKER_SURFACE_TRANSFER)
+    message(FATAL_ERROR "Surface transfer requires the host Defold SDK headers and dlib. Disable with -DLIGHTBAKER_SURFACE_TRANSFER=OFF")
+else()
+    message(STATUS "Building a single-threaded host baker without dlib")
+endif()
+
+if(LIGHTBAKER_SURFACE_TRANSFER)
+    find_package(ZLIB REQUIRED)
+    target_sources(lightmap-bake PRIVATE src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp src/transfer_rig.cpp)
+    target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_SURFACE_TRANSFER=1)
+    target_link_libraries(lightmap-bake PRIVATE ZLIB::ZLIB)
     if(NOT MSVC)
         set_source_files_properties(src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
     endif()

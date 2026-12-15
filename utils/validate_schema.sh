@@ -159,10 +159,23 @@ if [[ "${HOST_PLATFORM}" != "x86_64-win32" ]]; then
         "${CXX_BIN}" -std=c++11 -fsyntax-only \
             -I"${VALIDATION_DIR}/ddf" \
             -I"${SDK_ROOT}/include" \
-            -I"${SDK_ROOT}/sdk/include" \
+            -isystem "${SDK_ROOT}/sdk/include" \
             -I"${REPO_ROOT}/lightbaker/src" \
             "${extension_source}"
     done
+
+    # Test the compatibility adapter against the same dmArray implementation used at runtime.
+    sdk_lib="${SDK_ROOT}/lib/${HOST_PLATFORM}"
+    if [[ -f "${sdk_lib}/libdlib_noasan.a" ]]; then
+        "${CXX_BIN}" -std=c++11 -isystem "${SDK_ROOT}/sdk/include" \
+            -I"${REPO_ROOT}/lightbaker/src" \
+            "${REPO_ROOT}/tools/lightmap-bake/test/test_runtime_ddf.cpp" \
+            "${REPO_ROOT}/lightbaker/src/runtime_ddf_compat.cpp" \
+            "${sdk_lib}/libdlib_noasan.a" \
+            -o "${VALIDATION_DIR}/test-runtime-ddf"
+        "${VALIDATION_DIR}/test-runtime-ddf"
+        echo "Verified current, legacy and corrupt runtime DDF inputs"
+    fi
 fi
 
 round_trip() {
@@ -195,6 +208,8 @@ round_trip() {
 
 round_trip dmLightbakerDDF.BakeScene \
     "${BAKE_SCHEMA}" "${BAKE_FIXTURE}" bake-scene
+round_trip dmLightbakerDDF.SurfaceGIDesc \
+    "${BAKE_SCHEMA}" "${REPO_ROOT}/fixtures/minimal/minimal.surfacegi" minimal-surfacegi
 round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${PROBE_FIXTURE}" probe-request
 round_trip dmLightbakerDDF.ProbeBakeRequest \

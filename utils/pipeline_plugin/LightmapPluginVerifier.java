@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 package com.defold.lightbaker.verify;
 
 import java.lang.reflect.InvocationTargetException;
@@ -328,7 +342,8 @@ public final class LightmapPluginVerifier {
                 toneMappingModel.getContent(), StandardCharsets.UTF_8);
         String gameProjectText = new String(
                 gameProject.getContent(), StandardCharsets.UTF_8);
-        String nativeVolumeText = new String(nativeVolume.getContent(), StandardCharsets.UTF_8);
+        String nativeVolumeText = new String(nativeVolume.getContent(), StandardCharsets.UTF_8)
+                .replaceAll("\\s+", " ");
         String modelText = new String(model.getContent(), StandardCharsets.UTF_8);
         String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
         require(fragmentText.contains("probe_sh_r")
@@ -353,11 +368,11 @@ public final class LightmapPluginVerifier {
                         && gpuMaterialText.contains("name: \"probe_sh_b_texture\"")
                         && gpuMaterialText.contains("name: \"probe_volume_min\"")
                         && gpuMaterialText.contains("FILTER_MODE_MIN_LINEAR"),
-                "PV-050 GPU material does not expose the 3D coefficient textures");
+                "GPU material does not expose the 3D coefficient textures");
         require(gpuL2FragmentText.contains("sampler3D probe_sh_r_l2_texture")
                         && gpuL2FragmentText.contains("sampler3D probe_sh_l2_last_texture")
                         && gpuL2FragmentText.contains("0.5462742153"),
-                "PV-055 GPU material does not evaluate all nine L2 coefficients");
+                "GPU material does not evaluate all nine L2 coefficients");
         require(toneMappingFragmentText.contains("tone_map_aces")
                         && toneMappingFragmentText.contains("tone_mapping_params.x")
                         && toneMappingVertexText.contains(
@@ -393,10 +408,10 @@ public final class LightmapPluginVerifier {
                         && controllerText.contains("probe_sh_r"),
                 "Probe receiver controller does not bind texture units safely with a CPU fallback");
         require(nativeVolumeText.contains(
-                        "streams[channel] +\n                                probe_index * strides[channel]")
+                        "streams[channel] + probe_index * strides[channel]")
                         && !nativeVolumeText.contains(
-                                "(uint8_t*) streams[channel] +\n                                probe_index * strides[channel]"),
-                "PV-050 coefficient packing must apply Defold buffer strides as float elements");
+                                "(uint8_t*) streams[channel] + probe_index * strides[channel]"),
+                "Probe coefficient packing must apply Defold buffer strides as float elements");
         require(modelText.contains("/lightbaker/assets/probe_lit.material"),
                 "Animated receiver does not use the reusable probe material");
         require(collectionText.contains("probe_volume_receiver.script")
@@ -511,7 +526,7 @@ public final class LightmapPluginVerifier {
                         && containsPathEnding(inputs, "fixtures/minimal/minimal.meshsetc")
                         && containsPathEnding(inputs, "fixtures/minimal/red_wall.material")
                         && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
-                "PV-025 task dependencies are incomplete: " + inputs);
+                "Probe volume task dependencies are incomplete: " + inputs);
         require(task.getOutputs().size() == 5,
                 "Five Z layers must emit metadata, two bricks, diagnostics, and preview");
         require(task.output(0).getPath().endsWith("minimal.probevolumec")
@@ -542,7 +557,7 @@ public final class LightmapPluginVerifier {
         require(((Integer) volumeClass.getMethod("getFormatVersion").invoke(volume)) == 1,
                 "Runtime probe metadata has the wrong format version");
         require(((Integer) volumeClass.getMethod("getShOrder").invoke(volume)) == 2,
-                "Minimal fixture must exercise the PV-055 L2 quality tier");
+                "Minimal fixture must exercise the L2 quality tier");
         require(((Integer) volumeClass.getMethod("getGridX").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridY").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridZ").invoke(volume)) == 5,
@@ -1048,7 +1063,7 @@ public final class LightmapPluginVerifier {
         try (Project project = new Project(
                 new DefaultFileSystem(),
                 root,
-                "build/lb021-verifier")) {
+                "build/lightbaker-verifier")) {
             project.loadProjectFile();
             project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
@@ -1088,7 +1103,7 @@ public final class LightmapPluginVerifier {
                             && containsPathEnding(
                                     taskInputs,
                                     "builtins/assets/images/logo/logo_256.png"),
-                    "LB-025 task dependencies are incomplete: " + taskInputs);
+                    "Lightmap task dependencies are incomplete: " + taskInputs);
 
             buildMeshSetDependencies(project, task);
             buildMaterialDependencies(project, task);

@@ -44,7 +44,7 @@ import com.dynamo.rig.proto.Rig.TextureView;
 import com.google.protobuf.TextFormat;
 import com.google.protobuf.UninitializedMessageException;
 
-/** Extracts LB-024 model and material data from Bob's compiled Rig.MeshSet. */
+/** Extracts model and material data from Bob's compiled Rig.MeshSet. */
 public final class ModelExtractor {
     private ModelExtractor() {
     }
@@ -146,7 +146,7 @@ public final class ModelExtractor {
             return baseColorTexture.getSourcePath();
         }
 
-        /** Explicit .lightmap override path, compiled into BakeTexture by LB-050. */
+        /** Explicit .lightmap override path, compiled into BakeTexture. */
         public String getOverrideBaseColorTexturePath() {
             return baseColorTexture.getOverridePath();
         }

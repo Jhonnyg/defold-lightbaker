@@ -1,4 +1,19 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "baker.h"
+#include "bake_jobs.h"
 #include "denoiser.h"
 #include "integrator.h"
 #include "probe_filter.h"
@@ -8,11 +23,9 @@
 #include "stb_image_write.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstring>
-#include <thread>
 
 namespace lightbaker
 {
@@ -39,12 +52,14 @@ namespace lightbaker
             {
                 return 0;
             }
+
             int exponent;
             const float fraction = std::frexp(std::min(value, 65504.0f), &exponent);
             if (exponent < -13)
             {
                 return static_cast<uint16_t>(std::lround(std::ldexp(value, 24)));
             }
+
             return static_cast<uint16_t>(((exponent + 13) << 10) + std::lround(fraction * 2048.0f));
         }
 
@@ -63,7 +78,7 @@ namespace lightbaker
                         d[axis] = face % 2 ? -1.0f : 1.0f;
                         d[(axis + 1) % 3] = 2.0f * x / (size - 1) - 1.0f;
                         d[(axis + 2) % 3] = 2.0f * y / (size - 1) - 1.0f;
-                        const Vec3 direction{d[0], d[1], d[2]};
+                        const Vec3 direction{ d[0], d[1], d[2] };
                         const float length = Length(direction);
                         SurfaceHit hit;
                         uint16_t depth = 0;
@@ -71,6 +86,7 @@ namespace lightbaker
                         {
                             depth = PackDepth(length / hit.distance);
                         }
+
                         const size_t offset = 2 * ((face * size + y) * size + x);
                         (*bytes)[offset] = static_cast<uint8_t>(depth);
                         (*bytes)[offset + 1] = static_cast<uint8_t>(depth >> 8);
@@ -85,19 +101,20 @@ namespace lightbaker
             {
                 return indirect;
             }
+
             const float luminance = Luminance(indirect);
-            const Vec3 neutral = {luminance, luminance, luminance};
+            const Vec3 neutral = { luminance, luminance, luminance };
             const Vec3 saturated = neutral + (indirect - neutral) * saturation;
             return Clamp(saturated * intensity, 0.0f, FLT_MAX);
         }
 
         struct GBufferPixel
         {
-            Vec3 position;
-            Vec3 normal;
-            Vec2 texcoord;
+            Vec3     position;
+            Vec3     normal;
+            Vec2     texcoord;
             uint32_t material = 0;
-            int32_t triangle = -1;
+            int32_t  triangle = -1;
             uint16_t coverage = 0;
         };
 
@@ -117,7 +134,10 @@ namespace lightbaker
                 // Multi-atlas scenes retain every triangle for visibility, but
                 // rasterize only the receivers assigned to this atlas.
                 if (!triangle.receives_lightmap)
+                {
                     continue;
+                }
+
                 Vec2 uv[3];
                 for (size_t corner = 0; corner < 3; ++corner)
                 {
@@ -126,13 +146,17 @@ namespace lightbaker
                         triangle.lightmap_uv[corner].y * height
                     };
                 }
+
                 const float area = Edge(uv[0], uv[1], uv[2].x, uv[2].y);
                 if (std::abs(area) < 1.0e-8f)
+                {
                     continue;
-                const int min_x = std::max(0, static_cast<int>(std::floor(std::min({uv[0].x, uv[1].x, uv[2].x}))));
-                const int max_x = std::min(static_cast<int>(width) - 1, static_cast<int>(std::ceil(std::max({uv[0].x, uv[1].x, uv[2].x}))));
-                const int min_y = std::max(0, static_cast<int>(std::floor(std::min({uv[0].y, uv[1].y, uv[2].y}))));
-                const int max_y = std::min(static_cast<int>(height) - 1, static_cast<int>(std::ceil(std::max({uv[0].y, uv[1].y, uv[2].y}))));
+                }
+
+                const int min_x = std::max(0, static_cast<int>(std::floor(std::min({ uv[0].x, uv[1].x, uv[2].x }))));
+                const int max_x = std::min(static_cast<int>(width) - 1, static_cast<int>(std::ceil(std::max({ uv[0].x, uv[1].x, uv[2].x }))));
+                const int min_y = std::max(0, static_cast<int>(std::floor(std::min({ uv[0].y, uv[1].y, uv[2].y }))));
+                const int max_y = std::min(static_cast<int>(height) - 1, static_cast<int>(std::ceil(std::max({ uv[0].y, uv[1].y, uv[2].y }))));
                 for (int y = min_y; y <= max_y; ++y)
                 {
                     for (int x = min_x; x <= max_x; ++x)
@@ -143,7 +167,10 @@ namespace lightbaker
                         const float e1 = Edge(uv[2], uv[0], px, py);
                         const float e2 = Edge(uv[0], uv[1], px, py);
                         if (!((e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0)))
+                        {
                             continue;
+                        }
+
                         // A shared chart edge may cover the same texel center
                         // from both adjacent triangles. Shade it once, but only
                         // count strict triangle interiors when reporting atlas
@@ -157,17 +184,26 @@ namespace lightbaker
                         const float w2 = e2 / area;
                         const Vec2 surface_uv = {
                             triangle.texcoord[0].x * w0 + triangle.texcoord[1].x * w1 +
-                                triangle.texcoord[2].x * w2,
+                            triangle.texcoord[2].x * w2,
                             triangle.texcoord[0].y * w0 + triangle.texcoord[1].y * w1 +
-                                triangle.texcoord[2].y * w2
+                            triangle.texcoord[2].y * w2
                         };
                         if (integrator.IsMasked(triangle.material, surface_uv))
+                        {
                             continue;
+                        }
+
                         GBufferPixel& pixel = (*pixels)[static_cast<size_t>(y) * width + x];
                         if (strict_inside)
+                        {
                             ++pixel.coverage;
+                        }
+
                         if (pixel.triangle >= 0)
+                        {
                             continue;
+                        }
+
                         pixel.position = triangle.position[0] * w0 + triangle.position[1] * w1 + triangle.position[2] * w2;
                         pixel.normal = Normalize(triangle.normal[0] * w0 + triangle.normal[1] * w1 + triangle.normal[2] * w2);
                         pixel.texcoord = surface_uv;
@@ -176,14 +212,19 @@ namespace lightbaker
                     }
                 }
             }
+
             size_t covered = 0;
             for (const GBufferPixel& pixel : *pixels)
+            {
                 covered += pixel.triangle >= 0 ? 1 : 0;
+            }
+
             if (covered == 0)
             {
                 *error = "UV rasterization covered no texels; validate TEXCOORD_1";
                 return false;
             }
+
             return true;
         }
 
@@ -203,7 +244,10 @@ namespace lightbaker
                     {
                         const size_t center_index = static_cast<size_t>(y) * width + x;
                         if (gbuffer[center_index].triangle < 0)
+                        {
                             continue;
+                        }
+
                         Vec3 sum;
                         float weight_sum = 0.0f;
                         for (int oy = -1; oy <= 1; ++oy)
@@ -213,12 +257,18 @@ namespace lightbaker
                                 const int nx = static_cast<int>(x) + ox;
                                 const int ny = static_cast<int>(y) + oy;
                                 if (nx < 0 || ny < 0 || nx >= static_cast<int>(width) || ny >= static_cast<int>(height))
+                                {
                                     continue;
+                                }
+
                                 const size_t sample_index = static_cast<size_t>(ny) * width + nx;
                                 if (gbuffer[sample_index].triangle < 0)
+                                {
                                     continue;
+                                }
+
                                 const float normal_weight = std::pow(std::max(0.0f, Dot(
-                                    gbuffer[center_index].normal, gbuffer[sample_index].normal)), 16.0f);
+                                                                                  gbuffer[center_index].normal, gbuffer[sample_index].normal)), 16.0f);
                                 const float position_distance = Length(gbuffer[center_index].position - gbuffer[sample_index].position);
                                 const float position_weight = 1.0f / (1.0f + position_distance * 8.0f);
                                 const float weight = normal_weight * position_weight;
@@ -226,10 +276,14 @@ namespace lightbaker
                                 weight_sum += weight;
                             }
                         }
+
                         if (weight_sum > 0.0f)
+                        {
                             scratch[center_index] = sum / weight_sum;
+                        }
                     }
                 }
+
                 colors->swap(scratch);
             }
         }
@@ -249,16 +303,22 @@ namespace lightbaker
                     {
                         const size_t index = static_cast<size_t>(y) * width + x;
                         if ((*valid)[index])
+                        {
                             continue;
+                        }
+
                         Vec3 sum;
                         float count = 0.0f;
-                        const int offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                        const int offsets[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
                         for (const auto& offset : offsets)
                         {
                             const int nx = static_cast<int>(x) + offset[0];
                             const int ny = static_cast<int>(y) + offset[1];
                             if (nx < 0 || ny < 0 || nx >= static_cast<int>(width) || ny >= static_cast<int>(height))
+                            {
                                 continue;
+                            }
+
                             const size_t neighbor = static_cast<size_t>(ny) * width + nx;
                             if ((*valid)[neighbor])
                             {
@@ -266,6 +326,7 @@ namespace lightbaker
                                 count += 1.0f;
                             }
                         }
+
                         if (count > 0.0f)
                         {
                             next_colors[index] = sum / count;
@@ -273,10 +334,154 @@ namespace lightbaker
                         }
                     }
                 }
+
                 colors->swap(next_colors);
                 valid->swap(next_valid);
             }
         }
+
+        struct LightmapWork
+        {
+            const SceneIntegrator& m_Integrator;
+            const BakeOptions&     m_Options;
+            const GBufferPixel*    m_Pixels;
+            Vec3*                  m_Output;
+            float                  m_Epsilon;
+        };
+
+        uint64_t TraceLightmapRow(const void* context, uint32_t y)
+        {
+            const LightmapWork& work = *(const LightmapWork*)context;
+            const SceneIntegrator& integrator = work.m_Integrator;
+            const BakeOptions& options = work.m_Options;
+            const float epsilon = work.m_Epsilon;
+            uint64_t ray_count = 0;
+            for (uint32_t x = 0; x < options.width; ++x)
+            {
+                const size_t index = static_cast<size_t>(y) * options.width + x;
+                const GBufferPixel& pixel = work.m_Pixels[index];
+                if (pixel.triangle < 0)
+                {
+                    continue;
+                }
+
+                Vec3 direct = integrator.EvaluateDirect(
+                    pixel.position, pixel.normal, epsilon, &ray_count);
+                Vec3 indirect;
+                if (options.bounces > 0)
+                {
+                    IntegratorRng rng(options.seed ^ (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu));
+                    for (uint32_t sample = 0; sample < options.samples; ++sample)
+                    {
+                        const Vec3 direction = SceneIntegrator::SampleCosineDirection(
+                            pixel.normal, &rng);
+                        indirect += integrator.TraceRadiance(
+                            pixel.position + pixel.normal * epsilon, direction,
+                            options.bounces, epsilon, &rng, &ray_count);
+                    }
+
+                    indirect = indirect / static_cast<float>(options.samples);
+                }
+
+                Vec3 irradiance = direct + indirect;
+                const float luminance = Luminance(irradiance);
+                if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
+                {
+                    const float clamp_scale = options.firefly_clamp / luminance;
+                    direct = direct * clamp_scale;
+                    indirect = indirect * clamp_scale;
+                }
+
+                irradiance = direct + AdjustIndirect(
+                    indirect, options.indirect_intensity,
+                    options.indirect_saturation);
+                work.m_Output[index] = Clamp(irradiance, 0.0f, FLT_MAX);
+            }
+
+            return ray_count;
+        }
+
+        struct ProbeWork
+        {
+            const SceneIntegrator&  m_Integrator;
+            const ProbeBakeOptions& m_Options;
+            ProbeSample*            m_Probes;
+            float                   m_Epsilon;
+        };
+
+        Vec3 ProjectProbeSample(const DirectionalSample& term, float scale, float weight, const ProbeBakeOptions& options, ProbeSample& probe)
+        {
+            const Vec3 value = AdjustIndirect(term.radiance * scale, options.indirect_intensity, options.indirect_saturation);
+            AccumulateProbeRadiance(term.direction, value, weight, options.sh_order, &probe.irradiance_sh);
+            return value;
+        }
+
+        uint64_t TraceProbe(const void* context, uint32_t index)
+        {
+            const ProbeWork& work = *(const ProbeWork*)context;
+            const SceneIntegrator& integrator = work.m_Integrator;
+            const ProbeBakeOptions& options = work.m_Options;
+            const uint32_t face_size = options.visibility_resolution;
+            const float epsilon = work.m_Epsilon;
+            uint64_t ray_count = 0;
+            ProbeSample& probe = work.m_Probes[index];
+            if (face_size != 0)
+            {
+                BakeVisibility(integrator, probe.grid_position + probe.relocation_offset,
+                               face_size, epsilon, &probe.visibility_depth);
+                ray_count += 6u * face_size * face_size;
+            }
+
+            if (probe.validity != ProbeValidity::Valid &&
+                probe.validity != ProbeValidity::Relocated)
+            {
+                return ray_count;
+            }
+
+            const Vec3 position = probe.grid_position + probe.relocation_offset;
+            IntegratorRng rng(options.seed ^ (index * 0x9e3779b9u));
+            constexpr float FOUR_PI = 12.56637061435917295385f;
+            const float projection_weight = FOUR_PI /
+                                            static_cast<float>(options.samples);
+            float mean_luminance = 0.0f;
+            float luminance_m2 = 0.0f;
+            for (uint32_t sample = 0; sample < options.samples; ++sample)
+            {
+                const ProbeRadianceSample pair = integrator.SampleProbe(
+                    position, options.bounces + 1, epsilon, &rng, &ray_count,
+                    options.exclude_direct_emission);
+                const float luminance = Luminance(pair.sphere.radiance + pair.emitter.radiance);
+                float scale = 1.0f;
+                if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
+                {
+                    scale = options.firefly_clamp / luminance;
+                }
+
+                // Project each term along its own direction; the light PDF and
+                // MIS weights are already folded into the radiance estimates.
+                Vec3 value = ProjectProbeSample(pair.sphere, scale, projection_weight, options, probe);
+                if (Luminance(pair.emitter.radiance) > 0.0f)
+                {
+                    value += ProjectProbeSample(pair.emitter, scale, projection_weight, options, probe);
+                }
+
+                const float clamped_luminance = Luminance(value);
+                const float delta = clamped_luminance - mean_luminance;
+                mean_luminance += delta / static_cast<float>(sample + 1);
+                luminance_m2 += delta * (clamped_luminance - mean_luminance);
+            }
+
+            ConvolveProbeRadianceToIrradiance(
+                options.sh_order, &probe.irradiance_sh);
+            probe.preview_irradiance = Clamp(
+                ProbeAmbientIrradiance(probe.irradiance_sh),
+                0.0f, FLT_MAX);
+            probe.sample_variance = options.samples > 1
+                ? luminance_m2 / static_cast<float>(options.samples - 1)
+                : 0.0f;
+            return ray_count;
+        }
+
     }
 
     bool Bake(const Scene& scene,
@@ -290,6 +495,7 @@ namespace lightbaker
             *error = "width, height, and samples must be greater than zero";
             return false;
         }
+
         if (!std::isfinite(options.firefly_clamp) ||
             !std::isfinite(options.indirect_intensity) ||
             !std::isfinite(options.indirect_saturation) ||
@@ -300,12 +506,18 @@ namespace lightbaker
             *error = "firefly clamp and indirect controls must be finite and non-negative";
             return false;
         }
+
         SceneIntegrator integrator;
         if (!integrator.Build(scene, lights, error))
+        {
             return false;
+        }
+
         std::vector<GBufferPixel> gbuffer;
         if (!Rasterize(scene, integrator, options.width, options.height, &gbuffer, error))
+        {
             return false;
+        }
 
         result->width = options.width;
         result->height = options.height;
@@ -320,66 +532,17 @@ namespace lightbaker
                 result->valid[index] = 1;
                 ++result->covered_texels;
             }
+
             if (gbuffer[index].coverage > 1)
+            {
                 ++result->overlap_texels;
+            }
         }
 
         const float scene_extent = Length(scene.bounds_max - scene.bounds_min);
         const float epsilon = std::max(1.0e-5f, scene_extent * 1.0e-5f);
-        std::atomic<uint32_t> next_row{0};
-        std::atomic<uint64_t> ray_count{0};
-        const uint32_t worker_count = std::max(1u, std::thread::hardware_concurrency());
-        std::vector<std::thread> workers;
-        workers.reserve(worker_count);
-        for (uint32_t worker = 0; worker < worker_count; ++worker)
-        {
-            workers.emplace_back([&]() {
-                for (;;)
-                {
-                    const uint32_t y = next_row.fetch_add(1);
-                    if (y >= options.height)
-                        break;
-                    for (uint32_t x = 0; x < options.width; ++x)
-                    {
-                        const size_t index = static_cast<size_t>(y) * options.width + x;
-                        const GBufferPixel& pixel = gbuffer[index];
-                        if (pixel.triangle < 0)
-                            continue;
-                        Vec3 direct = integrator.EvaluateDirect(
-                            pixel.position, pixel.normal, epsilon, &ray_count);
-                        Vec3 indirect;
-                        if (options.bounces > 0)
-                        {
-                            IntegratorRng rng(options.seed ^ (x * 0x9e3779b9u) ^ (y * 0x85ebca6bu));
-                            for (uint32_t sample = 0; sample < options.samples; ++sample)
-                            {
-                                const Vec3 direction = SceneIntegrator::SampleCosineDirection(
-                                    pixel.normal, &rng);
-                                indirect += integrator.TraceRadiance(
-                                    pixel.position + pixel.normal * epsilon, direction,
-                                    options.bounces, epsilon, &rng, &ray_count);
-                            }
-                            indirect = indirect / static_cast<float>(options.samples);
-                        }
-                        Vec3 irradiance = direct + indirect;
-                        const float luminance = Luminance(irradiance);
-                        if (options.firefly_clamp > 0.0f && luminance > options.firefly_clamp)
-                        {
-                            const float clamp_scale = options.firefly_clamp / luminance;
-                            direct = direct * clamp_scale;
-                            indirect = indirect * clamp_scale;
-                        }
-                        irradiance = direct + AdjustIndirect(
-                            indirect, options.indirect_intensity,
-                            options.indirect_saturation);
-                        result->irradiance[index] = Clamp(irradiance, 0.0f, FLT_MAX);
-                    }
-                }
-            });
-        }
-        for (std::thread& worker : workers)
-            worker.join();
-        result->traced_rays = ray_count.load();
+        LightmapWork work = { integrator, options, gbuffer.data(), result->irradiance.data(), epsilon };
+        result->traced_rays = RunBakeJobs("Lightmap", TraceLightmapRow, &work, options.height, 1);
         result->denoiser = "disabled";
         if (options.denoise_iterations > 0)
         {
@@ -396,6 +559,7 @@ namespace lightbaker
                 result->denoiser = "bilateral-fallback";
             }
         }
+
         Dilate(options.width, options.height, options.padding, &result->valid, &result->irradiance);
         return true;
     }
@@ -417,17 +581,22 @@ namespace lightbaker
             *error = "probe samples must be positive, SH order must be 1 or 2, indirect controls must be finite and non-negative, and preview scale must be between 1 and 4096";
             return false;
         }
+
         const uint32_t face_size = options.visibility_resolution;
         if (face_size != 0 && face_size != 16 && face_size != 32)
         {
             *error = "visibility_resolution must be 0, 16 or 32";
             return false;
         }
+
         ProbeBakeOptions resolved_options;
         if (!ResolveProbeBakeOptions(options, &resolved_options, error))
+        {
             return false;
+        }
+
         const uint64_t probe_count_64 = static_cast<uint64_t>(resolved_options.count_x) *
-            resolved_options.count_y * resolved_options.count_z;
+                                        resolved_options.count_y * resolved_options.count_z;
         // The host returns one protobuf message. Reject payloads that would
         // exceed its 2 GiB size limit before allocating or tracing any probes.
         const uint64_t sh_bytes = 12 * (options.sh_order + 1) * (options.sh_order + 1);
@@ -437,21 +606,24 @@ namespace lightbaker
             *error = "probe visibility payload exceeds the host result size limit";
             return false;
         }
+
         const uint64_t preview_width = static_cast<uint64_t>(resolved_options.count_x) *
-            resolved_options.count_z * resolved_options.preview_scale;
+                                       resolved_options.count_z * resolved_options.preview_scale;
         constexpr uint64_t PROBE_PREVIEW_PANELS = 4u;
         const uint64_t preview_height = static_cast<uint64_t>(resolved_options.count_y) *
-            resolved_options.preview_scale * PROBE_PREVIEW_PANELS;
+                                        resolved_options.preview_scale * PROBE_PREVIEW_PANELS;
         if (preview_width > 16384u || preview_height > 16384u ||
             preview_width * preview_height > 16777216u)
         {
-            *error = "probe preview exceeds the PV-002 limits of 16384 pixels per axis and 16 megapixels";
+            *error = "probe preview exceeds the limits of 16384 pixels per axis and 16 megapixels";
             return false;
         }
 
         SceneIntegrator integrator;
         if (!integrator.Build(scene, lights, error))
+        {
             return false;
+        }
 
         integrator.PrepareProbeEmitters();
 
@@ -469,103 +641,40 @@ namespace lightbaker
         result->max_sample_variance = 0.0f;
         result->filter_visibility_rays = 0;
         if (!PlaceProbeGrid(scene, integrator, resolved_options, &result->probes, error))
+        {
             return false;
+        }
+
         for (const ProbeSample& probe : result->probes)
         {
             if (probe.initial_validity == ProbeValidity::InsideGeometry)
+            {
                 ++result->inside_probes;
+            }
             else if (probe.initial_validity == ProbeValidity::TooCloseToGeometry)
+            {
                 ++result->too_close_probes;
+            }
+
             if (probe.validity == ProbeValidity::Valid)
+            {
                 ++result->valid_probes;
+            }
             else if (probe.validity == ProbeValidity::Relocated)
+            {
                 ++result->relocated_probes;
+            }
             else if (probe.validity == ProbeValidity::NoValidRelocation)
             {
                 ++result->unrelocatable_probes;
                 ++result->failed_relocation_probes;
             }
         }
+
         const float scene_extent = Length(scene.bounds_max - scene.bounds_min);
         const float epsilon = std::max(1.0e-5f, scene_extent * 1.0e-5f);
-        std::atomic<uint32_t> next_probe{0};
-        std::atomic<uint64_t> ray_count{0};
-        const uint32_t probe_count = static_cast<uint32_t>(probe_count_64);
-        const uint32_t worker_count = std::max(1u, std::thread::hardware_concurrency());
-        std::vector<std::thread> workers;
-        workers.reserve(worker_count);
-        for (uint32_t worker = 0; worker < worker_count; ++worker)
-        {
-            workers.emplace_back([&]() {
-                for (;;)
-                {
-                    const uint32_t index = next_probe.fetch_add(1);
-                    if (index >= probe_count)
-                        break;
-                    ProbeSample& probe = result->probes[index];
-                    if (face_size != 0)
-                    {
-                        BakeVisibility(integrator, probe.grid_position + probe.relocation_offset,
-                                       face_size, epsilon, &probe.visibility_depth);
-                        ray_count.fetch_add(6u * face_size * face_size, std::memory_order_relaxed);
-                    }
-                    if (probe.validity != ProbeValidity::Valid &&
-                        probe.validity != ProbeValidity::Relocated)
-                    {
-                        continue;
-                    }
-                    const Vec3 position = probe.grid_position + probe.relocation_offset;
-                    IntegratorRng rng(resolved_options.seed ^ (index * 0x9e3779b9u));
-                    constexpr float FOUR_PI = 12.56637061435917295385f;
-                    const float projection_weight = FOUR_PI /
-                        static_cast<float>(resolved_options.samples);
-                    float mean_luminance = 0.0f;
-                    float luminance_m2 = 0.0f;
-                    for (uint32_t sample = 0; sample < resolved_options.samples; ++sample)
-                    {
-                        const ProbeRadianceSample pair = integrator.SampleProbe(
-                            position, resolved_options.bounces + 1, epsilon, &rng, &ray_count,
-                            resolved_options.exclude_direct_emission);
-                        const float luminance = Luminance(pair.sphere.radiance + pair.emitter.radiance);
-                        float scale = 1.0f;
-                        if (resolved_options.firefly_clamp > 0.0f && luminance > resolved_options.firefly_clamp)
-                        {
-                            scale = resolved_options.firefly_clamp / luminance;
-                        }
-
-                        // Project each term along its own direction; the light PDF and
-                        // MIS weights are already folded into the radiance estimates.
-                        auto project = [&](const DirectionalSample& term) {
-                            const Vec3 value = AdjustIndirect(term.radiance * scale, resolved_options.indirect_intensity,
-                                                              resolved_options.indirect_saturation);
-                            AccumulateProbeRadiance(term.direction, value, projection_weight,
-                                                    resolved_options.sh_order, &probe.irradiance_sh);
-                            return value;
-                        };
-                        Vec3 value = project(pair.sphere);
-                        if (Luminance(pair.emitter.radiance) > 0.0f)
-                        {
-                            value += project(pair.emitter);
-                        }
-                        const float clamped_luminance = Luminance(value);
-                        const float delta = clamped_luminance - mean_luminance;
-                        mean_luminance += delta / static_cast<float>(sample + 1);
-                        luminance_m2 += delta * (clamped_luminance - mean_luminance);
-                    }
-                    ConvolveProbeRadianceToIrradiance(
-                        resolved_options.sh_order, &probe.irradiance_sh);
-                    probe.preview_irradiance = Clamp(
-                        ProbeAmbientIrradiance(probe.irradiance_sh),
-                        0.0f, FLT_MAX);
-                    probe.sample_variance = resolved_options.samples > 1
-                        ? luminance_m2 / static_cast<float>(resolved_options.samples - 1)
-                        : 0.0f;
-                }
-            });
-        }
-        for (std::thread& worker : workers)
-            worker.join();
-        result->traced_rays = ray_count.load();
+        ProbeWork work = { integrator, resolved_options, result->probes.data(), epsilon };
+        result->traced_rays = RunBakeJobs("Probes", TraceProbe, &work, (uint32_t)probe_count_64, 1);
         return RepairAndFilterProbeGrid(
             integrator, resolved_options, result, error);
     }
@@ -574,33 +683,39 @@ namespace lightbaker
     {
         Scene scene;
         scene.materials.emplace_back();
-        scene.bounds_min = {-1.0f, 0.0f, -1.0f};
-        scene.bounds_max = {1.0f, 2.0f, 1.0f};
+        scene.bounds_min = { -1.0f, 0.0f, -1.0f };
+        scene.bounds_max = { 1.0f, 2.0f, 1.0f };
 
         Triangle receiver;
-        receiver.position[0] = {-1.0f, 0.0f, -1.0f};
-        receiver.position[1] = {1.0f, 0.0f, -1.0f};
-        receiver.position[2] = {0.0f, 0.0f, 1.0f};
-        receiver.lightmap_uv[0] = {0.0f, 0.0f};
-        receiver.lightmap_uv[1] = {1.0f, 0.0f};
-        receiver.lightmap_uv[2] = {0.5f, 1.0f};
+        receiver.position[0] = { -1.0f, 0.0f, -1.0f };
+        receiver.position[1] = { 1.0f, 0.0f, -1.0f };
+        receiver.position[2] = { 0.0f, 0.0f, 1.0f };
+        receiver.lightmap_uv[0] = { 0.0f, 0.0f };
+        receiver.lightmap_uv[1] = { 1.0f, 0.0f };
+        receiver.lightmap_uv[2] = { 0.5f, 1.0f };
         for (Vec3& normal : receiver.normal)
-            normal = {0.0f, 1.0f, 0.0f};
+        {
+            normal = { 0.0f, 1.0f, 0.0f };
+        }
+
         scene.triangles.push_back(receiver);
 
         // The light sees the back face of this single-sided triangle. It must
         // still block a visibility ray, even though a bounce ray would ignore it.
         Triangle occluder;
-        occluder.position[0] = {-1.0f, 1.0f, -1.0f};
-        occluder.position[1] = {0.0f, 1.0f, 1.0f};
-        occluder.position[2] = {1.0f, 1.0f, -1.0f};
+        occluder.position[0] = { -1.0f, 1.0f, -1.0f };
+        occluder.position[1] = { 0.0f, 1.0f, 1.0f };
+        occluder.position[2] = { 1.0f, 1.0f, -1.0f };
         for (Vec3& normal : occluder.normal)
-            normal = {0.0f, 1.0f, 0.0f};
+        {
+            normal = { 0.0f, 1.0f, 0.0f };
+        }
+
         scene.triangles.push_back(occluder);
 
         Light light;
         light.type = LightType::Point;
-        light.position = {0.0f, 2.0f, 0.0f};
+        light.position = { 0.0f, 2.0f, 0.0f };
         light.intensity = 1.0f;
         light.range = 10.0f;
 
@@ -613,21 +728,29 @@ namespace lightbaker
         options.denoise_iterations = 0;
 
         BakeResult result;
-        if (!Bake(scene, {light}, options, &result, error))
+        if (!Bake(scene, { light }, options, &result, error))
+        {
             return false;
+        }
+
         if (result.irradiance.size() != 1 || Luminance(result.irradiance[0]) > 1.0e-6f)
         {
             *error = "two-sided shadow visibility self-test failed";
             return false;
         }
+
         scene.triangles.back().casts_shadows = false;
-        if (!Bake(scene, {light}, options, &result, error))
+        if (!Bake(scene, { light }, options, &result, error))
+        {
             return false;
+        }
+
         if (Luminance(result.irradiance[0]) <= 1.0e-6f)
         {
             *error = "non-casting mesh blocked direct light";
             return false;
         }
+
         return true;
     }
 
@@ -640,11 +763,13 @@ namespace lightbaker
             pixels[index * 3 + 1] = result.irradiance[index].y;
             pixels[index * 3 + 2] = result.irradiance[index].z;
         }
+
         if (!stbi_write_hdr(path.c_str(), static_cast<int>(result.width), static_cast<int>(result.height), 3, pixels.data()))
         {
             *error = "failed to write HDR atlas: " + path;
             return false;
         }
+
         return true;
     }
 
@@ -664,12 +789,14 @@ namespace lightbaker
             pixels[index * 4 + 2] = static_cast<uint8_t>(std::clamp(color.z * 255.0f, 0.0f, 255.0f));
             pixels[index * 4 + 3] = 255;
         }
+
         if (!stbi_write_png(path.c_str(), static_cast<int>(result.width), static_cast<int>(result.height), 4,
                             pixels.data(), static_cast<int>(result.width * 4)))
         {
             *error = "failed to write preview PNG: " + path;
             return false;
         }
+
         return true;
     }
 
@@ -697,50 +824,75 @@ namespace lightbaker
                         if (panel == 0)
                         {
                             color = probe.preview_irradiance;
-                            color = {color.x / (1.0f + color.x),
-                                     color.y / (1.0f + color.y),
-                                     color.z / (1.0f + color.z)};
-                            color = {std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
-                                     std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
-                                     std::pow(std::max(0.0f, color.z), 1.0f / 2.2f)};
+                            color = { color.x / (1.0f + color.x),
+                                      color.y / (1.0f + color.y),
+                                      color.z / (1.0f + color.z) };
+                            color = { std::pow(std::max(0.0f, color.x), 1.0f / 2.2f),
+                                      std::pow(std::max(0.0f, color.y), 1.0f / 2.2f),
+                                      std::pow(std::max(0.0f, color.z), 1.0f / 2.2f) };
                         }
                         else if (panel == 1)
                         {
                             switch (probe.validity)
                             {
-                                case ProbeValidity::Valid: color = {0.1f, 0.8f, 0.2f}; break;
-                                case ProbeValidity::Relocated: color = {0.0f, 0.8f, 1.0f}; break;
-                                case ProbeValidity::Repaired: color = {0.2f, 0.35f, 1.0f}; break;
-                                case ProbeValidity::InsideGeometry: color = {1.0f, 0.0f, 0.0f}; break;
-                                case ProbeValidity::TooCloseToGeometry: color = {1.0f, 0.5f, 0.0f}; break;
-                                default: color = {1.0f, 0.0f, 1.0f}; break;
+                                case ProbeValidity::Valid:
+                                {
+                                    color = { 0.1f, 0.8f, 0.2f };
+                                    break;
+                                }
+                                case ProbeValidity::Relocated:
+                                {
+                                    color = { 0.0f, 0.8f, 1.0f };
+                                    break;
+                                }
+                                case ProbeValidity::Repaired:
+                                {
+                                    color = { 0.2f, 0.35f, 1.0f };
+                                    break;
+                                }
+                                case ProbeValidity::InsideGeometry:
+                                {
+                                    color = { 1.0f, 0.0f, 0.0f };
+                                    break;
+                                }
+                                case ProbeValidity::TooCloseToGeometry:
+                                {
+                                    color = { 1.0f, 0.5f, 0.0f };
+                                    break;
+                                }
+                                default:
+                                {
+                                    color = { 1.0f, 0.0f, 1.0f };
+                                    break;
+                                }
                             }
                         }
                         else if (panel == 2)
                         {
                             const float normalized = options.max_relocation_distance > 0.0f
                                 ? std::clamp(Length(probe.relocation_offset) /
-                                    options.max_relocation_distance, 0.0f, 1.0f)
+                                             options.max_relocation_distance, 0.0f, 1.0f)
                                 : 0.0f;
-                            color = {normalized, normalized * 0.65f, 0.0f};
+                            color = { normalized, normalized* 0.65f, 0.0f };
                         }
                         else
                         {
                             const float normalized = options.variance_warning_threshold > 0.0f
                                 ? std::clamp(probe.sample_variance /
-                                    options.variance_warning_threshold, 0.0f, 1.0f)
+                                             options.variance_warning_threshold, 0.0f, 1.0f)
                                 : (probe.sample_variance > 0.0f ? 1.0f : 0.0f);
-                            color = {normalized,
-                                     1.0f - std::abs(2.0f * normalized - 1.0f),
-                                     1.0f - normalized};
+                            color = { normalized,
+                                      1.0f - std::abs(2.0f * normalized - 1.0f),
+                                      1.0f - normalized };
                         }
+
                         const uint8_t rgba[4] = {
                             static_cast<uint8_t>(std::clamp(color.x, 0.0f, 1.0f) * 255.0f + 0.5f),
                             static_cast<uint8_t>(std::clamp(color.y, 0.0f, 1.0f) * 255.0f + 0.5f),
-                            static_cast<uint8_t>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f), 255};
+                            static_cast<uint8_t>(std::clamp(color.z, 0.0f, 1.0f) * 255.0f + 0.5f), 255 };
                         const uint32_t tile_x = (z * options.count_x + x) * scale;
                         const uint32_t tile_y = panel * panel_height +
-                            (options.count_y - 1 - y) * scale;
+                                                (options.count_y - 1 - y) * scale;
                         for (uint32_t py = 0; py < scale; ++py)
                         {
                             for (uint32_t px = 0; px < scale; ++px)
@@ -754,12 +906,15 @@ namespace lightbaker
                 }
             }
         }
+
         if (!stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height),
                             4, pixels.data(), static_cast<int>(width * 4)))
         {
             *error = "failed to write probe slice preview: " + path;
             return false;
         }
+
         return true;
     }
+
 }

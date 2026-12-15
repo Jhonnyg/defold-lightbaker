@@ -32,7 +32,7 @@ uniform probe_uniforms
 void main()
 {
     vec3 dynamic_light = ambient_light();
-    dynamic_light += diffuse_lambert(normalize(var_normal), var_position.xyz);
+    dynamic_light += diffuse_lambert(normalize(var_normal), var_position.xyz, var_view);
 
     vec3 n = normalize(var_world_normal);
     vec4 sh_basis = vec4(

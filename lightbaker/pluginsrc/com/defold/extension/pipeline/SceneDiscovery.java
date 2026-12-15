@@ -60,7 +60,7 @@ import com.google.protobuf.TextFormat;
 import com.google.protobuf.UninitializedMessageException;
 
 /**
- * LB-022/LB-023 collection traversal and supported component discovery.
+ * Collection traversal and supported component discovery.
  *
  * Model entries remain lightweight traversal results for the later model
  * extraction item. Lights use Defold's existing Data message rather than a
@@ -690,7 +690,7 @@ public final class SceneDiscovery {
         return new Scanner(project, owner, descriptor).scan(descriptor);
     }
 
-    /** Segment-aware path matching used by LB-022 filters. */
+    /** Segment-aware path matching used by collection filters. */
     public static boolean matches(String pattern, String componentPath) {
         return compilePatternUnchecked(pattern).matcher(componentPath).matches();
     }

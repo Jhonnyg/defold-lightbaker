@@ -97,7 +97,7 @@ editor = {
 
 local module = assert(dofile(script_path))
 local commands = assert(module.get_commands())
-assert(#commands == 5, "Expected lightmap and PV-040 through PV-045 Editor commands")
+assert(#commands == 5, "Expected lightmap and probe volume editor commands")
 
 local bake = commands[1]
 assert(bake.id == "lightbaker.bake-lightmaps")
@@ -199,4 +199,4 @@ assert(bob_calls[4].options.build_input[1] == "main/main.probevolume")
 assert(#execute_calls == 2)
 assert(opened_files[2] == "/absolute/main/main_probe_preview.png")
 
-print("Verified lightmap and PV-040 through PV-045 Editor commands")
+print("Verified lightmap and probe volume editor commands")
