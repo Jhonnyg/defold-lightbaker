@@ -52,7 +52,7 @@ public final class SurfaceGIBake {
     }
 
     // Close Bob and release its scene buffers before launching the native bake.
-    private static File export(Path root, String path) throws Exception {
+    private static File export(Path root, String path, SurfaceGIProject runtime, boolean check) throws Exception {
         try (Project project = new Project(new DefaultFileSystem(), root.toString(), "build/surfacegi")) {
             project.loadProjectFile(false);
             String[] libraries = project.getProjectProperties().getStringArrayValue("project", "dependencies");
@@ -61,7 +61,7 @@ public final class SurfaceGIBake {
             project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
             File host = HostBaker.findExecutable(project);
-            if (!host.isFile() || (!host.canExecute() && !host.setExecutable(true))) {
+            if (!check && (!host.isFile() || (!host.canExecute() && !host.setExecutable(true)))) {
                 throw new IOException("Missing or non-executable Surface GI host: " + host);
             }
             Task request = project.createTask(project.getResource(path), SurfaceGIBuilder.class);
@@ -70,11 +70,23 @@ public final class SurfaceGIBake {
                 for (IResource output : task.getOutputs()) producers.put(output, task);
             }
             build(request, producers);
+            String configured = project.getProjectProperties().getStringValue("drp", "gi_source", "");
+            if (path.equals(configured)) {
+                ((SurfaceGIBuilder) request.getBuilder()).prepareRuntime(request.firstInput(),
+                        path.substring(1, path.length() - ".surfacegi".length()), runtime);
+            } else if (check) {
+                throw new IOException("Set drp.gi_source to " + path + " before checking the DRP bake.");
+            }
             return host;
         }
     }
 
+    /** Bake one descriptor. A matching drp.gi_source also produces a runtime collection and Bob settings. */
     public static synchronized String bake(String directory, String descriptor) throws Exception {
+        return run(directory, descriptor, false);
+    }
+
+    private static String run(String directory, String descriptor, boolean check) throws Exception {
         Path root = Path.of(directory).toRealPath();
         String path = descriptor.startsWith("/") ? descriptor.substring(1) : descriptor;
         Path input = root.resolve(path).normalize();
@@ -85,17 +97,21 @@ public final class SurfaceGIBake {
         String stem = root.relativize(input).toString().replace(File.separatorChar, '/');
         stem = stem.substring(0, stem.length() - ".surfacegi".length());
         Path destination = root.resolve(stem + ".giz");
-        File host = export(root, "/" + stem + ".surfacegi");
+        SurfaceGIProject runtime = new SurfaceGIProject(stem);
+        File host = export(root, "/" + stem + ".surfacegi", runtime, check);
         Path request = root.resolve("build/surfacegi").resolve(stem + ".surfacegirequest");
+        runtime.validateOutput(root);
+        if (check) return runtime.finish(root, request, destination, true);
         Exec.Result result = Exec.execResult(host.getAbsolutePath(), "--bake-surface",
                 request.toString(), "--output", destination.toString());
         String log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
         if (result.ret != 0) throw new IOException("Surface GI bake failed: " + log);
-        return log + "\nPublished /" + stem + ".giz";
+        return log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, destination, false);
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2) throw new IllegalArgumentException("Expected project root and /path/to/level.surfacegi");
-        System.out.println(bake(args[0], args[1]));
+        boolean check = args.length == 3 && args[0].equals("--check");
+        if (!check && args.length != 2) throw new IllegalArgumentException("Expected [--check] project root and /path/to/level.surfacegi");
+        System.out.println(check ? run(args[1], args[2], true) : bake(args[0], args[1]));
     }
 }

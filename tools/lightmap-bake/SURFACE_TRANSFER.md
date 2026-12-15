@@ -15,7 +15,44 @@ before opening Defold. You do not need a lightmap UV set or probes.
 1. Create a **Surface GI** resource, or open [minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi). Choose the collection containing the static models and fixed lights. Leave Include Models empty to include all models, or filter by component address. Exclude moving actors.
 2. Set the patch spacing (zero for automatic), sky, and light rules. Transfer Rays controls sampling quality. Every patch retains up to 128 links.
 3. Right-click the `.surfacegi` file in Assets and select **Bake Surface GI**. This saves the project and starts a local bake. Check the console for counts and errors. A successful bake publishes a sibling `.giz` file. Failure leaves the previous package intact.
-4. Include the package path in `project.custom_resources` and set `drp.gi_path` to that path with `drp.gi_surface=1` and `drp.gi_enabled=1` in the DRP project. Rebake explicitly after changing contributors or settings. Ordinary builds do not rebake or check freshness.
+4. For automatic setup, [connect a collection to DRP](#connect-a-collection-to-drp). For manual setup, include the package path in `project.custom_resources` and set `drp.gi_path` to that path with `drp.gi_surface=1` and `drp.gi_enabled=1` in the DRP project. Rebake explicitly after changing contributors or settings. Ordinary builds do not rebake or check freshness.
+
+## Connect a collection to DRP
+
+For a project with DRP installed, add the following setting to `game.project`.
+Replace the resource path with your descriptor.
+
+```ini
+[drp]
+gi_source = /main/room.surfacegi
+```
+
+Bake that resource in the editor or with the CLI. This also generates
+`main/room_gi/main.collection` and `main/room_gi/drp.settings`. The collection
+keeps live lights and omits the components marked Static or Disabled, even
+inside nested collections. The original collection stays editable. The settings
+select that playable copy, the DRP renderer and the matching `.giz` package.
+The generated folder belongs to the baker. Keep game code and assets outside it.
+
+From the project directory, check the last bake and build with the settings.
+
+```sh
+java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    com.defold.extension.pipeline.SurfaceGIBake --check . /main/room.surfacegi
+java -jar "$DYNAMO_HOME/share/java/bob.jar" --settings main/room_gi/drp.settings build
+```
+
+The check re-exports the collection without tracing rays. It fails if the
+request, package or generated resources differ from the last bake.
+Run it before building in CI. For editor play, copy the settings from
+`drp.settings` into the matching sections of `game.project`. Bob reads the
+overlay only when passed `--settings`.
+
+The integrated mode supports one bootstrap collection and rejects Mixed
+fixtures because DRP cannot yet separate their live direct light from bounce.
+For manual setup, leave `gi_source` unset and use the light rules below.
+
+## Manual light setup
 
 Light rules use addresses like `/rig/lamp#light`. A single `*` stays within a path segment and `**` spans nested instances. Overlapping rules and rules matching nothing fail the bake. Only point and spot lights can be baked. Group 0 includes the sky. Groups 1 and 2 correspond to DRP's adjustable A and B gains. Names are editor labels.
 
@@ -26,7 +63,7 @@ Light rules use addresses like `/rig/lamp#light`. A single `*` stays within a pa
 | Dynamic or unmatched | None | Supply live lighting. |
 | Disabled | None | Disable the component separately in the game. |
 
-These settings only affect the bake. DRP can inject bounce from live lights automatically. To avoid double counting, use a bake collection that references the static scene and adds a separate static light rig. Load the static scene alone at runtime. Use mixed lights only if your runtime can provide direct lighting independently.
+With manual setup these settings only affect the bake. DRP can inject bounce from live lights automatically. To avoid double counting, use a bake collection that references the static scene and adds a separate static light rig. Load the static scene alone at runtime. Use mixed lights only if your runtime can provide direct lighting independently.
 
 For CI, invoke the same local bake from the project root. It uses cached dependencies and does not request an engine build. On Windows use `;` between classpath entries.
 

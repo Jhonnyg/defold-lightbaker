@@ -101,6 +101,23 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
         return rules;
     }
 
+    // Use the same path expansion and validation as the native request.
+    void prepareRuntime(IResource input, String stem, SurfaceGIProject runtime) throws Exception {
+        SurfaceGIDesc settings = descriptor(input);
+        SceneDiscovery.Result scene = scan(input, settings);
+        int[] rules = assignments(input, settings, scene.getLights());
+        for (int i = 0; i < rules.length; ++i) {
+            if (rules[i] < 0) continue;
+            SurfaceLightMode mode = settings.getLights(rules[i]).getMode();
+            String path = scene.getLights().get(i).getComponentPath();
+            if (mode == SurfaceLightMode.SURFACE_LIGHT_MIXED) {
+                throw new IOException("DRP does not support mixed direct-only fixtures: " + path);
+            }
+            if (mode != SurfaceLightMode.SURFACE_LIGHT_DYNAMIC) runtime.omit(path);
+        }
+        runtime.prepare(project, settings.getCollection(), stem);
+    }
+
     @Override
     public void build(Task task) throws IOException, CompileExceptionError {
         IResource input = task.firstInput();

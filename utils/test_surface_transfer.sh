@@ -158,6 +158,8 @@ java "$verifier" "$authored" --groups
 # produce exactly the same package as removing them from the scene.
 cp "$authored" "$project/static.giz"
 cp "$desc" "$project/valid"
+cp "$project/fixtures.collection" "$project/full.collection"
+cp "$desc" "$project/full.surfacegi"
 sed '/id: "live"/,$d' "$project/fixtures.collection" > "$project/no-extras"
 mv "$project/no-extras" "$project/fixtures.collection"
 sed '/SURFACE_LIGHT_DYNAMIC/d; /SURFACE_LIGHT_DISABLED/d' "$project/valid" > "$desc"
@@ -184,3 +186,36 @@ export_surface
 if bake_surface; then exit 1; fi
 if "$tool" --bake-surface "$scene" --output "$authored"; then exit 1; fi
 cmp "$project/previous.giz" "$authored"
+
+# Opt in to DRP and prove that the playable copy filters by component instance.
+# The same point light resource is used by a baked, a live and a disabled light.
+cp "$project/full.collection" "$project/fixtures.collection"
+cp "$project/full.surfacegi" "$project/valid"
+cp "$project/valid" "$desc"
+printf 'custom_resources = /music\n[drp]\ngi_source = /gi/test.surfacegi\n' >> "$project/game.project"
+mkdir -p "$project/lightbaker/plugins/bin"
+ln -s "$(cd "$(dirname "$tool")" && pwd)" "$project/lightbaker/plugins/bin/$(basename "$(dirname "$tool")")"
+cp "$project/fixtures.collection" "$project/original"
+runtime="$project/gi/test_gi"
+project_gi() {
+    java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+        com.defold.extension.pipeline.SurfaceGIBake "$@" "$project" /gi/test.surfacegi
+}
+project_gi
+project_gi --check
+cmp "$project/original" "$project/fixtures.collection"
+grep -q 'collection: "/gi/test_gi/branch0.collection"' "$runtime/main.collection"
+test "$(grep -c 'green.point_light' "$runtime/branch0.collection")" = 1
+grep -q 'custom_resources = /music,/gi/test.giz' "$runtime/drp.settings"
+grep -q 'gi_path = /gi/test.giz' "$runtime/drp.settings"
+grep -q 'main_collection = /gi/test_gi/main.collectionc' "$runtime/drp.settings"
+cp "$authored" "$project/fresh"
+printf 'corrupt' >> "$authored"
+if project_gi --check; then exit 1; fi
+cp "$project/fresh" "$authored"
+sed 's/sky_intensity: 2/sky_intensity: 1/' "$project/valid" > "$desc"
+if project_gi --check; then exit 1; fi
+sed 's/SURFACE_LIGHT_STATIC/SURFACE_LIGHT_MIXED/' "$project/valid" > "$desc"
+if project_gi; then exit 1; fi
+cmp "$project/fresh" "$authored"
+echo "DRP collection export and stale bake checks passed"
