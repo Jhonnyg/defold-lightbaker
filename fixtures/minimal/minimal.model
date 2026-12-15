@@ -10,7 +10,7 @@ materials {
 }
 materials {
   name: "RedWall"
-  material: "/fixtures/minimal/red_wall.material"
+  material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
     texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
@@ -18,7 +18,7 @@ materials {
 }
 materials {
   name: "GreenWall"
-  material: "/fixtures/minimal/green_wall.material"
+  material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
     texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
@@ -26,13 +26,13 @@ materials {
 }
 materials {
   name: "TexturedSphere"
-  material: "/fixtures/minimal/textured_block.material"
+  material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
     texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
   }
   textures {
-    sampler: "base_color"
+    sampler: "PbrMetallicRoughness_baseColorTexture"
     texture: "/builtins/assets/images/logo/logo_256.png"
   }
 }

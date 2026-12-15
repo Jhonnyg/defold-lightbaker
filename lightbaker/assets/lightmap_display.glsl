@@ -24,20 +24,13 @@ vec3 lightbaker_tone_map_aces(vec3 color)
 vec3 lightbaker_prepare_baked(vec3 sample_color, float preview_encoded)
 {
     return preview_encoded > 0.5
-        ? lightbaker_decode_preview(sample_color)
+        ? lightbaker_decode_preview(sample_color) / LIGHTBAKER_PREVIEW_EXPOSURE
         : sample_color;
-}
-
-vec3 lightbaker_prepare_dynamic(vec3 dynamic_light, float preview_encoded)
-{
-    return preview_encoded > 0.5
-        ? dynamic_light * LIGHTBAKER_PREVIEW_EXPOSURE
-        : dynamic_light;
 }
 
 vec3 lightbaker_finish_surface(vec3 linear_surface, float preview_encoded)
 {
     return preview_encoded > 0.5
-        ? lightbaker_tone_map_aces(linear_surface)
+        ? lightbaker_tone_map_aces(linear_surface * LIGHTBAKER_PREVIEW_EXPOSURE)
         : linear_surface;
 }

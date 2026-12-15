@@ -33,6 +33,7 @@ import com.dynamo.bob.fs.DefaultFileSystem;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.gamesys.proto.DataProto.Data;
 import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
+import com.dynamo.render.proto.Material.MaterialDesc;
 import com.google.protobuf.Message;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.TextFormat;
@@ -273,23 +274,71 @@ public final class LightmapPluginVerifier {
                                 "name: \"lightmap_scale_offset_fallback\"")
                         && materialText.contains("step_function: VERTEX_STEP_FUNCTION_INSTANCE"),
                 "Reusable lightmapped material is not configured for model instancing");
-        require(vertexText.contains("in highp mat4 mtx_world;")
-                        && vertexText.contains("in mediump mat4 mtx_normal;")
+        require(vertexText.contains("#define PBR_INSTANCED")
+                        && vertexText.contains("/builtins/materials/gltf_vertex_inputs.glsl")
+                        && vertexText.contains("/builtins/materials/gltf_vertex.glsl")
                         && vertexText.contains("in mediump vec4 lightmap_scale_offset;")
                         && vertexText.contains("lightmap_scale_offset_fallback"),
                 "Lightmapped vertex program does not consume the instance attributes");
         require(materialText.contains("name: \"lightmap_display_params\"")
+                        && materialText.contains("name: \"lightbaker_pbr_map_mask\"")
+                        && materialText.contains("name: \"lightbaker_pbr_normal_params\"")
+                        && materialText.contains(
+                                "name: \"PbrMetallicRoughness_baseColorTexture\"")
+                        && materialText.contains("name: \"PbrMaterial_normalTexture\"")
+                        && fragmentText.contains("baked_lighting.glsl")
+                        && fragmentText.contains("lightbaker_shade(")
+                        && fragmentText.contains("sqrt(max(1.0 - dot(normal_xy, normal_xy)")
                         && fragmentText.contains("lightbaker_prepare_baked")
                         && fragmentText.contains("lightbaker_finish_surface")
                         && displayText.contains("encoded / max")
                         && displayText.contains("lightbaker_tone_map_aces"),
                 "Editor preview does not decode HDR before albedo and ACES");
+        String lighting = new String(project.getResource(
+                "lightbaker/assets/baked_lighting.glsl").getContent(), StandardCharsets.UTF_8);
+        require(lighting.contains("/builtins/materials/gltf_sampling.glsl")
+                        && lighting.contains("/builtins/materials/gltf_lighting.glsl")
+                        && lighting.contains("pbr_evaluate_direct_lighting(")
+                        && lighting.contains("lighting.direct.diffuse = vec3(0.0)")
+                        && lighting.contains("lighting.indirect.diffuse += material.diffuseColor")
+                        && lighting.contains("pbr_compose_lighting("),
+                "Baked diffuse should preserve the built-in glTF specular lighting");
+    }
+
+    // The controllers bind by texture unit. Check Bob's actual sampler order
+    // because a shader can compile successfully with the atlas or SH maps
+    // assigned to the wrong units.
+    private static void verifyReceiverSamplers(IResource resource) throws Exception {
+        MaterialDesc material = MaterialDesc.parseFrom(resource.getContent());
+        String path = resource.getPath();
+        boolean probe = path.contains("/probe_lit");
+        List<String> expected = new ArrayList<>();
+        if (!probe) {
+            expected.add("lightmap");
+        }
+        expected.addAll(Arrays.asList(
+                "PbrMetallicRoughness_baseColorTexture",
+                "PbrMetallicRoughness_metallicRoughnessTexture",
+                "PbrMaterial_normalTexture", "PbrMaterial_occlusionTexture",
+                "PbrMaterial_emissiveTexture"));
+        if (path.contains("/probe_lit_gpu")) {
+            expected.addAll(Arrays.asList(
+                    "probe_sh_r_texture", "probe_sh_g_texture", "probe_sh_b_texture"));
+            if (path.endsWith("_l2.materialc")) {
+                expected.addAll(Arrays.asList("probe_sh_r_l2_texture", "probe_sh_g_l2_texture",
+                        "probe_sh_b_l2_texture", "probe_sh_l2_last_texture"));
+            }
+        }
+        List<String> actual = new ArrayList<>();
+        for (MaterialDesc.Sampler sampler : material.getSamplersList()) {
+            actual.add(sampler.getName());
+        }
+        require(actual.equals(expected), "Unexpected sampler order for " + path + ": " + actual);
     }
 
     private static void verifyProbeReceiver(Project project) throws Exception {
         IResource material = project.getResource("lightbaker/assets/probe_lit.material");
         IResource gpuMaterial = project.getResource("lightbaker/assets/probe_lit_gpu.material");
-        IResource vertex = project.getResource("lightbaker/assets/probe_lit.vp");
         IResource fragment = project.getResource("lightbaker/assets/probe_lit.fp");
         IResource gpuFragment = project.getResource("lightbaker/assets/probe_lit_gpu.fp");
         IResource gpuL2Material = project.getResource(
@@ -315,7 +364,7 @@ public final class LightmapPluginVerifier {
         IResource model = project.getResource("fixtures/minimal/probe_receiver.model");
         IResource collection = project.getResource("fixtures/minimal/minimal.collection");
         require(material.exists() && gpuMaterial.exists() && gpuL2Material.exists()
-                        && vertex.exists() && fragment.exists() && gpuFragment.exists()
+                        && fragment.exists() && gpuFragment.exists()
                         && gpuL2Fragment.exists()
                         && hdrRender.exists() && hdrRenderScript.exists()
                         && toneMappingMaterial.exists() && toneMappingFragment.exists()
@@ -330,7 +379,6 @@ public final class LightmapPluginVerifier {
                 gpuL2Fragment.getContent(), StandardCharsets.UTF_8);
         String materialText = new String(material.getContent(), StandardCharsets.UTF_8);
         String gpuMaterialText = new String(gpuMaterial.getContent(), StandardCharsets.UTF_8);
-        String vertexText = new String(vertex.getContent(), StandardCharsets.UTF_8);
         String controllerText = new String(controller.getContent(), StandardCharsets.UTF_8);
         String hdrRenderScriptText = new String(
                 hdrRenderScript.getContent(), StandardCharsets.UTF_8);
@@ -349,14 +397,18 @@ public final class LightmapPluginVerifier {
         require(fragmentText.contains("probe_sh_r")
                         && fragmentText.contains("probe_sh_g")
                         && fragmentText.contains("probe_sh_b")
-                        && fragmentText.contains("lighting.glsl")
+                        && fragmentText.contains("baked_lighting.glsl")
                         && fragmentText.contains("0.4886025119")
                         && fragmentText.contains("probe_sh_r_l2")
                         && fragmentText.contains("0.5462742153")
                         && !fragmentText.contains("tone_map_aces")
                         && !fragmentText.contains("probe_params.z")
-                        && vertexText.contains("var_world_position"),
-                "Probe receiver CPU shader does not evaluate world-space L1 SH plus dynamic light");
+                        && fragmentText.contains("surface.worldNormal")
+                        && materialText.contains("/builtins/materials/gltf_instanced.vp")
+                        && materialText.contains(
+                                "name: \"PbrMetallicRoughness_baseColorTexture\"")
+                        && materialText.contains("x: 3.5449077"),
+                "Probe receiver CPU shader does not combine world-space SH with PBR lighting");
         require(!fragmentText.contains("sampler3D")
                         && !materialText.contains("probe_sh_r_texture"),
                 "Editor-facing probe material must not expose unsupported sampler3D uniforms");
@@ -398,9 +450,11 @@ public final class LightmapPluginVerifier {
                         && controllerText.contains("prefer_gpu_sampling")
                         && controllerText.contains("resource.material(\"/lightbaker/assets/probe_lit_gpu.material\")")
                         && controllerText.contains("resource.material(\"/lightbaker/assets/probe_lit_gpu_l2.material\")")
-                        && controllerText.contains("go.set(receiver, \"texture\" .. index, texture)")
+                        && controllerText.contains(
+                                "go.set(receiver, \"texture\" .. (index + 4), texture)")
                         && !controllerText.contains("go.set(receiver, \"probe_sh_r_texture\"")
-                        && controllerText.indexOf("go.set(receiver, \"texture\" .. index, texture)")
+                        && controllerText.indexOf(
+                                "go.set(receiver, \"texture\" .. (index + 4), texture)")
                                 < controllerText.indexOf("go.set(receiver, \"material\",")
                         && controllerText.contains("pcall(go.set, receiver, \"material\", cpu_material)")
                         && controllerText.contains("self.gpu_volume.sh_order")
@@ -449,26 +503,19 @@ public final class LightmapPluginVerifier {
         Class<? extends Builder> materialBuilderClass =
                 project.getBuilderFromExtension(material);
         require(materialBuilderClass != null, "Bob did not register the material builder");
-        Builder materialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
-        materialBuilder.setProject(project);
-        Task materialTask = materialBuilder.create(material);
-        buildRecursively(project, materialTask, new HashSet<>());
-
-        Builder gpuMaterialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
-        gpuMaterialBuilder.setProject(project);
-        Task gpuMaterialTask = gpuMaterialBuilder.create(gpuMaterial);
-        buildRecursively(project, gpuMaterialTask, new HashSet<>());
-
-        Builder gpuL2MaterialBuilder = materialBuilderClass.getDeclaredConstructor().newInstance();
-        gpuL2MaterialBuilder.setProject(project);
-        Task gpuL2MaterialTask = gpuL2MaterialBuilder.create(gpuL2Material);
-        buildRecursively(project, gpuL2MaterialTask, new HashSet<>());
-
-        Builder toneMappingMaterialBuilder =
-                materialBuilderClass.getDeclaredConstructor().newInstance();
-        toneMappingMaterialBuilder.setProject(project);
-        Task toneMappingMaterialTask = toneMappingMaterialBuilder.create(toneMappingMaterial);
-        buildRecursively(project, toneMappingMaterialTask, new HashSet<>());
+        for (IResource shaderMaterial : Arrays.asList(
+                material, gpuMaterial, gpuL2Material, toneMappingMaterial,
+                project.getResource("lightbaker/assets/lightmapped.material"),
+                project.getResource("fixtures/sponza/sponza_pbr.material"),
+                project.getResource("main/model.material"))) {
+            Builder builder = materialBuilderClass.getDeclaredConstructor().newInstance();
+            builder.setProject(project);
+            Task materialTask = builder.create(shaderMaterial);
+            buildRecursively(project, materialTask, new HashSet<>());
+            if (!shaderMaterial.equals(toneMappingMaterial)) {
+                verifyReceiverSamplers(materialTask.output(0));
+            }
+        }
 
         Class<? extends Builder> renderBuilderClass = project.getBuilderFromExtension(hdrRender);
         require(renderBuilderClass != null, "Bob did not register the render builder");
@@ -524,7 +571,8 @@ public final class LightmapPluginVerifier {
         require(containsPathEnding(inputs, "fixtures/minimal/minimal.collection")
                         && containsPathEnding(inputs, "fixtures/minimal/minimal.model")
                         && containsPathEnding(inputs, "fixtures/minimal/minimal.meshsetc")
-                        && containsPathEnding(inputs, "fixtures/minimal/red_wall.material")
+                        && containsPathEnding(
+                                inputs, "lightbaker/assets/lightmapped.materialc")
                         && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
                 "Probe volume task dependencies are incomplete: " + inputs);
         require(task.getOutputs().size() == 5,
@@ -692,7 +740,7 @@ public final class LightmapPluginVerifier {
         Object sphereBinding = texturedSphereMaterial.getClass()
                 .getMethod("getBaseColorBinding").invoke(texturedSphereMaterial);
         require(sphereBinding.getClass().getMethod("getWrapU").invoke(sphereBinding)
-                        .toString().contains("CLAMP_TO_EDGE"),
+                        .toString().contains("REPEAT"),
                 "Textured sphere did not inherit its Defold material sampler settings");
         Object bakeMesh = ((List<?>) bakeScene.getClass()
                 .getMethod("getMeshesList")
@@ -743,6 +791,21 @@ public final class LightmapPluginVerifier {
     private static void verifySponzaMaterialExtraction(
             Project project,
             Class<? extends Builder> builderClass) throws Exception {
+        IResource modelResource = project.getResource("fixtures/sponza/sponza.model");
+        IResource materialResource = project.getResource(
+                "fixtures/sponza/sponza_pbr.material");
+        String modelText = new String(
+                modelResource.getContent(), StandardCharsets.UTF_8);
+        String materialText = new String(
+                materialResource.getContent(), StandardCharsets.UTF_8);
+        require(modelText.contains("PbrMaterial_normalTexture")
+                        && modelText.contains(
+                                "PbrMetallicRoughness_metallicRoughnessTexture")
+                        && materialText.contains(
+                                "name: \"lightbaker_pbr_normal_params\"")
+                        && materialText.contains(
+                                "value { x: 1.0 y: 1.0 z: 1.0 w: 0.0 }"),
+                "Sponza does not bind its external component PBR data maps");
         IResource source = project.getResource("main/main.lightmap");
         Builder builder = builderClass.getDeclaredConstructor().newInstance();
         builder.setProject(project);
@@ -773,7 +836,7 @@ public final class LightmapPluginVerifier {
         TextFormat.merge("mesh: \"/fixtures/minimal/minimal.gltf\"\n"
                 + "materials { name: \"RedWall\" material: \"/main/model.material\"\n"
                 + "  textures { sampler: \"lightmap\" texture: \"/ignored.png\" }\n"
-                + "  textures { sampler: \"base_color\" "
+                + "  textures { sampler: \"PbrMetallicRoughness_baseColorTexture\" "
                 + "texture: \"/fixtures/minimal/generated_lightmap.png\" }\n"
                 + "  textures { sampler: \"emissive_map\" "
                 + "texture: \"/fixtures/minimal/minimal_lightmap_preview.png\" }\n"
@@ -1065,6 +1128,7 @@ public final class LightmapPluginVerifier {
                 root,
                 "build/lightbaker-verifier")) {
             project.loadProjectFile();
+            // Build against Bob's builtins without mounting any project libraries.
             project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
 
@@ -1091,9 +1155,6 @@ public final class LightmapPluginVerifier {
                             && containsPathEnding(
                                     taskInputs,
                                     "lightbaker/assets/lightmapped.materialc")
-                            && containsPathEnding(
-                                    taskInputs,
-                                    "fixtures/minimal/textured_block.materialc")
                             && containsPathEnding(
                                     taskInputs,
                                     "fixtures/minimal/minimal_oidn_lightmap_preview.texturec")

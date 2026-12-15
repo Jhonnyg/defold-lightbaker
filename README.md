@@ -20,8 +20,8 @@ alternative that needs a separate renderer.
 2. Choose **Project → Fetch Libraries**, then reopen the project.
    Right-click a supported resource in Assets to see its bake commands.
 
-The packaged shaders target Defold's lighting helpers that take an explicit
-view matrix. Use the same Defold version for Bob, the editor and the engine.
+The materials use Defold's built-in glTF shaders. No separate shader library
+is required. Use the same Defold version for Bob, the editor and the engine.
 The baker runs on your development machine. Games using lightmaps or probes
 also need a Defold engine built with the included native extension.
 For a source checkout, [build the tools locally](docs/DEVELOPMENT.md) first.
@@ -29,7 +29,7 @@ For a source checkout, [build the tools locally](docs/DEVELOPMENT.md) first.
 ## Try a small room
 
 The source project opens [Sponza](fixtures/sponza/README.md) by default. For
-a faster first bake, set **Bootstrap → Main Collection**
+a faster first bake, fetch its libraries and set **Bootstrap → Main Collection**
 to `/fixtures/minimal/minimal.collection` in the editor.
 
 1. In `fixtures/minimal`, right-click `minimal.lightmap` and choose **Bake Lightmaps**.

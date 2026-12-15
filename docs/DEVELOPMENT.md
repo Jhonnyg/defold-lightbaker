@@ -20,12 +20,14 @@ export DYNAMO_HOME=/path/to/dynamo_home
 
 The first command rebuilds `lightbaker/plugins/share/pluginLightbakerExt.jar`.
 The second installs and tests the native baker in `lightbaker/plugins/bin/<platform>`.
-Reopen the Defold project after replacing a plugin.
+Reopen the Defold project after replacing a plugin. Fetch the sample
+libraries in the editor or run `java -jar "$DYNAMO_HOME/share/java/bob.jar" resolve`
+from the repository root before testing the full pipeline.
 
 ## Check a change
 
 Run the following from the repository root. Replace `arm64-macos` with your
-platform.
+platform. The full pipeline test uses the sample's cached libraries.
 
 ```sh
 ./utils/validate_schema.sh "$DYNAMO_HOME"
@@ -68,9 +70,15 @@ affect the result.
 
 ## Custom materials
 
-The sample vertex programs pass `var_view` to the fragment shader.
-Pass it as the third argument to `diffuse_lambert` when using the engine’s
-built-in lighting functions.
+Start with Defold's `/builtins/materials/gltf.fp`. Include
+`/lightbaker/assets/baked_lighting.glsl` to get the built-in glTF sampling
+and lighting helpers. Pass the sampled material, surface, irradiance and
+lighting mode to `lightbaker_shade`. It returns linear HDR with live
+highlights. Leave display conversion to the final pass.
+
+Probe receivers use `/builtins/materials/gltf_instanced.vp`. The lightmap
+variant adds the atlas transform to UV1. Its custom sampler checks which
+maps the model binds and supports two-channel normal maps.
 
 For lightmaps, include `/lightbaker/assets/lightmap_display.glsl` and
 default `lightmap_display_params.x` to 1. The controller switches it to

@@ -66,7 +66,7 @@ rm -f "${ARCHIVE}"
 )
 unzip -p "${ARCHIVE}" game.project | grep -Fx 'include_dirs = lightbaker' >/dev/null
 unzip -tq "${ARCHIVE}" lightbaker/ext.manifest lightbaker/plugins/share/pluginLightbakerExt.jar \
-    lightbaker/assets/lightmapped.fp lightbaker/assets/probe_lit.fp \
+    lightbaker/assets/baked_lighting.glsl lightbaker/assets/probe_pbr.glsl \
     lightbaker/editor/src/surface_gi.clj lightbaker/editor/resources/templates/template.surfacegi
 checksum="$("${SCRIPT_DIR}/sha256_file.sh" "${ARCHIVE}")"
 printf '%s  %s\n' "${checksum}" "${ARCHIVE_NAME}" > "${ARCHIVE}.sha256"

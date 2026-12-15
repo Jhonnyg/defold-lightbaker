@@ -1,15 +1,14 @@
 format_version: 1
 collection: "/fixtures/sponza/sponza.collection"
 atlas {
-  width: 2048
-  height: 2048
+  width: 4096
+  height: 4096
 }
 bake {
   samples_per_texel: 32
   max_bounces: 3
-  random_seed: 7
+  random_seed: 89
   denoise_iterations: 4
   indirect_intensity: 1.5
-  indirect_saturation: 1.5
 }
 include_component_paths: "/sponza#model"

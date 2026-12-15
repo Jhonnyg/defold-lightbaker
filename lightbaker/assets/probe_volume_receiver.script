@@ -131,7 +131,8 @@ local function configure_gpu_sampling(self)
 	-- never leave Vulkan with an active material and missing descriptors.
 	local textures_bound, texture_error = pcall(function()
 		for index, texture in ipairs(volume.textures) do
-			go.set(receiver, "texture" .. index, texture)
+			-- Texture units 0-4 are the standard Defold glTF material maps.
+			go.set(receiver, "texture" .. (index + 4), texture)
 		end
 	end)
 	if not textures_bound then

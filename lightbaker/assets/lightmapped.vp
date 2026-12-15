@@ -1,36 +1,26 @@
 #version 140
 
-in highp vec4 position;
-in mediump vec2 texcoord0;
+#define PBR_INSTANCED
+#include "/builtins/materials/gltf_vertex_inputs.glsl"
+
+// Keep Defold's position and tangent-frame transforms intact and add UV1.
+#define main lightbaker_gltf_vertex
+#include "/builtins/materials/gltf_vertex.glsl"
+#undef main
+
 in mediump vec2 texcoord1;
-in mediump vec3 normal;
-in highp mat4 mtx_world;
-in mediump mat4 mtx_normal;
 in mediump vec4 lightmap_scale_offset;
-
-out highp vec4 var_position;
-out mediump vec3 var_normal;
-out mediump vec2 var_texcoord0;
 out mediump vec2 var_texcoord1;
-out mediump mat4 var_view;
 
-uniform vs_uniforms
+uniform lightmap_vertex_uniforms
 {
-    mediump mat4 mtx_view;
-    mediump mat4 mtx_proj;
     mediump vec4 lightmap_scale_offset_fallback;
 };
 
 void main()
 {
-    vec4 p = mtx_view * mtx_world * vec4(position.xyz, 1.0);
-    var_position = p;
-    var_texcoord0 = texcoord0;
-    vec4 lightmap_transform = vec4(
-        lightmap_scale_offset.xy * lightmap_scale_offset_fallback.xy,
-        lightmap_scale_offset.zw + lightmap_scale_offset_fallback.zw);
-    var_texcoord1 = texcoord1 * lightmap_transform.xy + lightmap_transform.zw;
-    var_normal = normalize((mtx_normal * vec4(normal, 0.0)).xyz);
-    var_view = mtx_view;
-    gl_Position = mtx_proj * p;
+    lightbaker_gltf_vertex();
+    vec2 scale = lightmap_scale_offset.xy * lightmap_scale_offset_fallback.xy;
+    vec2 offset = lightmap_scale_offset.zw + lightmap_scale_offset_fallback.zw;
+    var_texcoord1 = texcoord1 * scale + offset;
 }

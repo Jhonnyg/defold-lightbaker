@@ -22,8 +22,8 @@ The `probe_volume` and `lightmap_resource` game objects keep the resources
 in the build. They stay at the origin. Only `probe_receiver` moves.
 Its controller uses GPU sampling when supported. Clear `prefer_gpu_sampling`
 on the receiver script to compare with CPU lighting at the object's center.
-The receiver uses a solid white material. Set `probe_params.y` to 1
-to see the texture assigned to the model.
+The white test material keeps dynamic specular highlights. Set `probe_params.y`
+to 1 to try an authored base color instead.
 
 ## Compare noise reduction
 

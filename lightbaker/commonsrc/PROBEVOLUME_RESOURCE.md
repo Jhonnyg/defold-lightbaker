@@ -72,7 +72,7 @@ local sample = lightbaker.sample_probe_volume(
 `lightbaker/assets/probe_volume_receiver.script` applies those vectors to the
 Editor-safe `lightbaker/assets/probe_lit.material`. The receiver script switches to GPU sampling
 when the device can create RGBA32F 3D textures. L1 requires three textures
-and L2 requires seven. The script binds them starting at `texture1`
+and L2 requires seven. The script binds them starting at `texture5`
 before it activates the GPU material. Each fragment samples the grid at its
 world position and evaluates the coefficients against its world normal.
 

@@ -74,18 +74,21 @@ doesn't update the package.
 
 ## Materials and exposure
 
-Use `base_color` for the color of an untextured surface. For a textured
-example, see the Sponza material in the sample project. Assign the lightmap
-and base-color textures separately on the model component.
+The supplied materials use Defold's built-in glTF shaders.
+Assign textures on the Defold model, including `PbrMetallicRoughness_baseColorTexture`.
+The default lightmap material expects only a base-color map. In a material
+variant, set `lightbaker_pbr_map_mask` for the maps you actually bind
+(X base color, Y metallic-roughness, Z normal, W occlusion). Use
+`lightbaker_pbr_extra_map_mask.x` for emissive. Scalar glTF factors still apply.
 
 | `lightmap_params.x` or `probe_params.x` | Diffuse lighting |
 | --- | --- |
 | 0 | Live lights only |
-| 1 | Baked diffuse only |
+| 1 | Baked diffuse with live PBR highlights |
 | 2 | Baked plus live diffuse. Use this with a bounce-only bake to avoid counting light twice. |
 
-Set `probe_params.y` to 0 for a solid color or 1 to multiply it by
-the model texture. For matching bounce on a floor and a character, keep
+Set `probe_params.y` to 0 for a white test surface or 1 for the model's
+own color. For matching bounce on a floor and a character, keep
 `indirect_intensity` and `indirect_saturation` the same in both bakes.
 
 The samples use `/lightbaker/assets/hdr.render` and a game object with

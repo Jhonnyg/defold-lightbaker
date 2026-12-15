@@ -539,7 +539,7 @@ public final class ModelExtractor {
             ModelProto.Texture fallback = null;
             for (ModelProto.Texture texture : material.getTexturesList()) {
                 String sampler = texture.getSampler().toLowerCase();
-                // Recognize asset-pbr's canonical names before the legacy
+                // Recognize Defold's canonical glTF names before the legacy
                 // keyword heuristic. The base-color name itself contains
                 // "metallic" and "roughness" as part of its owning struct.
                 boolean standardBaseColor = sampler.equals(

@@ -43,15 +43,15 @@ embedded_instances {
   "}\n"
   ""
   position {
-    x: 1.899298
+    x: -3.421702
     y: 0.79673
     z: -0.413275
   }
   rotation {
-    x: -0.092013046
-    y: -0.33339313
-    z: 0.0029216597
-    w: 0.9382825
+    x: 0.08829527
+    y: -0.73836875
+    z: 0.0793857
+    w: 0.66386247
   }
 }
 embedded_instances {
@@ -115,7 +115,7 @@ embedded_instances {
   "    fields {\\n"
   "      key: \\\"intensity\\\"\\n"
   "      value {\\n"
-  "        number: 10.0\\n"
+  "        number: 100.0\\n"
   "      }\\n"
   "    }\\n"
   "  }\\n"
@@ -127,10 +127,8 @@ embedded_instances {
     y: 1.096607
   }
   rotation {
-    x: -0.69938785
-    y: -0.1041953
-    z: 0.1041953
-    w: 0.69938785
+    x: -0.57293516
+    w: 0.8196006
   }
 }
 embedded_instances {
@@ -205,13 +203,13 @@ embedded_instances {
   "    fields {\\n"
   "      key: \\\"intensity\\\"\\n"
   "      value {\\n"
-  "        number: 2.0\\n"
+  "        number: 0.0\\n"
   "      }\\n"
   "    }\\n"
   "    fields {\\n"
   "      key: \\\"range\\\"\\n"
   "      value {\\n"
-  "        number: 14.0\\n"
+  "        number: 25.0\\n"
   "      }\\n"
   "    }\\n"
   "  }\\n"
@@ -298,6 +296,11 @@ embedded_instances {
   "    id: \"end_position\"\n"
   "    value: \"8.5, 2.0, -5.5\"\n"
   "    type: PROPERTY_TYPE_VECTOR3\n"
+  "  }\n"
+  "  properties {\n"
+  "    id: \"travel_time\"\n"
+  "    value: \"30.0\"\n"
+  "    type: PROPERTY_TYPE_NUMBER\n"
   "  }\n"
   "}\n"
   "components {\n"

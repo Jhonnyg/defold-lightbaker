@@ -1,18 +1,10 @@
 #version 140
 
-in vec4 var_position;
-in vec3 var_normal;
-in vec3 var_world_normal;
-in vec2 var_texcoord0;
-in mat4 var_view;
-out vec4 out_fragColor;
-
-uniform sampler2D tex0;
-
 uniform probe_uniforms
 {
-    // x: 0 dynamic only, 1 probes only, 2 dynamic + probes.
-    // y: 0 solid base_color, 1 tex0 multiplied by base_color.
+    // x: 0 fully dynamic, 1 probe diffuse + dynamic PBR specular,
+    //    2 fully dynamic + probe diffuse (diagnostic/additive).
+    // y: 0 neutral white diagnostic material, 1 authored PBR base color.
     // z/w are reserved. Exposure and tone mapping belong to the final HDR pass.
     vec4 probe_params;
     vec4 probe_sh_r;
@@ -23,18 +15,18 @@ uniform probe_uniforms
     vec4 probe_sh_b_l2;
     // xyz: coefficient 8 for RGB; w: SH order.
     vec4 probe_sh_l2_last;
-    vec4 base_color;
 };
 
-#define MAX_LIGHT_COUNT 8
-#include "/builtins/materials/lighting.glsl"
+#include "/lightbaker/assets/baked_lighting.glsl"
+#include "/lightbaker/assets/probe_pbr.glsl"
+
+out vec4 out_fragColor;
 
 void main()
 {
-    vec3 dynamic_light = ambient_light();
-    dynamic_light += diffuse_lambert(normalize(var_normal), var_position.xyz, var_view);
-
-    vec3 n = normalize(var_world_normal);
+    PBRMaterial inputs = lightbaker_probe_material();
+    PBRSurface surface = pbr_sample_surface(inputs, var_texcoord0);
+    vec3 n = surface.worldNormal;
     vec4 sh_basis = vec4(
         0.2820947918,
         0.4886025119 * n.x,
@@ -57,17 +49,5 @@ void main()
             dot(probe_sh_g_l2, sh_basis_l2) + probe_sh_l2_last.y * sh_basis_8,
             dot(probe_sh_b_l2, sh_basis_l2) + probe_sh_l2_last.z * sh_basis_8);
     }
-    probe_light = max(probe_light, vec3(0.0));
-
-    vec3 lighting = dynamic_light;
-    if (probe_params.x > 1.5)
-        lighting += probe_light;
-    else if (probe_params.x > 0.5)
-        lighting = probe_light;
-
-    vec4 albedo = base_color;
-    if (probe_params.y > 0.5)
-        albedo *= texture(tex0, var_texcoord0);
-
-    out_fragColor = vec4(albedo.rgb * lighting, albedo.a);
+    out_fragColor = lightbaker_shade(inputs, surface, probe_light, probe_params.x);
 }
