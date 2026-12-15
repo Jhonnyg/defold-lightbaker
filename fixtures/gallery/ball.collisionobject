@@ -14,7 +14,7 @@ embedded_collision_shape {
     count: 1
     id: "ball"
   }
-  data: 0.23
+  data: 0.5
 }
 linear_damping: 0.12
 angular_damping: 0.45

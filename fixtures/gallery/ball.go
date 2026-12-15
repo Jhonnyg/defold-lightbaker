@@ -1,7 +1,6 @@
 components {
   id: "model"
   component: "/fixtures/minimal/probe_receiver.model"
-  scale { x: 0.46 y: 0.46 z: 0.46 }
 }
 components {
   id: "body"

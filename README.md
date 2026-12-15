@@ -28,6 +28,8 @@ For a source checkout, [build the tools locally](docs/DEVELOPMENT.md) first.
 
 ## Try the two-room gallery
 
+Fetch libraries for the official Vantage 0.4.0 camera. Hold the right mouse button to look around, use WASD to fly and Q/E to descend or rise.
+
 The project opens [the gallery](fixtures/gallery/gallery.collection).
 In `fixtures/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
 Then right-click `gallery.probevolume`, choose **Bake Probe Volume**, and run the game.

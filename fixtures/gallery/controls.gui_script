@@ -20,6 +20,7 @@ end
 
 local function show_controls(self, playing)
 	self.playing = playing
+	gui.set_enabled(self.reticle, playing)
 	gui.set_text(self.mode.label, playing and "Tour [B]" or "Ball mode [B]")
 	gui.set_enabled(self.clear.panel, playing)
 	gui.set_enabled(self.shoot.panel, playing)
@@ -33,7 +34,7 @@ local function show_controls(self, playing)
 		gui.set_position(item.panel, vmath.vector3(x + item.width / 2, 36, 0))
 		x = x + item.width + 6
 	end
-	msg.post("#views", MODE, { enabled = playing })
+	msg.post(".", MODE, { enabled = playing })
 end
 
 function init(self)
@@ -42,6 +43,8 @@ function init(self)
 	self.clear = button(CLEAR, "Clear [R]", 112)
 	self.shoot = button(SHOOT, "Shoot [Space]", 146, true)
 	self.buttons = { self.mode, self.view, self.clear, self.shoot }
+	self.reticle = gui.new_text_node(vmath.vector3(gui.get_width() / 2, gui.get_height() / 2, 0), "+")
+	gui.set_font(self.reticle, "controls")
 	show_controls(self, false)
 	msg.post(".", "acquire_input_focus")
 end

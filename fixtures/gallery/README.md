@@ -6,7 +6,7 @@ to send a ball through the arch and watch it bounce back.
 
 ## Run in Defold
 
-1. Open `game.project` and set **Bootstrap → Main Collection** to
+1. Open `game.project`, fetch libraries for Vantage 0.4.0, and set **Bootstrap → Main Collection** to
    [`gallery.collection`](gallery.collection).
 2. In `fixtures/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
 3. Right-click `gallery.probevolume` and choose **Bake Probe Volume**.
@@ -20,6 +20,8 @@ your build command from the project root to leave `game.project` unchanged.
 
 | Control | Action |
 | --- | --- |
+| **Right drag** | Look around. Aim the center crosshair and press Space to shoot. |
+| **W A S D** and **Q E** | Fly, strafe, descend and rise. Use V to return to a preset. |
 | **Ball mode** or **B** | Switch between the moving sphere tour and physics balls. Returning to the tour clears the balls. |
 | **Shoot** or **Space** | Launch a ball straight ahead. Space also enters ball mode from the tour. |
 | **Click in the room** | Aim and launch in ball mode, or switch views during the tour. |
