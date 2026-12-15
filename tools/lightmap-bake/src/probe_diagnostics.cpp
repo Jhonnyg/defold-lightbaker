@@ -1,9 +1,22 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "probe_diagnostics.h"
 
 #include <fstream>
 #include <iomanip>
 #include <locale>
-#include <sstream>
 
 namespace lightbaker
 {
@@ -23,11 +36,11 @@ namespace lightbaker
             }
         }
 
-        std::string EscapeJson(const std::string& value)
+        void WriteEscaped(std::ostream& escaped, const char* value)
         {
-            std::ostringstream escaped;
-            for (unsigned char character : value)
+            while (*value)
             {
+                unsigned char character = *value++;
                 switch (character)
                 {
                     case '\\': escaped << "\\\\"; break;
@@ -51,7 +64,6 @@ namespace lightbaker
                         break;
                 }
             }
-            return escaped.str();
         }
 
         void Vec3Json(std::ostream& stream, const Vec3& value)
@@ -60,15 +72,15 @@ namespace lightbaker
         }
     }
 
-    bool WriteProbeDiagnosticsJson(const std::string& path,
+    bool WriteProbeDiagnosticsJson(const char* path,
                                    const ProbeBakeResult& result,
-                                   const std::string& source_collection,
-                                   std::string* error)
+                                   const char* source_collection,
+                                   Error* error)
     {
         std::ofstream stream(path, std::ios::binary);
         if (!stream)
         {
-            *error = "failed to open probe diagnostics JSON: " + path;
+            SetError(error, "failed to open probe diagnostics JSON: %s", path);
             return false;
         }
         stream.imbue(std::locale::classic());
@@ -82,7 +94,9 @@ namespace lightbaker
                     ? "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2xx_minus_yy"
                     : "real_l1_color_major_l00_l1x_l1y_l1z")
                << "\",\n"
-               << "  \"source_collection\": \"" << EscapeJson(source_collection) << "\",\n"
+               << "  \"source_collection\": \"";
+        WriteEscaped(stream, source_collection);
+        stream << "\",\n"
                << "  \"grid\": [" << options.count_x << ',' << options.count_y
                << ',' << options.count_z << "],\n"
                << "  \"bounds_min\": ";
@@ -137,7 +151,7 @@ namespace lightbaker
         stream << "  ]\n}\n";
         if (!stream)
         {
-            *error = "failed to write probe diagnostics JSON: " + path;
+            SetError(error, "failed to write probe diagnostics JSON: %s", path);
             return false;
         }
         return true;

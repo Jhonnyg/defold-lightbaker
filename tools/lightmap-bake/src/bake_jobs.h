@@ -24,6 +24,8 @@ namespace lightbaker
     typedef uint64_t (*BakeJob)(const void* context, uint32_t index);
 
     // Block until all jobs finish and return the sum of their ray counts.
+    // Run each index exactly once and join the workers. Returns the sum of job results.
+    // The shared context must remain valid until this function returns.
     uint64_t RunBakeJobs(const char* name, BakeJob job, const void* context, uint32_t count, uint32_t jobs_per_worker);
 }
 

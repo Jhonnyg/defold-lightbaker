@@ -1,4 +1,19 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "uv_atlas.h"
+#include "gltf_scene.h"
 
 #include "tiny_gltf.h"
 #include "xatlas.h"
@@ -6,8 +21,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <map>
-#include <sstream>
 #include <vector>
 
 namespace lightbaker
@@ -21,32 +34,6 @@ namespace lightbaker
             std::vector<float> positions;
             std::vector<uint32_t> indices;
         };
-
-        bool SkipImageData(tinygltf::Image*, int, std::string*, std::string*,
-                           int, int, const unsigned char*, int, void*)
-        {
-            return true;
-        }
-
-        bool LoadModel(const std::string& path, tinygltf::Model* model, std::string* error)
-        {
-            tinygltf::TinyGLTF loader;
-            loader.SetImageLoader(SkipImageData, nullptr);
-            std::string warnings;
-            std::string loader_error;
-            const bool binary = path.size() >= 4 && path.substr(path.size() - 4) == ".glb";
-            const bool loaded = binary
-                ? loader.LoadBinaryFromFile(model, &loader_error, &warnings, path)
-                : loader.LoadASCIIFromFile(model, &loader_error, &warnings, path);
-            if (!loaded)
-            {
-                *error = loader_error.empty() ? "failed to load glTF: " + path : loader_error;
-                return false;
-            }
-            if (!warnings.empty())
-                *error = warnings;
-            return true;
-        }
 
         size_t ComponentSize(int component_type)
         {
@@ -155,7 +142,7 @@ namespace lightbaker
             return true;
         }
 
-        bool RemoveDegenerateTriangles(InputPrimitive* primitive, std::string* error)
+        bool RemoveDegenerateTriangles(InputPrimitive* primitive, Error* error)
         {
             std::vector<uint32_t> filtered;
             filtered.reserve(primitive->indices.size());
@@ -167,7 +154,7 @@ namespace lightbaker
                 const uint32_t ic = primitive->indices[index + 2];
                 if (ia >= vertex_count || ib >= vertex_count || ic >= vertex_count)
                 {
-                    *error = "xatlas input contains an out-of-range index";
+                    SetError(error, "xatlas input contains an out-of-range index");
                     return false;
                 }
                 const float* a = primitive->positions.data() + ia * 3;
@@ -201,7 +188,7 @@ namespace lightbaker
             }
             if (filtered.empty())
             {
-                *error = "xatlas input primitive contains no non-degenerate triangles";
+                SetError(error, "xatlas input primitive contains no non-degenerate triangles");
                 return false;
             }
             primitive->indices = std::move(filtered);
@@ -314,14 +301,14 @@ namespace lightbaker
         }
     }
 
-    bool GenerateLightmapUvs(const std::string& input_path,
-                             const std::string& output_path,
+    bool GenerateLightmapUvs(const char* input_path,
+                             const char* output_path,
                              uint32_t resolution,
                              uint32_t padding,
-                             std::string* error)
+                             Error* error)
     {
         tinygltf::Model model;
-        if (!LoadModel(input_path, &model, error))
+        if (!LoadGltfModel(input_path, &model, error))
             return false;
         if (model.buffers.empty())
             model.buffers.emplace_back();
@@ -336,7 +323,7 @@ namespace lightbaker
                 if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1)
                 {
                     xatlas::Destroy(atlas);
-                    *error = "xatlas input contains a non-triangle primitive";
+                    SetError(error, "xatlas input contains a non-triangle primitive");
                     return false;
                 }
                 const auto position = primitive.attributes.find("POSITION");
@@ -349,7 +336,7 @@ namespace lightbaker
                     input.indices.size() % 3 != 0)
                 {
                     xatlas::Destroy(atlas);
-                    *error = "xatlas requires indexed float POSITION data";
+                    SetError(error, "xatlas requires indexed float POSITION data");
                     return false;
                 }
                 if (!RemoveDegenerateTriangles(&input, error))
@@ -368,7 +355,7 @@ namespace lightbaker
                                                                        static_cast<uint32_t>(model.meshes.size()));
                 if (add_result != xatlas::AddMeshError::Success)
                 {
-                    *error = std::string("xatlas rejected primitive: ") + xatlas::StringForEnum(add_result);
+                    SetError(error, "xatlas rejected primitive: %s", xatlas::StringForEnum(add_result));
                     xatlas::Destroy(atlas);
                     return false;
                 }
@@ -378,7 +365,7 @@ namespace lightbaker
         if (inputs.empty())
         {
             xatlas::Destroy(atlas);
-            *error = "glTF contains no triangle primitives";
+            SetError(error, "glTF contains no triangle primitives");
             return false;
         }
 
@@ -391,7 +378,7 @@ namespace lightbaker
         if (atlas->atlasCount != 1 || atlas->meshCount != inputs.size())
         {
             xatlas::Destroy(atlas);
-            *error = "xatlas could not fit the scene into one atlas";
+            SetError(error, "xatlas could not fit the scene into one atlas");
             return false;
         }
 
@@ -400,7 +387,7 @@ namespace lightbaker
             const InputPrimitive& input = inputs[output_index];
             const xatlas::Mesh& output = atlas->meshes[output_index];
             tinygltf::Primitive& primitive = model.meshes[input.mesh_index].primitives[input.primitive_index];
-            const std::map<std::string, int> old_attributes = primitive.attributes;
+            const auto old_attributes = primitive.attributes;
             std::vector<uint32_t> xrefs(output.vertexCount);
             std::vector<float> uv(output.vertexCount * 2);
             for (uint32_t vertex = 0; vertex < output.vertexCount; ++vertex)
@@ -417,7 +404,7 @@ namespace lightbaker
                 if (accessor < 0)
                 {
                     xatlas::Destroy(atlas);
-                    *error = "failed to duplicate attribute " + attribute.first;
+                    SetError(error, "failed to duplicate attribute %s", attribute.first.c_str());
                     return false;
                 }
                 primitive.attributes[attribute.first] = accessor;
@@ -428,23 +415,22 @@ namespace lightbaker
         xatlas::Destroy(atlas);
 
         tinygltf::TinyGLTF writer;
-        std::string write_error;
-        const bool binary_output = output_path.size() >= 4 && output_path.substr(output_path.size() - 4) == ".glb";
+        const bool binary_output = HasSuffix(output_path, ".glb");
         if (!writer.WriteGltfSceneToFile(&model, output_path, false, true, false, binary_output))
         {
-            *error = "failed to write generated glTF: " + output_path;
+            SetError(error, "failed to write generated glTF: %s", output_path);
             return false;
         }
         return true;
     }
 
-    bool ValidateLightmapUvs(const std::string& path,
+    bool ValidateLightmapUvs(const char* path,
                              uint32_t resolution,
                              UvValidationResult* result,
-                             std::string* error)
+                             Error* error)
     {
         tinygltf::Model model;
-        if (!LoadModel(path, &model, error))
+        if (!LoadGltfModel(path, &model, error))
             return false;
         *result = UvValidationResult{};
         std::vector<int32_t> coverage(static_cast<size_t>(resolution) * resolution, -1);
@@ -460,12 +446,10 @@ namespace lightbaker
                 if (uv_attribute == primitive.attributes.end())
                 {
                     ++result->missing_uv_primitives;
-                    if (result->first_issue.empty())
+                    if (!result->first_issue[0])
                     {
-                        std::ostringstream message;
-                        message << "mesh " << mesh_index << " primitive " << primitive_index
-                                << " is missing TEXCOORD_1";
-                        result->first_issue = message.str();
+                        snprintf(result->first_issue, sizeof(result->first_issue),
+                        "mesh %zu primitive %zu is missing TEXCOORD_1", size_t(mesh_index), size_t(primitive_index));
                     }
                     continue;
                 }
@@ -474,7 +458,7 @@ namespace lightbaker
                 if (!ReadFloatAttribute(model, uv_attribute->second, 2, &uv) ||
                     !ReadIndices(model, primitive.indices, &indices) || indices.size() % 3 != 0)
                 {
-                    *error = "invalid TEXCOORD_1 or index accessor";
+                    SetError(error, "invalid TEXCOORD_1 or index accessor");
                     return false;
                 }
                 for (size_t index = 0; index < indices.size(); index += 3, ++triangle_id)
@@ -482,7 +466,7 @@ namespace lightbaker
                     const uint32_t ia = indices[index + 0], ib = indices[index + 1], ic = indices[index + 2];
                     if (ia * 2 + 1 >= uv.size() || ib * 2 + 1 >= uv.size() || ic * 2 + 1 >= uv.size())
                     {
-                        *error = "UV index out of range";
+                        SetError(error, "UV index out of range");
                         return false;
                     }
                     const float ax = uv[ia * 2] * resolution, ay = uv[ia * 2 + 1] * resolution;
@@ -492,12 +476,10 @@ namespace lightbaker
                     if (std::abs(area) < 1.0e-6f)
                     {
                         ++result->degenerate_triangles;
-                        if (result->first_issue.empty())
+                        if (!result->first_issue[0])
                         {
-                            std::ostringstream message;
-                            message << "mesh " << mesh_index << " primitive " << primitive_index
-                                    << " triangle " << (index / 3) << " has zero-area lightmap UVs";
-                            result->first_issue = message.str();
+                            snprintf(result->first_issue, sizeof(result->first_issue),
+                            "mesh %zu primitive %zu triangle %zu has zero-area lightmap UVs", size_t(mesh_index), size_t(primitive_index), size_t(index / 3));
                         }
                         continue;
                     }
@@ -526,12 +508,10 @@ namespace lightbaker
                                 if (cell >= 0 && cell != triangle_id)
                                 {
                                     ++result->overlap_cells;
-                                    if (result->first_issue.empty())
+                                    if (!result->first_issue[0])
                                     {
-                                        std::ostringstream message;
-                                        message << "mesh " << mesh_index << " primitive " << primitive_index
-                                                << " overlaps another triangle at texel " << x << "," << y;
-                                        result->first_issue = message.str();
+                                        snprintf(result->first_issue, sizeof(result->first_issue),
+                                        "mesh %zu primitive %zu overlaps another triangle at texel %d,%d", size_t(mesh_index), size_t(primitive_index), int(x), int(y));
                                     }
                                     cell = -2;
                                 }

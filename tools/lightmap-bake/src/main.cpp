@@ -24,11 +24,10 @@
 #include "probe_sh.h"
 #include "uv_atlas.h"
 
+#include <errno.h>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
-#include <sstream>
-#include <string>
 #include <vector>
 
 #ifndef LIGHTMAP_BAKE_VERSION
@@ -79,51 +78,43 @@ namespace
             << "\nIf no lights are specified, a neutral ambient and directional preview rig is used.\n";
     }
 
-    bool ParseUnsigned(const std::string& text, uint32_t* value)
+    bool ParseNumber(const char* text, char** end, uint32_t* value)
     {
-        char* end = nullptr;
-        const unsigned long parsed = std::strtoul(text.c_str(), &end, 10);
-        if (!end || *end != '\0' || parsed > 0xfffffffful)
+        errno = 0;
+        unsigned long parsed = strtoul(text, end, 10);
+        if (text == *end || *text < '0' || *text > '9' || errno == ERANGE || parsed > UINT32_MAX)
             return false;
-        *value = static_cast<uint32_t>(parsed);
+        *value = (uint32_t)parsed;
         return true;
     }
 
-    bool ParseFloat(const std::string& text, float* value)
+    bool ParseNumber(const char* text, char** end, float* value)
     {
-        char* end = nullptr;
-        *value = std::strtof(text.c_str(), &end);
-        return end && *end == '\0' && std::isfinite(*value);
+        *value = strtof(text, end);
+        return text != *end && std::isfinite(*value);
     }
 
-    bool ParseFloatList(const std::string& text, size_t expected, std::vector<float>* values)
+    template <typename T>
+    bool ParseList(const char* text, size_t count, T* values)
     {
-        values->clear();
-        std::stringstream stream(text);
-        std::string token;
-        while (std::getline(stream, token, ','))
+        for (size_t i = 0; i < count; ++i)
         {
-            float value = 0.0f;
-            if (!ParseFloat(token, &value))
+            char* end;
+            if (!ParseNumber(text, &end, values + i) || *end != (i + 1 == count ? '\0' : ','))
                 return false;
-            values->push_back(value);
+            text = end + 1;
         }
-        return values->size() == expected;
+        return true;
     }
 
-    bool ParseUnsignedList(const std::string& text, size_t expected, std::vector<uint32_t>* values)
+    bool ParseUnsigned(const char* text, uint32_t* value)
     {
-        values->clear();
-        std::stringstream stream(text);
-        std::string token;
-        while (std::getline(stream, token, ','))
-        {
-            uint32_t value = 0;
-            if (!ParseUnsigned(token, &value))
-                return false;
-            values->push_back(value);
-        }
-        return values->size() == expected;
+        return ParseList(text, 1, value);
+    }
+
+    bool ParseFloat(const char* text, float* value)
+    {
+        return ParseList(text, 1, value);
     }
 
     bool NeedValue(int index, int argc, const char* option)
@@ -134,10 +125,10 @@ namespace
         return false;
     }
 
-    int InspectGltf(const std::string& path)
+    int InspectGltf(const char* path)
     {
         lightbaker::Scene scene;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::LoadGltfScene(path, &scene, &error))
         {
             std::cerr << error << "\n";
@@ -152,10 +143,10 @@ namespace
         return 0;
     }
 
-    int InspectProbeVolume(const std::string& path)
+    int InspectProbeVolume(const char* path)
     {
         lightbaker::ProbeVolumeSummary summary;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::ReadProbeVolumeSummary(path, &summary, &error))
         {
             std::cerr << error << "\n";
@@ -198,10 +189,10 @@ namespace
         uint32_t padding = 4;
         for (int index = 4; index < argc; ++index)
         {
-            const std::string option(argv[index]);
-            if ((option == "--resolution" || option == "--padding") && NeedValue(index, argc, option.c_str()))
+            const char* option = argv[index];
+            if ((strcmp(option, "--resolution") == 0 || strcmp(option, "--padding") == 0) && NeedValue(index, argc, option))
             {
-                uint32_t* destination = option == "--resolution" ? &resolution : &padding;
+                uint32_t* destination = strcmp(option, "--resolution") == 0 ? &resolution : &padding;
                 if (!ParseUnsigned(argv[++index], destination))
                 {
                     std::cerr << "invalid value for " << option << "\n";
@@ -214,7 +205,7 @@ namespace
                 return 2;
             }
         }
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::GenerateLightmapUvs(argv[2], argv[3], resolution, padding, &error))
         {
             std::cerr << error << "\n";
@@ -235,8 +226,8 @@ namespace
         uint32_t resolution = 512;
         for (int index = 3; index < argc; ++index)
         {
-            const std::string option(argv[index]);
-            if (option == "--resolution" && NeedValue(index, argc, option.c_str()))
+            const char* option = argv[index];
+            if (strcmp(option, "--resolution") == 0 && NeedValue(index, argc, option))
             {
                 if (!ParseUnsigned(argv[++index], &resolution))
                 {
@@ -251,7 +242,7 @@ namespace
             }
         }
         lightbaker::UvValidationResult validation;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::ValidateLightmapUvs(argv[2], resolution, &validation, &error))
         {
             std::cerr << error << "\n";
@@ -266,23 +257,23 @@ namespace
             << ",\"missing_uv_primitives\":" << validation.missing_uv_primitives
             << ",\"degenerate_triangles\":" << validation.degenerate_triangles
             << ",\"overlap_cells\":" << validation.overlap_cells;
-        if (!validation.first_issue.empty())
+        if (validation.first_issue[0])
             std::cout << ",\"first_issue\":\"" << validation.first_issue << "\"";
         std::cout << "}\n";
         return valid ? 0 : 1;
     }
 
-    bool ParseLight(const std::string& option, const std::string& text, lightbaker::Light* light)
+    bool ParseLight(const char* option, const char* text, lightbaker::Light* light)
     {
-        std::vector<float> values;
-        if (option == "--ambient" && ParseFloatList(text, 4, &values))
+        float values[13];
+        if (strcmp(option, "--ambient") == 0 && ParseList(text, 4, values))
         {
             light->type = lightbaker::LightType::Ambient;
             light->color = {values[0], values[1], values[2]};
             light->intensity = values[3];
             return true;
         }
-        if (option == "--directional" && ParseFloatList(text, 7, &values))
+        if (strcmp(option, "--directional") == 0 && ParseList(text, 7, values))
         {
             light->type = lightbaker::LightType::Directional;
             light->direction = lightbaker::Normalize({values[0], values[1], values[2]});
@@ -290,7 +281,7 @@ namespace
             light->intensity = values[6];
             return true;
         }
-        if (option == "--point" && ParseFloatList(text, 8, &values))
+        if (strcmp(option, "--point") == 0 && ParseList(text, 8, values))
         {
             light->type = lightbaker::LightType::Point;
             light->position = {values[0], values[1], values[2]};
@@ -299,7 +290,7 @@ namespace
             light->range = values[7];
             return true;
         }
-        if (option == "--spot" && ParseFloatList(text, 13, &values))
+        if (strcmp(option, "--spot") == 0 && ParseList(text, 13, values))
         {
             light->type = lightbaker::LightType::Spot;
             light->position = {values[0], values[1], values[2]};
@@ -337,42 +328,42 @@ namespace
             return 2;
         }
         lightbaker::BakeOptions options;
-        std::string output_path;
-        std::string preview_path;
+        const char* output_path = "";
+        const char* preview_path = "";
         std::vector<lightbaker::Light> lights;
         for (int index = 3; index < argc; ++index)
         {
-            const std::string option(argv[index]);
-            if (!NeedValue(index, argc, option.c_str()))
+            const char* option = argv[index];
+            if (!NeedValue(index, argc, option))
                 return 2;
-            const std::string value(argv[++index]);
-            if (option == "--output")
+            const char* value = argv[++index];
+            if (strcmp(option, "--output") == 0)
                 output_path = value;
-            else if (option == "--preview")
+            else if (strcmp(option, "--preview") == 0)
                 preview_path = value;
-            else if (option == "--width" && !ParseUnsigned(value, &options.width))
+            else if (strcmp(option, "--width") == 0 && !ParseUnsigned(value, &options.width))
                 return 2;
-            else if (option == "--height" && !ParseUnsigned(value, &options.height))
+            else if (strcmp(option, "--height") == 0 && !ParseUnsigned(value, &options.height))
                 return 2;
-            else if (option == "--samples" && !ParseUnsigned(value, &options.samples))
+            else if (strcmp(option, "--samples") == 0 && !ParseUnsigned(value, &options.samples))
                 return 2;
-            else if (option == "--bounces" && !ParseUnsigned(value, &options.bounces))
+            else if (strcmp(option, "--bounces") == 0 && !ParseUnsigned(value, &options.bounces))
                 return 2;
-            else if (option == "--padding" && !ParseUnsigned(value, &options.padding))
+            else if (strcmp(option, "--padding") == 0 && !ParseUnsigned(value, &options.padding))
                 return 2;
-            else if (option == "--seed" && !ParseUnsigned(value, &options.seed))
+            else if (strcmp(option, "--seed") == 0 && !ParseUnsigned(value, &options.seed))
                 return 2;
-            else if (option == "--denoise-iterations" && !ParseUnsigned(value, &options.denoise_iterations))
+            else if (strcmp(option, "--denoise-iterations") == 0 && !ParseUnsigned(value, &options.denoise_iterations))
                 return 2;
-            else if (option == "--firefly-clamp" && !ParseFloat(value, &options.firefly_clamp))
+            else if (strcmp(option, "--firefly-clamp") == 0 && !ParseFloat(value, &options.firefly_clamp))
                 return 2;
-            else if (option == "--indirect-intensity" &&
+            else if (strcmp(option, "--indirect-intensity") == 0 &&
                      !ParseFloat(value, &options.indirect_intensity))
                 return 2;
-            else if (option == "--indirect-saturation" &&
+            else if (strcmp(option, "--indirect-saturation") == 0 &&
                      !ParseFloat(value, &options.indirect_saturation))
                 return 2;
-            else if (option == "--ambient" || option == "--directional" || option == "--point" || option == "--spot")
+            else if (strcmp(option, "--ambient") == 0 || strcmp(option, "--directional") == 0 || strcmp(option, "--point") == 0 || strcmp(option, "--spot") == 0)
             {
                 lightbaker::Light light;
                 if (!ParseLight(option, value, &light))
@@ -382,17 +373,17 @@ namespace
                 }
                 lights.push_back(light);
             }
-            else if (option != "--output" && option != "--preview" &&
-                     option != "--width" && option != "--height" && option != "--samples" &&
-                     option != "--bounces" && option != "--padding" && option != "--seed" &&
-                     option != "--denoise-iterations" && option != "--firefly-clamp" &&
-                     option != "--indirect-intensity" && option != "--indirect-saturation")
+            else if (strcmp(option, "--output") != 0 && strcmp(option, "--preview") != 0 &&
+                     strcmp(option, "--width") != 0 && strcmp(option, "--height") != 0 && strcmp(option, "--samples") != 0 &&
+                     strcmp(option, "--bounces") != 0 && strcmp(option, "--padding") != 0 && strcmp(option, "--seed") != 0 &&
+                     strcmp(option, "--denoise-iterations") != 0 && strcmp(option, "--firefly-clamp") != 0 &&
+                     strcmp(option, "--indirect-intensity") != 0 && strcmp(option, "--indirect-saturation") != 0)
             {
                 std::cerr << "unknown bake option: " << option << "\n";
                 return 2;
             }
         }
-        if (output_path.empty() || preview_path.empty())
+        if (!*output_path || !*preview_path)
         {
             std::cerr << "--output and --preview are required\n";
             return 2;
@@ -401,7 +392,7 @@ namespace
             AddDefaultLights(&lights);
 
         lightbaker::Scene scene;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::LoadGltfScene(argv[2], &scene, &error))
         {
             std::cerr << error << "\n";
@@ -435,9 +426,9 @@ namespace
             return 2;
         }
         lightbaker::ProbeBakeOptions options;
-        std::string output_path;
-        std::string preview_path;
-        std::string diagnostics_path;
+        const char* output_path = "";
+        const char* preview_path = "";
+        const char* diagnostics_path = "";
         std::vector<lightbaker::Light> lights;
         bool has_bounds_min = false;
         bool has_bounds_max = false;
@@ -446,31 +437,31 @@ namespace
         bool has_request_override = false;
         for (int index = 3; index < argc; ++index)
         {
-            const std::string option(argv[index]);
-            if (!NeedValue(index, argc, option.c_str()))
+            const char* option = argv[index];
+            if (!NeedValue(index, argc, option))
                 return 2;
-            const std::string value(argv[++index]);
-            std::vector<float> floats;
-            std::vector<uint32_t> integers;
-            if (option == "--output")
+            const char* value = argv[++index];
+            float floats[3];
+            uint32_t integers[3];
+            if (strcmp(option, "--output") == 0)
                 output_path = value;
-            else if (option == "--preview")
+            else if (strcmp(option, "--preview") == 0)
                 preview_path = value;
-            else if (option == "--diagnostics")
+            else if (strcmp(option, "--diagnostics") == 0)
                 diagnostics_path = value;
-            else if (option == "--bounds-min" && ParseFloatList(value, 3, &floats))
+            else if (strcmp(option, "--bounds-min") == 0 && ParseList(value, 3, floats))
             {
                 options.bounds_min = {floats[0], floats[1], floats[2]};
                 has_bounds_min = true;
                 has_request_override = true;
             }
-            else if (option == "--bounds-max" && ParseFloatList(value, 3, &floats))
+            else if (strcmp(option, "--bounds-max") == 0 && ParseList(value, 3, floats))
             {
                 options.bounds_max = {floats[0], floats[1], floats[2]};
                 has_bounds_max = true;
                 has_request_override = true;
             }
-            else if (option == "--grid" && ParseUnsignedList(value, 3, &integers))
+            else if (strcmp(option, "--grid") == 0 && ParseList(value, 3, integers))
             {
                 options.count_x = integers[0];
                 options.count_y = integers[1];
@@ -478,7 +469,7 @@ namespace
                 has_grid = true;
                 has_request_override = true;
             }
-            else if (option == "--spacing")
+            else if (strcmp(option, "--spacing") == 0)
             {
                 if (!ParseFloat(value, &options.cell_spacing))
                     return 2;
@@ -488,38 +479,38 @@ namespace
                 has_spacing = true;
                 has_request_override = true;
             }
-            else if (option == "--sh-order")
+            else if (strcmp(option, "--sh-order") == 0)
             {
                 if (!ParseUnsigned(value, &options.sh_order) ||
                     (options.sh_order != 1 && options.sh_order != 2))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--margin")
+            else if (strcmp(option, "--margin") == 0)
             {
                 if (!ParseFloat(value, &options.boundary_margin))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--minimum-clearance")
+            else if (strcmp(option, "--minimum-clearance") == 0)
             {
                 if (!ParseFloat(value, &options.minimum_clearance))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--classification-rays")
+            else if (strcmp(option, "--classification-rays") == 0)
             {
                 if (!ParseUnsigned(value, &options.classification_rays))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--backface-threshold")
+            else if (strcmp(option, "--backface-threshold") == 0)
             {
                 if (!ParseFloat(value, &options.backface_threshold))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--relocate")
+            else if (strcmp(option, "--relocate") == 0)
             {
                 uint32_t enabled = 0;
                 if (!ParseUnsigned(value, &enabled) || enabled > 1)
@@ -527,82 +518,82 @@ namespace
                 options.relocate_obstructed = enabled != 0;
                 has_request_override = true;
             }
-            else if (option == "--max-relocation")
+            else if (strcmp(option, "--max-relocation") == 0)
             {
                 if (!ParseFloat(value, &options.max_relocation_distance))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--relocation-attempts")
+            else if (strcmp(option, "--relocation-attempts") == 0)
             {
                 if (!ParseUnsigned(value, &options.relocation_attempts))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--repair-iterations")
+            else if (strcmp(option, "--repair-iterations") == 0)
             {
                 if (!ParseUnsigned(value, &options.repair_iterations))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--filter-iterations")
+            else if (strcmp(option, "--filter-iterations") == 0)
             {
                 if (!ParseUnsigned(value, &options.filter_iterations))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--filter-strength")
+            else if (strcmp(option, "--filter-strength") == 0)
             {
                 if (!ParseFloat(value, &options.filter_strength))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--variance-threshold")
+            else if (strcmp(option, "--variance-threshold") == 0)
             {
                 if (!ParseFloat(value, &options.variance_warning_threshold))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--samples")
+            else if (strcmp(option, "--samples") == 0)
             {
                 if (!ParseUnsigned(value, &options.samples))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--bounces")
+            else if (strcmp(option, "--bounces") == 0)
             {
                 if (!ParseUnsigned(value, &options.bounces))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--seed")
+            else if (strcmp(option, "--seed") == 0)
             {
                 if (!ParseUnsigned(value, &options.seed))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--preview-scale" && !ParseUnsigned(value, &options.preview_scale))
+            else if (strcmp(option, "--preview-scale") == 0 && !ParseUnsigned(value, &options.preview_scale))
                 return 2;
-            else if (option == "--firefly-clamp")
+            else if (strcmp(option, "--firefly-clamp") == 0)
             {
                 if (!ParseFloat(value, &options.firefly_clamp))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--indirect-intensity")
+            else if (strcmp(option, "--indirect-intensity") == 0)
             {
                 if (!ParseFloat(value, &options.indirect_intensity))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--indirect-saturation")
+            else if (strcmp(option, "--indirect-saturation") == 0)
             {
                 if (!ParseFloat(value, &options.indirect_saturation))
                     return 2;
                 has_request_override = true;
             }
-            else if (option == "--ambient" || option == "--directional" ||
-                     option == "--point" || option == "--spot")
+            else if (strcmp(option, "--ambient") == 0 || strcmp(option, "--directional") == 0 ||
+                     strcmp(option, "--point") == 0 || strcmp(option, "--spot") == 0)
             {
                 lightbaker::Light light;
                 if (!ParseLight(option, value, &light))
@@ -613,45 +604,53 @@ namespace
                 lights.push_back(light);
                 has_request_override = true;
             }
-            else if (option == "--bounds-min" || option == "--bounds-max" ||
-                     option == "--grid")
+            else if (strcmp(option, "--bounds-min") == 0 || strcmp(option, "--bounds-max") == 0 ||
+                     strcmp(option, "--grid") == 0)
             {
                 std::cerr << "invalid value for " << option << "\n";
                 return 2;
             }
-            else if (option != "--output" && option != "--preview" &&
-                     option != "--diagnostics" &&
-                     option != "--samples" && option != "--bounces" &&
-                     option != "--seed" && option != "--preview-scale" &&
-                     option != "--sh-order" &&
-                     option != "--firefly-clamp" &&
-                     option != "--indirect-intensity" &&
-                     option != "--indirect-saturation" && option != "--spacing" &&
-                     option != "--margin" && option != "--minimum-clearance" &&
-                     option != "--classification-rays" &&
-                     option != "--backface-threshold" && option != "--relocate" &&
-                     option != "--max-relocation" &&
-                     option != "--relocation-attempts" &&
-                     option != "--repair-iterations" &&
-                     option != "--filter-iterations" &&
-                     option != "--filter-strength" &&
-                     option != "--variance-threshold")
+            else if (strcmp(option, "--output") != 0 && strcmp(option, "--preview") != 0 &&
+                     strcmp(option, "--diagnostics") != 0 &&
+                     strcmp(option, "--samples") != 0 && strcmp(option, "--bounces") != 0 &&
+                     strcmp(option, "--seed") != 0 && strcmp(option, "--preview-scale") != 0 &&
+                     strcmp(option, "--sh-order") != 0 &&
+                     strcmp(option, "--firefly-clamp") != 0 &&
+                     strcmp(option, "--indirect-intensity") != 0 &&
+                     strcmp(option, "--indirect-saturation") != 0 && strcmp(option, "--spacing") != 0 &&
+                     strcmp(option, "--margin") != 0 && strcmp(option, "--minimum-clearance") != 0 &&
+                     strcmp(option, "--classification-rays") != 0 &&
+                     strcmp(option, "--backface-threshold") != 0 && strcmp(option, "--relocate") != 0 &&
+                     strcmp(option, "--max-relocation") != 0 &&
+                     strcmp(option, "--relocation-attempts") != 0 &&
+                     strcmp(option, "--repair-iterations") != 0 &&
+                     strcmp(option, "--filter-iterations") != 0 &&
+                     strcmp(option, "--filter-strength") != 0 &&
+                     strcmp(option, "--variance-threshold") != 0)
             {
                 std::cerr << "unknown probe bake option: " << option << "\n";
                 return 2;
             }
         }
-        if (output_path.empty() || preview_path.empty())
+        if (!*output_path || !*preview_path)
         {
             std::cerr << "--output and --preview are required\n";
             return 2;
         }
-        if (diagnostics_path.empty())
+        lightbaker::ResourcePath derived;
+        if (!*diagnostics_path)
         {
-            const size_t extension = output_path.rfind('.');
-            diagnostics_path = (extension == std::string::npos
-                ? output_path : output_path.substr(0, extension)) +
-                "_diagnostics.json";
+            const char* extension = strrchr(output_path, '.');
+            if (extension && strpbrk(extension, "/\\")) extension = nullptr;
+            size_t prefix = extension ? (size_t)(extension - output_path) : strlen(output_path);
+            if (prefix + sizeof("_diagnostics.json") > sizeof(derived))
+            {
+                fprintf(stderr, "Diagnostics path is too long\n");
+                return 2;
+            }
+            memcpy(derived, output_path, prefix);
+            memcpy(derived + prefix, "_diagnostics.json", sizeof("_diagnostics.json"));
+            diagnostics_path = derived;
         }
         if (has_bounds_min != has_bounds_max)
         {
@@ -664,12 +663,17 @@ namespace
             return 2;
         }
         lightbaker::Scene scene;
-        std::string error;
-        std::string source_collection(argv[2]);
-        const std::string input_path(argv[2]);
+        lightbaker::Error error = {};
+        lightbaker::ResourcePath source_collection;
+        if (strlen(argv[2]) >= sizeof(source_collection))
+        {
+            fprintf(stderr, "Source path is too long\n");
+            return 2;
+        }
+        memcpy(source_collection, argv[2], strlen(argv[2]) + 1);
+        const char* input_path = argv[2];
         const bool gltf_input =
-            (input_path.size() >= 5 && input_path.compare(input_path.size() - 5, 5, ".gltf") == 0) ||
-            (input_path.size() >= 4 && input_path.compare(input_path.size() - 4, 4, ".glb") == 0);
+            lightbaker::HasSuffix(input_path, ".gltf") || lightbaker::HasSuffix(input_path, ".glb");
         if (!gltf_input)
         {
             if (has_request_override)
@@ -742,15 +746,15 @@ namespace
             PrintUsage(std::cerr);
             return 2;
         }
-        std::string output_path;
-        std::string preview_path;
+        const char* output_path = "";
+        const char* preview_path = "";
         for (int index = 3; index < argc; index += 2)
         {
-            const std::string option(argv[index]);
-            const std::string value(argv[index + 1]);
-            if (option == "--output")
+            const char* option = argv[index];
+            const char* value = argv[index + 1];
+            if (strcmp(option, "--output") == 0)
                 output_path = value;
-            else if (option == "--preview")
+            else if (strcmp(option, "--preview") == 0)
                 preview_path = value;
             else
             {
@@ -758,7 +762,7 @@ namespace
                 return 2;
             }
         }
-        if (output_path.empty() || preview_path.empty())
+        if (!*output_path || !*preview_path)
         {
             std::cerr << "--output and --preview are required\n";
             return 2;
@@ -767,7 +771,7 @@ namespace
         lightbaker::Scene scene;
         std::vector<lightbaker::Light> lights;
         lightbaker::BakeOptions options;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::LoadBakeScene(argv[2], &scene, &lights, &options, &error))
         {
             std::cerr << error << "\n";
@@ -801,23 +805,23 @@ int main(int argc, char** argv)
         PrintUsage(std::cerr);
         return 2;
     }
-    const std::string command(argv[1]);
-    if (command == "--help" || command == "-h")
+    const char* command = argv[1];
+    if (strcmp(command, "--help") == 0 || strcmp(command, "-h") == 0)
     {
         PrintUsage(std::cout);
         return 0;
     }
-    if (command == "--version")
+    if (strcmp(command, "--version") == 0)
     {
         std::cout << TOOL_NAME << " " << LIGHTMAP_BAKE_VERSION << "\n";
         return 0;
     }
-    if (command == "--self-test")
+    if (strcmp(command, "--self-test") == 0)
     {
         const lightbaker::Vec3 normal = lightbaker::Normalize({0.0f, 2.0f, 0.0f});
         if (std::abs(normal.y - 1.0f) > 1.0e-6f)
             return 1;
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::ShadowVisibilitySelfTest(&error))
         {
             std::cerr << error << "\n";
@@ -838,23 +842,23 @@ int main(int argc, char** argv)
                   << ",\"denoiser\":\"" << lightbaker::PreferredDenoiser() << "\"}\n";
         return 0;
     }
-    if (command == "--inspect-glb" && argc == 3)
+    if (strcmp(command, "--inspect-glb") == 0 && argc == 3)
         return InspectGltf(argv[2]);
-    if (command == "--inspect-probe-volume" && argc == 3)
+    if (strcmp(command, "--inspect-probe-volume") == 0 && argc == 3)
         return InspectProbeVolume(argv[2]);
-    if (command == "--generate-uv")
+    if (strcmp(command, "--generate-uv") == 0)
         return GenerateUvs(argc, argv);
-    if (command == "--validate-uv")
+    if (strcmp(command, "--validate-uv") == 0)
         return ValidateUvs(argc, argv);
-    if (command == "--bake")
+    if (strcmp(command, "--bake") == 0)
         return BakeScene(argc, argv);
-    if (command == "--bake-probes")
+    if (strcmp(command, "--bake-probes") == 0)
         return BakeProbeScene(argc, argv);
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
-    if (command == "--bake-transfer" || command == "--bake-surface")
+    if (strcmp(command, "--bake-transfer") == 0 || strcmp(command, "--bake-surface") == 0)
     {
-        const bool authored = command == "--bake-surface";
-        if (authored && (argc != 5 || std::string(argv[3]) != "--output"))
+        const bool authored = strcmp(command, "--bake-surface") == 0;
+        if (authored && (argc != 5 || strcmp(argv[3], "--output") != 0))
         {
             PrintUsage(std::cerr);
             return 2;
@@ -865,19 +869,19 @@ int main(int argc, char** argv)
         float spacing = 0;
         for (int i = 3; i < argc; i += 2)
         {
-            const std::string flag(argv[i]);
+            const char* flag = argv[i];
             if (i + 1 >= argc)
             {
                 PrintUsage(std::cerr);
                 return 2;
             }
-            if (flag == "--output")
+            if (strcmp(flag, "--output") == 0)
                 output = argv[i+1];
-            else if (flag == "--lighting" && !lighting && *argv[i+1])
+            else if (strcmp(flag, "--lighting") == 0 && !lighting && *argv[i+1])
                 lighting = argv[i+1];
-            else if (flag == "--rays" && ParseUnsigned(argv[i+1], &rays))
+            else if (strcmp(flag, "--rays") == 0 && ParseUnsigned(argv[i+1], &rays))
                 continue;
-            else if (flag == "--spacing" && ParseFloat(argv[i+1], &spacing) && spacing > 0)
+            else if (strcmp(flag, "--spacing") == 0 && ParseFloat(argv[i+1], &spacing) && spacing > 0)
                 continue;
             else
             {
@@ -893,7 +897,7 @@ int main(int argc, char** argv)
             PrintUsage(std::cerr);
             return 2;
         }
-        std::string error;
+        lightbaker::Error error = {};
         if (!lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, &error))
         {
             std::cerr << error << "\n";
@@ -902,7 +906,7 @@ int main(int argc, char** argv)
         return 0;
     }
 #endif
-    if (command == "--bake-scene")
+    if (strcmp(command, "--bake-scene") == 0)
         return BakeProtoScene(argc, argv);
 
     std::cerr << "unknown command: " << command << "\n";

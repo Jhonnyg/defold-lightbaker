@@ -128,7 +128,7 @@ namespace lightbaker::transfer
             return id ? *id : fallback;
         }
 
-        bool Prepare(const Geometry& geo, dmArray<Face>& faces, Graph& graph, std::string* error)
+        bool Prepare(const Geometry& geo, dmArray<Face>& faces, Graph& graph, Error* error)
         {
             const Scene& scene = geo.scene;
             graph.origin = scene.bounds_min;
@@ -141,7 +141,7 @@ namespace lightbaker::transfer
             {
                 if (triangle.material >= (1u << 21) / 6)
                 {
-                    *error = "Surface transfer requires a 21-bit surface label";
+                    SetError(error, "Surface transfer requires a 21-bit surface label");
                     return false;
                 }
 
@@ -151,7 +151,7 @@ namespace lightbaker::transfer
                     if (!Finite(p[c]) || !Finite(triangle.normal[c]) ||
                         !std::isfinite(triangle.texcoord[c].x) || !std::isfinite(triangle.texcoord[c].y))
                     {
-                        *error = "Non-finite transfer geometry: " + triangle.source;
+                        SetError(error, "Non-finite transfer geometry at triangle %u", faces.Size());
                         return false;
                     }
                 }
@@ -199,7 +199,7 @@ namespace lightbaker::transfer
             if (!(total > 0) || !std::isfinite(total) || !(graph.spacing > 0) ||
                 !std::isfinite(graph.spacing) || !std::isfinite(Length(diagonal)) || extent / graph.spacing >= 16383)
             {
-                *error = "Invalid transfer area or spacing (maximum 16,383 cells per axis)";
+                SetError(error, "Invalid transfer area or spacing (maximum 16,383 cells per axis)");
                 return false;
             }
 
@@ -229,7 +229,7 @@ namespace lightbaker::transfer
         }
 
         bool Place(const Geometry& geo, const SceneIntegrator& tracer, dmArray<Face>& faces,
-                   Graph& graph, bool auto_spacing, std::string* error)
+                   Graph& graph, bool auto_spacing, Error* error)
         {
             uint32_t count = 0;
             double density = 12.0 / (graph.spacing * graph.spacing);
@@ -255,7 +255,7 @@ namespace lightbaker::transfer
                 count += f.count;
                 if (count > 12000000)
                 {
-                    *error = "More than 12M transfer samples, increase --spacing";
+                    SetError(error, "More than 12M transfer samples, increase --spacing");
                     return false;
                 }
             }
@@ -327,7 +327,7 @@ namespace lightbaker::transfer
             count = samples.Size();
             if (!count)
             {
-                *error = "No opaque surface samples survived the material masks";
+                SetError(error, "No opaque surface samples survived the material masks");
                 return false;
             }
 
@@ -360,7 +360,7 @@ namespace lightbaker::transfer
 
                 if (!auto_spacing || graph.spacing >= std::max({ size.x, size.y, size.z }))
                 {
-                    *error = "More than 65,535 transfer patches, increase --spacing or split the collection";
+                    SetError(error, "More than 65,535 transfer patches, increase --spacing or split the collection");
                     return false;
                 }
 
@@ -404,7 +404,7 @@ namespace lightbaker::transfer
                     Vec3 color = tracer.SampleMaterial(tri.material, Texcoord(tri, b)).base_color;
                     if (!Finite(color) || !std::isfinite(float(area)))
                     {
-                        *error = "Invalid transfer material or patch area";
+                        SetError(error, "Invalid transfer material or patch area");
                         return false;
                     }
 
@@ -731,7 +731,7 @@ namespace lightbaker::transfer
     }
 
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, std::string* error)
+              const char* lighting, bool authored, Error* error)
     {
         Geometry geometry;
         Rig rig;
@@ -749,7 +749,7 @@ namespace lightbaker::transfer
 
         if (rays < LINK_COUNT || rays > MAX_RAYS || (rays & (rays - 1)))
         {
-            *error = "Expected 128, 256, 512 or 1024 rays per patch";
+            SetError(error, "Expected 128, 256, 512 or 1024 rays per patch");
             return false;
         }
 

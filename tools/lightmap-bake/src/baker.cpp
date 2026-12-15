@@ -125,7 +125,7 @@ namespace lightbaker
 
         bool Rasterize(const Scene& scene, const SceneIntegrator& integrator,
                        uint32_t width, uint32_t height,
-                       std::vector<GBufferPixel>* pixels, std::string* error)
+                       std::vector<GBufferPixel>* pixels, Error* error)
         {
             pixels->assign(static_cast<size_t>(width) * height, GBufferPixel{});
             for (size_t triangle_index = 0; triangle_index < scene.triangles.size(); ++triangle_index)
@@ -221,7 +221,7 @@ namespace lightbaker
 
             if (covered == 0)
             {
-                *error = "UV rasterization covered no texels; validate TEXCOORD_1";
+                SetError(error, "UV rasterization covered no texels; validate TEXCOORD_1");
                 return false;
             }
 
@@ -488,11 +488,11 @@ namespace lightbaker
               const std::vector<Light>& lights,
               const BakeOptions& options,
               BakeResult* result,
-              std::string* error)
+              Error* error)
     {
         if (options.width == 0 || options.height == 0 || options.samples == 0)
         {
-            *error = "width, height, and samples must be greater than zero";
+            SetError(error, "width, height, and samples must be greater than zero");
             return false;
         }
 
@@ -503,7 +503,7 @@ namespace lightbaker
             options.indirect_intensity < 0.0f ||
             options.indirect_saturation < 0.0f)
         {
-            *error = "firefly clamp and indirect controls must be finite and non-negative";
+            SetError(error, "firefly clamp and indirect controls must be finite and non-negative");
             return false;
         }
 
@@ -546,7 +546,7 @@ namespace lightbaker
         result->denoiser = "disabled";
         if (options.denoise_iterations > 0)
         {
-            std::string denoise_error;
+            Error denoise_error;
             if (DenoiseOidn(options.width, options.height, result->valid,
                             &result->irradiance, &denoise_error))
             {
@@ -568,7 +568,7 @@ namespace lightbaker
                     const std::vector<Light>& lights,
                     const ProbeBakeOptions& options,
                     ProbeBakeResult* result,
-                    std::string* error)
+                    Error* error)
     {
         if (options.samples == 0 || (options.sh_order != 1 && options.sh_order != 2) ||
             !std::isfinite(options.indirect_intensity) ||
@@ -578,14 +578,14 @@ namespace lightbaker
             options.preview_scale == 0 ||
             options.preview_scale > 4096)
         {
-            *error = "probe samples must be positive, SH order must be 1 or 2, indirect controls must be finite and non-negative, and preview scale must be between 1 and 4096";
+            SetError(error, "probe samples must be positive, SH order must be 1 or 2, indirect controls must be finite and non-negative, and preview scale must be between 1 and 4096");
             return false;
         }
 
         const uint32_t face_size = options.visibility_resolution;
         if (face_size != 0 && face_size != 16 && face_size != 32)
         {
-            *error = "visibility_resolution must be 0, 16 or 32";
+            SetError(error, "visibility_resolution must be 0, 16 or 32");
             return false;
         }
 
@@ -603,7 +603,7 @@ namespace lightbaker
         const uint64_t bytes_per_probe = 12u * face_size * face_size + sh_bytes + 32u;
         if (face_size && probe_count_64 > 0x7fffffffu / bytes_per_probe)
         {
-            *error = "probe visibility payload exceeds the host result size limit";
+            SetError(error, "probe visibility payload exceeds the host result size limit");
             return false;
         }
 
@@ -615,7 +615,7 @@ namespace lightbaker
         if (preview_width > 16384u || preview_height > 16384u ||
             preview_width * preview_height > 16777216u)
         {
-            *error = "probe preview exceeds the limits of 16384 pixels per axis and 16 megapixels";
+            SetError(error, "probe preview exceeds the limits of 16384 pixels per axis and 16 megapixels");
             return false;
         }
 
@@ -679,7 +679,7 @@ namespace lightbaker
             integrator, resolved_options, result, error);
     }
 
-    bool ShadowVisibilitySelfTest(std::string* error)
+    bool ShadowVisibilitySelfTest(Error* error)
     {
         Scene scene;
         scene.materials.emplace_back();
@@ -735,7 +735,7 @@ namespace lightbaker
 
         if (result.irradiance.size() != 1 || Luminance(result.irradiance[0]) > 1.0e-6f)
         {
-            *error = "two-sided shadow visibility self-test failed";
+            SetError(error, "two-sided shadow visibility self-test failed");
             return false;
         }
 
@@ -747,14 +747,14 @@ namespace lightbaker
 
         if (Luminance(result.irradiance[0]) <= 1.0e-6f)
         {
-            *error = "non-casting mesh blocked direct light";
+            SetError(error, "non-casting mesh blocked direct light");
             return false;
         }
 
         return true;
     }
 
-    bool WriteHdr(const std::string& path, const BakeResult& result, std::string* error)
+    bool WriteHdr(const char* path, const BakeResult& result, Error* error)
     {
         std::vector<float> pixels(result.irradiance.size() * 3);
         for (size_t index = 0; index < result.irradiance.size(); ++index)
@@ -764,16 +764,16 @@ namespace lightbaker
             pixels[index * 3 + 2] = result.irradiance[index].z;
         }
 
-        if (!stbi_write_hdr(path.c_str(), static_cast<int>(result.width), static_cast<int>(result.height), 3, pixels.data()))
+        if (!stbi_write_hdr(path, static_cast<int>(result.width), static_cast<int>(result.height), 3, pixels.data()))
         {
-            *error = "failed to write HDR atlas: " + path;
+            SetError(error, "failed to write HDR atlas: %s", path);
             return false;
         }
 
         return true;
     }
 
-    bool WritePreviewPng(const std::string& path, const BakeResult& result, std::string* error)
+    bool WritePreviewPng(const char* path, const BakeResult& result, Error* error)
     {
         std::vector<uint8_t> pixels(result.irradiance.size() * 4);
         for (size_t index = 0; index < result.irradiance.size(); ++index)
@@ -790,17 +790,17 @@ namespace lightbaker
             pixels[index * 4 + 3] = 255;
         }
 
-        if (!stbi_write_png(path.c_str(), static_cast<int>(result.width), static_cast<int>(result.height), 4,
+        if (!stbi_write_png(path, static_cast<int>(result.width), static_cast<int>(result.height), 4,
                             pixels.data(), static_cast<int>(result.width * 4)))
         {
-            *error = "failed to write preview PNG: " + path;
+            SetError(error, "failed to write preview PNG: %s", path);
             return false;
         }
 
         return true;
     }
 
-    bool WriteProbePreviewPng(const std::string& path, const ProbeBakeResult& result, std::string* error)
+    bool WriteProbePreviewPng(const char* path, const ProbeBakeResult& result, Error* error)
     {
         const ProbeBakeOptions& options = result.options;
         const uint32_t scale = std::max(1u, options.preview_scale);
@@ -907,10 +907,10 @@ namespace lightbaker
             }
         }
 
-        if (!stbi_write_png(path.c_str(), static_cast<int>(width), static_cast<int>(height),
+        if (!stbi_write_png(path, static_cast<int>(width), static_cast<int>(height),
                             4, pixels.data(), static_cast<int>(width * 4)))
         {
-            *error = "failed to write probe slice preview: " + path;
+            SetError(error, "failed to write probe slice preview: %s", path);
             return false;
         }
 

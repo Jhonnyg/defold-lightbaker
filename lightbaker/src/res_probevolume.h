@@ -68,8 +68,11 @@ namespace dmLightbaker
 
     };
 
+    // Check the grid, SH order and referenced probe bricks before sampling.
     bool ValidateProbeVolume(const ProbeVolumeResource* resource);
 
+    // Interpolate irradiance at a world position. Check m_Fallback on success
+    // for positions outside the grid or without usable probes. Invalid data fails.
     bool SampleProbeVolume(
         const ProbeVolumeResource* resource,
         const dmVMath::Vector3& world_position,

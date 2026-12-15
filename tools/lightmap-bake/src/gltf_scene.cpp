@@ -23,7 +23,6 @@
 #include <cstring>
 #include <functional>
 #include <limits>
-#include <sstream>
 
 namespace lightbaker
 {
@@ -35,25 +34,31 @@ namespace lightbaker
             return true;
         }
 
-        bool LoadModel(const std::string& path, tinygltf::Model* model, std::string* error)
+    }
+
+    bool LoadGltfModel(const char* path, tinygltf::Model* model, Error* error)
+    {
+        tinygltf::TinyGLTF loader;
+        loader.SetImageLoader(SkipImageData, nullptr);
+        // TinyGLTF requires std::string outputs for both messages.
+        std::string warnings;
+        std::string loader_error;
+        const bool binary = HasSuffix(path, ".glb");
+        const bool loaded = binary
+            ? loader.LoadBinaryFromFile(model, &loader_error, &warnings, path)
+            : loader.LoadASCIIFromFile(model, &loader_error, &warnings, path);
+        if (!loaded)
         {
-            tinygltf::TinyGLTF loader;
-            loader.SetImageLoader(SkipImageData, nullptr);
-            std::string warnings;
-            std::string loader_error;
-            const bool binary = path.size() >= 4 && path.substr(path.size() - 4) == ".glb";
-            const bool loaded = binary
-                ? loader.LoadBinaryFromFile(model, &loader_error, &warnings, path)
-                : loader.LoadASCIIFromFile(model, &loader_error, &warnings, path);
-            if (!loaded)
-            {
-                *error = loader_error.empty() ? "failed to load glTF: " + path : loader_error;
-                return false;
-            }
-            if (!warnings.empty())
-                *error = warnings;
-            return true;
+            SetError(error, "failed to load glTF: %s (%s)", path, loader_error.c_str());
+            return false;
         }
+        if (!warnings.empty())
+            SetError(error, "%s", warnings.c_str());
+        return true;
+    }
+
+    namespace
+    {
 
         size_t ComponentSize(int component_type)
         {
@@ -188,13 +193,6 @@ namespace lightbaker
             return true;
         }
 
-        std::string PrimitiveName(const tinygltf::Node& node, int mesh_index, size_t primitive_index)
-        {
-            std::ostringstream stream;
-            stream << (node.name.empty() ? "node" : node.name)
-                   << "/mesh_" << mesh_index << "/primitive_" << primitive_index;
-            return stream.str();
-        }
     }
 
     Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -212,10 +210,10 @@ namespace lightbaker
         return result;
     }
 
-    Mat4 NodeTransform(const std::vector<double>& matrix,
-                       const std::vector<double>& translation,
-                       const std::vector<double>& rotation,
-                       const std::vector<double>& scale)
+    static Mat4 NodeTransform(const std::vector<double>& matrix,
+                              const std::vector<double>& translation,
+                              const std::vector<double>& rotation,
+                              const std::vector<double>& scale)
     {
         Mat4 result;
         if (matrix.size() == 16)
@@ -283,13 +281,13 @@ namespace lightbaker
         return Normalize((r0 * normal.x + r1 * normal.y + r2 * normal.z) / determinant);
     }
 
-    bool LoadGltfScene(const std::string& path,
+    bool LoadGltfScene(const char* path,
                        Scene* scene,
-                       std::string* error,
+                       Error* error,
                        bool require_lightmap_uv)
     {
         tinygltf::Model model;
-        if (!LoadModel(path, &model, error))
+        if (!LoadGltfModel(path, &model, error))
             return false;
         scene->triangles.clear();
         scene->materials.clear();
@@ -318,7 +316,7 @@ namespace lightbaker
         const int scene_index = model.defaultScene >= 0 ? model.defaultScene : (model.scenes.empty() ? -1 : 0);
         if (scene_index < 0)
         {
-            *error = "glTF has no scene";
+            SetError(error, "glTF has no scene");
             return false;
         }
 
@@ -326,13 +324,13 @@ namespace lightbaker
         visit = [&](int node_index, const Mat4& parent) -> bool {
             if (node_index < 0 || static_cast<size_t>(node_index) >= model.nodes.size())
             {
-                *error = "node index out of range";
+                SetError(error, "node index out of range");
                 return false;
             }
             const tinygltf::Node& node = model.nodes[node_index];
             if (node.skin >= 0)
             {
-                *error = "only static meshes can be baked. Exclude the skinned node: " + node.name;
+                SetError(error, "only static meshes can be baked. Exclude the skinned node: %s", node.name.c_str());
                 return false;
             }
             const Mat4 world = Multiply(parent, NodeTransform(node.matrix, node.translation, node.rotation, node.scale));
@@ -340,7 +338,7 @@ namespace lightbaker
             {
                 if (static_cast<size_t>(node.mesh) >= model.meshes.size())
                 {
-                    *error = "mesh index out of range";
+                    SetError(error, "mesh index out of range");
                     return false;
                 }
                 const tinygltf::Mesh& mesh = model.meshes[node.mesh];
@@ -349,7 +347,7 @@ namespace lightbaker
                     const tinygltf::Primitive& primitive = mesh.primitives[primitive_index];
                     if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1)
                     {
-                        *error = "non-triangle primitive is unsupported: " + PrimitiveName(node, node.mesh, primitive_index);
+                        SetError(error, "non-triangle primitive is unsupported: %s/mesh_%d/primitive_%zu", node.name.c_str(), node.mesh, primitive_index);
                         return false;
                     }
                     const auto position_it = primitive.attributes.find("POSITION");
@@ -358,22 +356,20 @@ namespace lightbaker
                     if (position_it == primitive.attributes.end() ||
                         (require_lightmap_uv && uv_it == primitive.attributes.end()))
                     {
-                        *error = require_lightmap_uv
-                            ? "primitive is missing POSITION or TEXCOORD_1: " +
-                                PrimitiveName(node, node.mesh, primitive_index)
-                            : "primitive is missing POSITION: " +
-                                PrimitiveName(node, node.mesh, primitive_index);
+                        SetError(error, "primitive is missing %s: %s/mesh_%d/primitive_%zu",
+                                 require_lightmap_uv ? "POSITION or TEXCOORD_1" : "POSITION",
+                                 node.name.c_str(), node.mesh, primitive_index);
                         return false;
                     }
                     if (primitive.indices < 0 || static_cast<size_t>(primitive.indices) >= model.accessors.size())
                     {
-                        *error = "non-indexed primitive is unsupported: " + PrimitiveName(node, node.mesh, primitive_index);
+                        SetError(error, "non-indexed primitive is unsupported: %s/mesh_%d/primitive_%zu", node.name.c_str(), node.mesh, primitive_index);
                         return false;
                     }
                     const tinygltf::Accessor& index_accessor = model.accessors[primitive.indices];
                     if (index_accessor.count % 3 != 0)
                     {
-                        *error = "triangle index count is not divisible by three";
+                        SetError(error, "triangle index count is not divisible by three");
                         return false;
                     }
                     for (size_t index = 0; index < index_accessor.count; index += 3)
@@ -381,7 +377,6 @@ namespace lightbaker
                         Triangle triangle;
                         triangle.material = primitive.material >= 0 && static_cast<size_t>(primitive.material) < scene->materials.size()
                             ? static_cast<uint32_t>(primitive.material) : 0;
-                        triangle.source = PrimitiveName(node, node.mesh, primitive_index);
                         const bool has_normals = normal_it != primitive.attributes.end();
                         for (size_t corner = 0; corner < 3; ++corner)
                         {
@@ -395,7 +390,7 @@ namespace lightbaker
                                  !ReadVector(model, uv_it->second, vertex_index, 2, uv)) ||
                                 (has_normals && !ReadVector(model, normal_it->second, vertex_index, 3, normal)))
                             {
-                                *error = "invalid accessor data in " + triangle.source;
+                                SetError(error, "invalid accessor data in mesh %d primitive %zu", node.mesh, primitive_index);
                                 return false;
                             }
                             triangle.position[corner] = TransformPoint(world, {
@@ -449,7 +444,7 @@ namespace lightbaker
         }
         if (scene->triangles.empty())
         {
-            *error = "glTF scene contains no bakeable triangles";
+            SetError(error, "glTF scene contains no bakeable triangles");
             return false;
         }
         scene->bounds_min = bounds_min;

@@ -354,7 +354,7 @@ namespace lightbaker::transfer
     }
 
     bool BakeLighting(const Scene& scene, const Graph& graph, const SceneIntegrator& tracer,
-                      const Rig& rig, Lighting& result, std::string* error)
+                      const Rig& rig, Lighting& result, Error* error)
     {
         uint32_t count = graph.patches.Size();
         result.extent = rig.extent;
@@ -375,7 +375,7 @@ namespace lightbaker::transfer
 
             if (!Pack(fields[i], result.tiles[i]))
             {
-                *error = "Invalid or out-of-range DGI4 lighting at patch " + std::to_string(i);
+                SetError(error, "Invalid or out-of-range DGI4 lighting at patch %u", i);
                 return false;
             }
         }

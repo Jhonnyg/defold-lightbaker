@@ -197,7 +197,7 @@ file(GLOB PROTOBUF_SUPPORT
 if(PROTOBUF_SUPPORT)
     target_link_libraries(lightmap-bake PRIVATE ${PROTOBUF_SUPPORT})
     if(APPLE)
-        target_link_libraries(lightmap-bake PRIVATE "-framework CoreFoundation")
+        target_link_libraries(lightmap-bake PRIVATE "-framework CoreFoundation" "-framework Foundation")
     endif()
     if(MSVC)
         target_compile_options(lightbaker_proto PRIVATE /GR-)

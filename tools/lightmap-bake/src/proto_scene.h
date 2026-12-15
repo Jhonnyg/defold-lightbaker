@@ -1,9 +1,22 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #ifndef LIGHTBAKER_PROTO_SCENE_H
 #define LIGHTBAKER_PROTO_SCENE_H
 
 #include "scene.h"
 
-#include <string>
 #include <vector>
 
 namespace lightbaker
@@ -33,24 +46,33 @@ namespace lightbaker
         uint64_t traced_rays = 0;
     };
 
-    bool LoadBakeScene(const std::string& path,
+    // Read a binary BakeScene and expand its instances, materials and lights
+    // into the world-space inputs for a lightmap bake.
+    bool LoadBakeScene(const char* path,
                        Scene* scene,
                        std::vector<Light>* lights,
                        BakeOptions* options,
-                       std::string* error);
-    bool LoadProbeBakeRequest(const std::string& path,
+                       Error* error);
+
+    // Read a binary or .textproto probe request. On success source_collection
+    // receives a null-terminated resource path for the output and diagnostics.
+    bool LoadProbeBakeRequest(const char* path,
                               Scene* scene,
                               std::vector<Light>* lights,
                               ProbeBakeOptions* options,
-                              std::string* source_collection,
-                              std::string* error);
-    bool WriteProbeVolume(const std::string& path,
+                              ResourcePath* source_collection,
+                              Error* error);
+
+    // Serialize the resolved grid, SH data and diagnostics to a binary probe volume.
+    bool WriteProbeVolume(const char* path,
                           const ProbeBakeResult& result,
-                          const std::string& source_collection,
-                          std::string* error);
-    bool ReadProbeVolumeSummary(const std::string& path,
+                          const char* source_collection,
+                          Error* error);
+
+    // Check the stored grid dimensions and coefficient counts before reporting statistics.
+    bool ReadProbeVolumeSummary(const char* path,
                                 ProbeVolumeSummary* summary,
-                                std::string* error);
+                                Error* error);
 }
 
 #endif

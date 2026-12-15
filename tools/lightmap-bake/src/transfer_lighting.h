@@ -15,6 +15,8 @@
 #ifndef LIGHTBAKER_TRANSFER_LIGHTING_H
 #define LIGHTBAKER_TRANSFER_LIGHTING_H
 
+#include "bake_text.h"
+
 #include "transfer.h"
 #include "integrator.h"
 
@@ -56,13 +58,23 @@ namespace lightbaker::transfer
         bool smooth = true, exposed = false, distant = false;
     };
 
+    // Decode a binary BakeScene and expand geometry. Pass settings to require
+    // an authored request and collect its selected light instances in rig.
     bool Load(const char* path, Geometry* geometry, dmLightbakerDDF::SurfaceGIDesc* settings,
-              Rig& rig, std::string* error);
+              Rig& rig, Error* error);
+
+    // Validate the authored lighting settings and resolve shadow exclusions
+    // against the scene before placing patches.
     bool ConfigureRig(const dmLightbakerDDF::SurfaceGIDesc& settings, const Scene& scene,
-                      Graph& graph, Rig& rig, std::string* error);
-    bool ReadRig(const char* path, const Scene& scene, Graph& graph, Rig& rig, std::string* error);
+                      Graph& graph, Rig& rig, Error* error);
+
+    // Read the optional JSON lighting rig for an exported geometry-only scene.
+    bool ReadRig(const char* path, const Scene& scene, Graph& graph, Rig& rig, Error* error);
+
+    // Trace fixed sky and fixture contributions using the completed graph.
+    // The caller owns the per-patch lighting returned in result.
     bool BakeLighting(const Scene& scene, const Graph& graph, const SceneIntegrator& tracer,
-                      const Rig& rig, Lighting& result, std::string* error);
+                      const Rig& rig, Lighting& result, Error* error);
 }
 
 #endif

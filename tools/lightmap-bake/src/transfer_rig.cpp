@@ -17,6 +17,7 @@
 #include <google/protobuf/struct.pb.h>
 #include <google/protobuf/util/json_util.h>
 #include <fstream>
+#include <dmsdk/dlib/hash.h>
 
 namespace lightbaker::transfer
 {
@@ -27,7 +28,7 @@ namespace lightbaker::transfer
 
         const Value& Get(const Struct& object, const char* field)
         {
-            google::protobuf::Map<std::string, Value>::const_iterator it = object.fields().find(field);
+            auto it = object.fields().find(field);
             return it == object.fields().end() ? Value::default_instance() : it->second;
         }
 
@@ -82,7 +83,7 @@ namespace lightbaker::transfer
 
         bool ReadFixture(const Struct& object, Fixture& f)
         {
-            const std::string& type = Get(object, "type").string_value();
+            const auto& type = Get(object, "type").string_value();
             double group = Number(object, "group");
             float intensity = float(Number(object, "intensity"));
             f.range = float(Number(object, "range"));
@@ -133,9 +134,9 @@ namespace lightbaker::transfer
             return lo < hi && detail.lo[axis] < detail.hi[axis];
         }
 
-        bool RigError(std::string* error, const char* path, const std::string& message)
+        bool RigError(Error* error, const char* path, const char* message)
         {
-            *error = path ? std::string(path) + ": " + message : message;
+            SetError(error, "%s%s%s", path ? path : "", path ? ": " : "", message);
             return false;
         }
 
@@ -161,7 +162,7 @@ namespace lightbaker::transfer
 
     }
 
-    bool ReadRig(const char* path, const Scene& scene, Graph& graph, Rig& rig, std::string* error)
+    bool ReadRig(const char* path, const Scene& scene, Graph& graph, Rig& rig, Error* error)
     {
         std::ifstream input(path, std::ios::binary | std::ios::ate);
         const std::streamoff bytes = input.tellg();
@@ -170,14 +171,17 @@ namespace lightbaker::transfer
             return RigError(error, path, "Expected a lighting JSON file up to 16 MiB");
         }
 
-        std::string text(size_t(bytes), '\0');
-        if (!input.seekg(0).read(text.data(), bytes))
+        dmArray<char> text;
+        text.SetCapacity((uint32_t)bytes + 1);
+        text.SetSize(text.Capacity());
+        text[bytes] = 0;
+        if (!input.seekg(0).read(text.Begin(), bytes))
         {
             return RigError(error, path, "Cannot read rig");
         }
 
         Value value;
-        const bool parsed = google::protobuf::util::JsonStringToMessage(text, &value).ok();
+        const bool parsed = google::protobuf::util::JsonStringToMessage({text.Begin(), size_t(bytes)}, &value).ok();
         if (!parsed || value.kind_case() != Value::kStructValue)
         {
             return RigError(error, path, "Expected a JSON lighting object");
@@ -249,7 +253,8 @@ namespace lightbaker::transfer
             Fixture f = {};
             if (!ReadFixture(light.struct_value(), f))
             {
-                return RigError(error, path, "Invalid point or spot fixture at index " + std::to_string(rig.fixtures.Size()));
+                SetError(error, "%s: Invalid point or spot fixture at index %u", path, rig.fixtures.Size());
+                return false;
             }
 
             rig.fixtures.Push(f);
@@ -270,7 +275,7 @@ namespace lightbaker::transfer
     }
 
     bool ConfigureRig(const dmLightbakerDDF::SurfaceGIDesc& settings, const Scene& scene,
-                      Graph& graph, Rig& rig, std::string* error)
+                      Graph& graph, Rig& rig, Error* error)
     {
         Vec3 color{ settings.sky_red(), settings.sky_green(), settings.sky_blue() };
         rig.sky = color * settings.sky_intensity();
@@ -309,17 +314,18 @@ namespace lightbaker::transfer
 
         rig.excluded.EnsureSize(scene.materials.size());
         std::fill(rig.excluded.Begin(), rig.excluded.End(), 0);
-        for (const std::string& slot : settings.shadow_exclude())
+        for (const auto& slot : settings.shadow_exclude())
         {
             if (slot.empty())
             {
                 return RigError(error, 0, "Expected nonempty shadow_exclude names");
             }
 
+            const uint64_t slot_hash = dmHashString64(slot.c_str());
             bool found = false;
             for (uint32_t i = 0; i < scene.materials.size(); ++i)
             {
-                if (scene.materials[i].slot == slot)
+                if (scene.materials[i].slot_hash == slot_hash)
                 {
                     rig.excluded[i] = 1;
                     found = true;
@@ -328,7 +334,8 @@ namespace lightbaker::transfer
 
             if (!found)
             {
-                return RigError(error, 0, "Unknown shadow_exclude material " + slot);
+                SetError(error, "Unknown shadow_exclude material %s", slot.c_str());
+                return false;
             }
         }
 

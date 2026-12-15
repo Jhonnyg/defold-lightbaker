@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "probe_sh.h"
 
 #include <cmath>
@@ -112,7 +126,7 @@ namespace lightbaker
         };
     }
 
-    bool ProbeSphericalHarmonicsSelfTest(std::string* error)
+    bool ProbeSphericalHarmonicsSelfTest(Error* error)
     {
         ProbeSHCoefficients constant = {};
         const Vec3 constant_radiance = {1.0f, 0.5f, 2.0f};
@@ -130,7 +144,7 @@ namespace lightbaker
                 !Near(value.y, 0.5f, 1.0e-4f) ||
                 !Near(value.z, 2.0f, 2.0e-4f))
             {
-                *error = "normalized L1/L2 SH constant-radiance reference evaluation failed";
+                SetError(error, "normalized L1/L2 SH constant-radiance reference evaluation failed");
                 return false;
             }
         }
@@ -148,7 +162,7 @@ namespace lightbaker
             !Near(negative_x, 0.75f, 1.0e-5f) ||
             !Near(positive_y, 1.0f, 1.0e-5f))
         {
-            *error = "L1 SH world-axis coefficient convention failed";
+            SetError(error, "L1 SH world-axis coefficient convention failed");
             return false;
         }
 
@@ -161,7 +175,7 @@ namespace lightbaker
         if (!Near(positive_z, 2.0f, 1.0e-5f) ||
             !Near(equator, -1.0f, 1.0e-5f))
         {
-            *error = "L2 SH world-axis coefficient convention failed";
+            SetError(error, "L2 SH world-axis coefficient convention failed");
             return false;
         }
         return true;

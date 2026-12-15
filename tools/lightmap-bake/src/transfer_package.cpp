@@ -359,16 +359,22 @@ namespace lightbaker::transfer
         }
 
         // Each stream can be inflated independently by drp/features/gi/package.lua.
-        bool Save(const dmArray<uint32_t>& words, const char* path, std::string* error)
+        bool Save(const dmArray<uint32_t>& words, const char* path, Error* error)
         {
             uint32_t bytes = words.Size() * 4;
             uint32_t prefix[2] = { 0x315a4744, bytes }; // DGZ1
             const uint64_t stamp = dmTime::GetTime();
-            std::string staged = std::string(path) + "." + std::to_string(stamp) + ".tmp";
-            FILE* file = std::fopen(staged.c_str(), "wbx");
+            char staged[sizeof(ResourcePath) + 32];
+            int path_length = snprintf(staged, sizeof(staged), "%s.%llu.tmp", path, (unsigned long long)stamp);
+            if (path_length < 0 || (size_t)path_length >= sizeof(staged))
+            {
+                SetError(error, "Transfer output path too long");
+                return false;
+            }
+            FILE* file = std::fopen(staged, "wbx");
             if (!file)
             {
-                *error = "Cannot open output: " + staged;
+                SetError(error, "Cannot open output: %s", staged);
                 return false;
             }
 
@@ -397,8 +403,8 @@ namespace lightbaker::transfer
 
             if (!ok || ec)
             {
-                std::remove(staged.c_str());
-                *error = std::string("Cannot publish transfer package: ") + path;
+                std::remove(staged);
+                SetError(error, "Cannot publish transfer package: %s", path);
                 return false;
             }
 
@@ -407,13 +413,13 @@ namespace lightbaker::transfer
 
     }
 
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, std::string* error)
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, Error* error)
     {
         const uint32_t count = graph.patches.Size();
         const uint32_t endian = 1;
         if (*reinterpret_cast<const uint8_t*>(&endian) != 1)
         {
-            *error = "Surface transfer requires a little-endian host";
+            SetError(error, "Surface transfer requires a little-endian host");
             return false;
         }
 

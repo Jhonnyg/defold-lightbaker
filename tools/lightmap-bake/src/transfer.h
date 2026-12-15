@@ -68,14 +68,21 @@ namespace lightbaker::transfer
         dmArray<Patch> patches;
         dmHashTable64<uint32_t> lookup;
         dmArray<Vertex> vertices;
+
         // Low 16 bits hold a patch ID, high 16 bits a binary16 weight.
         dmArray<uint32_t> links;
     };
 
+    // Trace static surface links and publish a compressed package. In authored
+    // mode the input request supplies spacing, rays and fixture rules. Otherwise
+    // lighting is an optional rig path and zero spacing selects automatic sizing.
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, std::string* error);
+              const char* lighting, bool authored, Error* error);
     struct Lighting;
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, std::string* error);
+
+    // Stage and publish the graph, including fixed lighting when supplied.
+    // A failed write leaves the previous package in place.
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, Error* error);
 
     // Nonnegative finite input <= 65504. Round once, including subnormals.
     inline uint32_t Half(double value)

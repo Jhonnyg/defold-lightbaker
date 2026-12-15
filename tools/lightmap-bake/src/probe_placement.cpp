@@ -215,7 +215,7 @@ namespace lightbaker
 
     bool ResolveProbeBakeOptions(const ProbeBakeOptions& input,
                                  ProbeBakeOptions* resolved,
-                                 std::string* error)
+                                 Error* error)
     {
         *resolved = input;
         const Vec3 extent = input.bounds_max - input.bounds_min;
@@ -224,7 +224,7 @@ namespace lightbaker
             !Finite(input.bounds_max.y) || !Finite(input.bounds_max.z) ||
             extent.x <= 0.0f || extent.y <= 0.0f || extent.z <= 0.0f)
         {
-            *error = "probe bounds must be finite and have positive extent on every axis";
+            SetError(error, "probe bounds must be finite and have positive extent on every axis");
             return false;
         }
         if (!Finite(input.boundary_margin) || input.boundary_margin < 0.0f ||
@@ -232,7 +232,7 @@ namespace lightbaker
             input.boundary_margin * 2.0f >= extent.y ||
             input.boundary_margin * 2.0f >= extent.z)
         {
-            *error = "probe boundary margin must be finite, non-negative, and smaller than half every axis";
+            SetError(error, "probe boundary margin must be finite, non-negative, and smaller than half every axis");
             return false;
         }
         const bool any_explicit = input.count_x != 0 || input.count_y != 0 || input.count_z != 0;
@@ -241,7 +241,7 @@ namespace lightbaker
         if (!Finite(input.cell_spacing) || input.cell_spacing < 0.0f ||
             any_explicit != all_explicit || uses_spacing == all_explicit)
         {
-            *error = "specify either all three probe grid dimensions or one positive cell spacing";
+            SetError(error, "specify either all three probe grid dimensions or one positive cell spacing");
             return false;
         }
         if (uses_spacing)
@@ -258,7 +258,7 @@ namespace lightbaker
             static_cast<uint64_t>(resolved->count_x) * resolved->count_y >
                 MAX_PROBES / resolved->count_z)
         {
-            *error = "probe grid exceeds 1000000 probes. Increase spacing or reduce the bounds.";
+            SetError(error, "probe grid exceeds 1000000 probes. Increase spacing or reduce the bounds.");
             return false;
         }
         if (!Finite(input.minimum_clearance) || input.minimum_clearance < 0.0f ||
@@ -269,7 +269,7 @@ namespace lightbaker
             (input.relocate_obstructed &&
              (input.relocation_attempts == 0 || input.relocation_attempts > 4096)))
         {
-            *error = "invalid probe classification or relocation settings";
+            SetError(error, "invalid probe classification or relocation settings");
             return false;
         }
         if (input.bounces > 16 || input.repair_iterations > 64 ||
@@ -278,13 +278,13 @@ namespace lightbaker
             !Finite(input.variance_warning_threshold) ||
             input.variance_warning_threshold < 0.0f)
         {
-            *error = "invalid probe bounce, repair, filter, or variance settings";
+            SetError(error, "invalid probe bounce, repair, filter, or variance settings");
             return false;
         }
         const float cell_size = ResolvedCellSize(*resolved);
         if (!(cell_size > 0.0f) || !Finite(cell_size))
         {
-            *error = "resolved probe cell size is invalid";
+            SetError(error, "resolved probe cell size is invalid");
             return false;
         }
         if (resolved->minimum_clearance == 0.0f)
@@ -293,7 +293,7 @@ namespace lightbaker
             resolved->max_relocation_distance = cell_size * 0.45f;
         if (resolved->max_relocation_distance < resolved->minimum_clearance)
         {
-            *error = "maximum probe relocation distance must be at least the minimum clearance";
+            SetError(error, "maximum probe relocation distance must be at least the minimum clearance");
             return false;
         }
         return true;
@@ -303,13 +303,13 @@ namespace lightbaker
                         const SceneIntegrator& integrator,
                         const ProbeBakeOptions& options,
                         std::vector<ProbeSample>* probes,
-                        std::string* error)
+                        Error* error)
     {
         const uint64_t count_64 = static_cast<uint64_t>(options.count_x) *
             options.count_y * options.count_z;
         if (count_64 == 0 || count_64 > MAX_PROBES)
         {
-            *error = "resolved probe grid is empty or too large";
+            SetError(error, "resolved probe grid is empty or too large");
             return false;
         }
         probes->assign(static_cast<size_t>(count_64), ProbeSample{});

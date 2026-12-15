@@ -14,6 +14,10 @@
 
 #include "proto_scene.h"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
+#include <dmsdk/dlib/hash.h>
+#endif
+#include <google/protobuf/io/zero_copy_stream_impl.h>
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
 #include "transfer_lighting.h"
 #include <charconv>
 #endif
@@ -27,7 +31,6 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
-#include <sstream>
 
 namespace lightbaker
 {
@@ -74,7 +77,7 @@ namespace lightbaker
 
         bool HasTag(const dmGameSystemDDF::Data& data, const char* tag)
         {
-            for (const std::string& value : data.tags())
+            for (const auto& value : data.tags())
             {
                 if (value == tag)
                     return true;
@@ -98,16 +101,16 @@ namespace lightbaker
         bool ReadBinding(const dmLightbakerDDF::BakeTextureBinding& source,
                          size_t texture_count,
                          TextureBinding* binding,
-                         std::string* error)
+                         Error* error)
         {
             if (source.texture() >= texture_count)
             {
-                *error = "Bake material references an invalid texture";
+                SetError(error, "Bake material references an invalid texture");
                 return false;
             }
             if (source.uv_transform_size() != 0 && source.uv_transform_size() != 6)
             {
-                *error = "Bake texture UV transform must contain six values";
+                SetError(error, "Bake texture UV transform must contain six values");
                 return false;
             }
             binding->texture = static_cast<int32_t>(source.texture());
@@ -119,7 +122,7 @@ namespace lightbaker
                 {
                     if (!std::isfinite(source.uv_transform(index)))
                     {
-                        *error = "Non-finite texture UV transform";
+                        SetError(error, "Non-finite texture UV transform");
                         return false;
                     }
                     binding->transform[index] = source.uv_transform(index);
@@ -130,12 +133,12 @@ namespace lightbaker
 
         bool ConvertLight(const dmLightbakerDDF::BakeLightInstance& source,
                           Light* light,
-                          std::string* error)
+                          Error* error)
         {
             if (!source.has_light() || !source.light().has_data() ||
                 !source.light().data().has_struct_())
             {
-                *error = "Bake light has no Defold struct payload: " + source.component_path();
+                SetError(error, "Bake light has no Defold struct payload: %s", source.component_path().c_str());
                 return false;
             }
             const dmGameSystemDDF::Data& data = source.light();
@@ -150,12 +153,12 @@ namespace lightbaker
                 light->type = LightType::Spot;
             else
             {
-                *error = "Unsupported Defold light type: " + source.component_path();
+                SetError(error, "Unsupported Defold light type: %s", source.component_path().c_str());
                 return false;
             }
             if (!Color(fields, &light->color) || !Number(fields, "intensity", &light->intensity))
             {
-                *error = "Invalid Defold light color/intensity: " + source.component_path();
+                SetError(error, "Invalid Defold light color/intensity: %s", source.component_path().c_str());
                 return false;
             }
             const Mat4 transform = ReadMatrix(source.world_transform());
@@ -193,11 +196,11 @@ namespace lightbaker
                           Scene* scene,
                           std::vector<Light>* lights,
                           BakeOptions* options,
-                          std::string* error, bool transfer_sampling = false)
+                          Error* error, bool transfer_sampling = false)
     {
         if (source.format_version() != 1 || (options && !source.has_settings()))
         {
-            *error = "Unsupported or incomplete BakeScene";
+            SetError(error, "Unsupported or incomplete BakeScene");
             return false;
         }
 
@@ -221,7 +224,7 @@ namespace lightbaker
                 options->indirect_intensity < 0.0f ||
                 options->indirect_saturation < 0.0f)
             {
-                *error = "BakeScene firefly clamp and indirect controls must be finite and non-negative";
+                SetError(error, "BakeScene firefly clamp and indirect controls must be finite and non-negative");
                 return false;
             }
         }
@@ -237,7 +240,7 @@ namespace lightbaker
                 source_texture.width() > 0x3fffffffu || source_texture.height() > 0x3fffffffu ||
                 expected != source_texture.pixels().size())
             {
-                *error = "Malformed BakeTexture: " + source_texture.resource_path();
+                SetError(error, "Malformed BakeTexture: %s", source_texture.resource_path().c_str());
                 return false;
             }
             Texture texture;
@@ -245,7 +248,6 @@ namespace lightbaker
             texture.height = source_texture.height();
             texture.channels = channels;
             texture.srgb = source_texture.srgb();
-            texture.source = source_texture.resource_path();
             texture.pixels.assign(source_texture.pixels().begin(), source_texture.pixels().end());
             scene->textures.push_back(std::move(texture));
         }
@@ -283,7 +285,7 @@ namespace lightbaker
             {
                 if (source_material.base_color_texture() >= scene->textures.size())
                 {
-                    *error = "Bake material references an invalid base-color texture";
+                    SetError(error, "Bake material references an invalid base-color texture");
                     return false;
                 }
                 material.base_color_texture.texture =
@@ -297,19 +299,23 @@ namespace lightbaker
                 dmLightbakerDDF::ALPHA_MODE_MASK ? AlphaMode::Mask : AlphaMode::Opaque;
             material.alpha_cutoff = source_material.alpha_cutoff();
             material.double_sided = source_material.double_sided();
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
             if (transfer_sampling)
             {
-                // Older exporters used /component:slot:source index. New transfer IDs are slot names.
-                const auto& id = source_material.id();
-                size_t first = id.find(':'), last = id.rfind(':');
-                material.slot = !id.empty() && id[0] == '/' && first < last ? id.substr(first + 1, last - first - 1) : id;
+                // Older exporters used /component:slot:source index. New IDs are slot names.
+                const char* id = source_material.id().c_str();
+                const char* first = strchr(id, ':');
+                const char* last = strrchr(id, ':');
+                material.slot_hash = id[0] == '/' && first && first < last
+                    ? dmHashBuffer64(first + 1, (uint32_t)(last - first - 1)) : dmHashString64(id);
             }
+#endif
             material.metallic_factor = source_material.metallic_factor();
             if (!(material.metallic_factor >= 0 && material.metallic_factor <= 1) ||
                 !(material.alpha_cutoff >= 0 && std::isfinite(material.alpha_cutoff)) ||
                 !std::isfinite(material.base_color.w))
             {
-                *error = "Invalid metallic factor, alpha or alpha cutoff: " + source_material.id();
+                SetError(error, "Invalid metallic factor, alpha or alpha cutoff: %s", source_material.id().c_str());
                 return false;
             }
             if (source_material.has_metallic_binding())
@@ -320,7 +326,7 @@ namespace lightbaker
                 const Texture& map = scene->textures[material.metallic_texture.texture];
                 if (map.channels != 1 || map.srgb)
                 {
-                    *error = "Metallic binding must reference a linear R8 texture: " + source_material.id();
+                    SetError(error, "Metallic binding must reference a linear R8 texture: %s", source_material.id().c_str());
                     return false;
                 }
             }
@@ -334,7 +340,7 @@ namespace lightbaker
         {
             if (instance.mesh_index() >= static_cast<uint32_t>(source.meshes_size()))
             {
-                *error = "BakeMeshInstance references an invalid mesh";
+                SetError(error, "BakeMeshInstance references an invalid mesh");
                 return false;
             }
             const dmLightbakerDDF::BakeMesh& mesh = source.meshes(instance.mesh_index());
@@ -342,7 +348,7 @@ namespace lightbaker
                 (require_lightmap_uv &&
                  mesh.lightmap_uv_size() / 2 < mesh.positions_size() / 3))
             {
-                *error = "Malformed BakeMesh: " + mesh.id();
+                SetError(error, "Malformed BakeMesh: %s", mesh.id().c_str());
                 return false;
             }
             if (mesh.material_index() < static_cast<uint32_t>(scene->materials.size()))
@@ -352,7 +358,7 @@ namespace lightbaker
                     material.emissive_texture.texture >= 0 || material.metallic_texture.texture >= 0;
                 if (needs_uv && mesh.texcoord_0_size() / 2 < mesh.positions_size() / 3)
                 {
-                    *error = "Textured BakeMesh is missing TEXCOORD_0: " + mesh.id();
+                    SetError(error, "Textured BakeMesh is missing TEXCOORD_0: %s", mesh.id().c_str());
                     return false;
                 }
             }
@@ -375,12 +381,11 @@ namespace lightbaker
             {
                 Triangle triangle;
                 triangle.material = mesh.material_index();
-                triangle.source = mesh.id();
                 triangle.casts_shadows = instance.casts_shadows();
                 triangle.receives_lightmap = instance.receives_lightmap();
                 if (triangle.material >= scene->materials.size())
                 {
-                    *error = "BakeMesh references an invalid material: " + mesh.id();
+                    SetError(error, "BakeMesh references an invalid material: %s", mesh.id().c_str());
                     return false;
                 }
                 for (int corner = 0; corner < 3; ++corner)
@@ -388,7 +393,7 @@ namespace lightbaker
                     const uint32_t vertex = mesh.indices(triangle_index + corner);
                     if (vertex >= static_cast<uint32_t>(mesh.positions_size() / 3))
                     {
-                        *error = "BakeMesh index is out of range: " + mesh.id();
+                        SetError(error, "BakeMesh index is out of range: %s", mesh.id().c_str());
                         return false;
                     }
                     Vec3 position = {
@@ -438,7 +443,7 @@ namespace lightbaker
         }
         if (scene->triangles.empty())
         {
-            *error = "BakeScene contains no triangles";
+            SetError(error, "BakeScene contains no triangles");
             return false;
         }
 
@@ -476,29 +481,29 @@ namespace lightbaker
         return true;
     }
 
-    bool LoadBakeScene(const std::string& path,
+    bool LoadBakeScene(const char* path,
                        Scene* scene,
                        std::vector<Light>* lights,
                        BakeOptions* options,
-                       std::string* error)
+                       Error* error)
     {
         std::ifstream input(path, std::ios::binary);
         dmLightbakerDDF::BakeScene source;
         if (!input || !source.ParseFromIstream(&input))
         {
-            *error = "Failed to parse BakeScene protobuf: " + path;
+            SetError(error, "Failed to parse BakeScene protobuf: %s", path);
             return false;
         }
         return ConvertBakeScene(source, true, scene, lights, options, error);
     }
 
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
-    static bool ReadSurfaceLights(const dmLightbakerDDF::BakeScene& source, transfer::Rig& rig, std::string* error)
+    static bool ReadSurfaceLights(const dmLightbakerDDF::BakeScene& source, transfer::Rig& rig, Error* error)
     {
         const auto& settings = source.surface_gi();
         if (settings.format_version() != 1)
         {
-            *error = "Unsupported Surface GI version";
+            SetError(error, "Unsupported Surface GI version");
             return false;
         }
         uint32_t counts[transfer::GROUPS] = {};
@@ -507,7 +512,7 @@ namespace lightbaker
         for (const auto& instance : source.lights())
         {
             auto invalid = [&](const char* reason) {
-                *error = instance.component_path() + ": " + reason;
+                SetError(error, "%s: %s", instance.component_path().c_str(), reason);
                 return false;
             };
             if (!instance.has_surface_rule())
@@ -565,13 +570,13 @@ namespace lightbaker
     }
 
     bool transfer::Load(const char* path, Geometry* geometry, dmLightbakerDDF::SurfaceGIDesc* settings,
-                        Rig& rig, std::string* error)
+                        Rig& rig, Error* error)
     {
         std::ifstream input(path, std::ios::binary);
         dmLightbakerDDF::BakeScene source;
         if (!input || !source.ParseFromIstream(&input))
         {
-            *error = std::string("Cannot parse transfer BakeScene: ") + path;
+            SetError(error, "Cannot parse transfer BakeScene: %s", path);
             return false;
         }
         // Keep the original indices for DRP's vertex fallback. The ray scene
@@ -582,26 +587,26 @@ namespace lightbaker
             if (instance.mesh_index() >= static_cast<uint32_t>(source.meshes_size()) ||
                 (instance.world_transform_size() && instance.world_transform_size() != 16))
             {
-                *error = "Invalid transfer instance: " + instance.component_path();
+                SetError(error, "Invalid transfer instance: %s", instance.component_path().c_str());
                 return false;
             }
             const auto& mesh = source.meshes(instance.mesh_index());
             if (mesh.normals_size() != mesh.positions_size() || !mesh.indices_size())
             {
-                *error = "Surface transfer requires indexed geometry with normals: " + mesh.id();
+                SetError(error, "Surface transfer requires indexed geometry with normals: %s", mesh.id().c_str());
                 return false;
             }
             vertices += mesh.positions_size() / 3;
             indices += mesh.indices_size();
             if (vertices > 12000000 || indices > 36000000)
             {
-                *error = "Transfer geometry exceeds the single-collection limit";
+                SetError(error, "Transfer geometry exceeds the single-collection limit");
                 return false;
             }
         }
         if (source.has_surface_gi() != (settings != nullptr))
         {
-            *error = "Use --bake-surface with a .surfacegirequest or --bake-transfer with a .bakescene";
+            SetError(error, "Use --bake-surface with a .surfacegirequest or --bake-transfer with a .bakescene");
             return false;
         }
         if (settings)
@@ -633,36 +638,33 @@ namespace lightbaker
     }
 #endif
 
-    bool LoadProbeBakeRequest(const std::string& path,
+    bool LoadProbeBakeRequest(const char* path,
                               Scene* scene,
                               std::vector<Light>* lights,
                               ProbeBakeOptions* options,
-                              std::string* source_collection,
-                              std::string* error)
+                              ResourcePath* source_collection,
+                              Error* error)
     {
         std::ifstream input(path, std::ios::binary);
         if (!input)
         {
-            *error = "Failed to open ProbeBakeRequest: " + path;
+            SetError(error, "Failed to open ProbeBakeRequest: %s", path);
             return false;
         }
-        std::ostringstream bytes;
-        bytes << input.rdbuf();
         dmLightbakerDDF::ProbeBakeRequest request;
-        const bool text_format = path.size() >= 10 &&
-            path.compare(path.size() - 10, 10, ".textproto") == 0;
-        const bool parsed = text_format
-            ? google::protobuf::TextFormat::ParseFromString(bytes.str(), &request)
-            : request.ParseFromString(bytes.str());
+        google::protobuf::io::IstreamInputStream stream(&input);
+        const bool parsed = HasSuffix(path, ".textproto")
+            ? google::protobuf::TextFormat::Parse(&stream, &request)
+            : request.ParseFromZeroCopyStream(&stream);
         if (!parsed || !request.IsInitialized() || request.format_version() != 1)
         {
-            *error = "Unsupported or malformed ProbeBakeRequest: " + path;
+            SetError(error, "Unsupported or malformed ProbeBakeRequest: %s", path);
             return false;
         }
         const dmLightbakerDDF::ProbeBakeSettings& settings = request.settings();
         if (settings.bounds_min_size() != 3 || settings.bounds_max_size() != 3)
         {
-            *error = "ProbeBakeRequest bounds must contain exactly three values";
+            SetError(error, "ProbeBakeRequest bounds must contain exactly three values");
             return false;
         }
         for (int component = 0; component < 3; ++component)
@@ -670,7 +672,7 @@ namespace lightbaker
             if (!std::isfinite(settings.bounds_min(component)) ||
                 !std::isfinite(settings.bounds_max(component)))
             {
-                *error = "ProbeBakeRequest bounds must be finite";
+                SetError(error, "ProbeBakeRequest bounds must be finite");
                 return false;
             }
         }
@@ -715,23 +717,29 @@ namespace lightbaker
             !std::isfinite(options->filter_strength) ||
             !std::isfinite(options->variance_warning_threshold))
         {
-            *error = "ProbeBakeRequest floating-point settings must be finite";
+            SetError(error, "ProbeBakeRequest floating-point settings must be finite");
             return false;
         }
-        *source_collection = request.scene().source_collection();
+        const auto& collection = request.scene().source_collection();
+        if (collection.size() >= sizeof(*source_collection))
+        {
+            SetError(error, "Probe source collection path is too long");
+            return false;
+        }
+        memcpy(*source_collection, collection.c_str(), collection.size() + 1);
         return ConvertBakeScene(request.scene(), false, scene, lights, nullptr, error);
     }
 
-    bool WriteProbeVolume(const std::string& path,
+    bool WriteProbeVolume(const char* path,
                           const ProbeBakeResult& result,
-                          const std::string& source_collection,
-                          std::string* error)
+                          const char* source_collection,
+                          Error* error)
     {
         const uint64_t expected_probes = static_cast<uint64_t>(result.options.count_x) *
             result.options.count_y * result.options.count_z;
         if (expected_probes != result.probes.size())
         {
-            *error = "ProbeBakeResult topology is inconsistent";
+            SetError(error, "ProbeBakeResult topology is inconsistent");
             return false;
         }
         dmLightbakerDDF::ProbeVolumeData output;
@@ -811,33 +819,31 @@ namespace lightbaker
                 probe->set_visibility_depth(sample.visibility_depth.data(), sample.visibility_depth.size());
             }
         }
+        char message[256];
         dmLightbakerDDF::ProbeDiagnostic* diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV005_UNIFORM_GRID");
-        diagnostic->set_message(
-            "Placed " + std::to_string(result.probes.size()) +
-            " probes with boundary margin " +
-            std::to_string(result.options.boundary_margin));
+        snprintf(message, sizeof(message), "Placed %zu probes with boundary margin %f",
+                 result.probes.size(), result.options.boundary_margin);
+        diagnostic->set_message(message);
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(
             result.inside_probes > 0 || result.too_close_probes > 0
                 ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
                 : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV006_CLASSIFICATION");
-        diagnostic->set_message(
-            "Classified " + std::to_string(result.inside_probes) +
-            " inside and " + std::to_string(result.too_close_probes) +
-            " too-close probes");
+        snprintf(message, sizeof(message), "Classified %u inside and %u too-close probes",
+                 result.inside_probes, result.too_close_probes);
+        diagnostic->set_message(message);
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(
             result.unrelocatable_probes > 0
                 ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
                 : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV007_RELOCATION");
-        diagnostic->set_message(
-            "Relocated " + std::to_string(result.relocated_probes) +
-            " probes; " + std::to_string(result.failed_relocation_probes) +
-            " had no valid relocation");
+        snprintf(message, sizeof(message), "Relocated %u probes; %u had no valid relocation",
+                 result.relocated_probes, result.failed_relocation_probes);
+        diagnostic->set_message(message);
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV008_DIRECT_IRRADIANCE");
@@ -852,49 +858,47 @@ namespace lightbaker
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV010_INDIRECT_BOUNCES");
-        diagnostic->set_message(
-            "Traced " + std::to_string(result.options.bounces) +
-            " additional diffuse indirect bounces");
+        snprintf(message, sizeof(message), "Traced %u additional diffuse indirect bounces",
+                 result.options.bounces);
+        diagnostic->set_message(message);
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(
             result.unrelocatable_probes > 0
                 ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
                 : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV011_REPAIR_FILTER");
-        diagnostic->set_message(
-            "Repaired " + std::to_string(result.repaired_probes) +
-            " probes and applied " +
-            std::to_string(result.options.filter_iterations) +
-            " geometry-aware filter iterations");
+        snprintf(message, sizeof(message), "Repaired %u probes and applied %u geometry-aware filter iterations",
+                 result.repaired_probes, result.options.filter_iterations);
+        diagnostic->set_message(message);
         diagnostic = output.add_diagnostics();
         diagnostic->set_severity(
             result.high_variance_probes > 0
                 ? dmLightbakerDDF::PROBE_DIAGNOSTIC_WARNING
                 : dmLightbakerDDF::PROBE_DIAGNOSTIC_INFO);
         diagnostic->set_code("PV012_VARIANCE");
-        diagnostic->set_message(
-            std::to_string(result.high_variance_probes) +
-            " probes exceed the sample-variance warning threshold");
+        snprintf(message, sizeof(message), "%u probes exceed the sample-variance warning threshold",
+                 result.high_variance_probes);
+        diagnostic->set_message(message);
 
         std::ofstream stream(path, std::ios::binary);
         if (!stream || !output.SerializeToOstream(&stream) || !stream)
         {
-            *error = "Failed to write ProbeVolumeData: " + path;
+            SetError(error, "Failed to write ProbeVolumeData: %s", path);
             return false;
         }
         return true;
     }
 
-    bool ReadProbeVolumeSummary(const std::string& path,
+    bool ReadProbeVolumeSummary(const char* path,
                                 ProbeVolumeSummary* summary,
-                                std::string* error)
+                                Error* error)
     {
         std::ifstream stream(path, std::ios::binary);
         dmLightbakerDDF::ProbeVolumeData input;
         if (!stream || !input.ParseFromIstream(&stream) || !input.IsInitialized() ||
             input.format_version() != 1)
         {
-            *error = "Unsupported or malformed ProbeVolumeData: " + path;
+            SetError(error, "Unsupported or malformed ProbeVolumeData: %s", path);
             return false;
         }
         constexpr uint64_t MAX_PROBES = 1000000u;
@@ -904,7 +908,7 @@ namespace lightbaker
                 MAX_PROBES / input.grid_z() ||
             (input.sh_order() != 1 && input.sh_order() != 2))
         {
-            *error = "ProbeVolumeData grid or SH order exceeds supported limits: " + path;
+            SetError(error, "ProbeVolumeData grid or SH order exceeds supported limits: %s", path);
             return false;
         }
         const uint64_t expected_probes = static_cast<uint64_t>(input.grid_x()) *
@@ -914,7 +918,7 @@ namespace lightbaker
         if (input.bounds_min_size() != 3 || input.bounds_max_size() != 3 ||
             expected_probes != static_cast<uint64_t>(input.probes_size()))
         {
-            *error = "ProbeVolumeData topology is inconsistent: " + path;
+            SetError(error, "ProbeVolumeData topology is inconsistent: %s", path);
             return false;
         }
         for (const dmLightbakerDDF::ProbeData& probe : input.probes())
@@ -923,7 +927,7 @@ namespace lightbaker
                 probe.relocation_offset_size() != 3 ||
                 static_cast<uint64_t>(probe.sh_coefficients_size()) != coefficients_per_probe)
             {
-                *error = "ProbeVolumeData contains a malformed probe: " + path;
+                SetError(error, "ProbeVolumeData contains a malformed probe: %s", path);
                 return false;
             }
         }

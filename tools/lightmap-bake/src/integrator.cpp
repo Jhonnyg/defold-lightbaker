@@ -316,14 +316,14 @@ namespace lightbaker
 
     bool SceneIntegrator::Build(const Scene& scene,
                                 const std::vector<Light>& lights,
-                                std::string* error)
+                                Error* error)
     {
         m_Impl->scene = &scene;
         m_Impl->lights = &lights;
         m_Impl->device = rtcNewDevice("threads=0");
         if (!m_Impl->device)
         {
-            *error = "Embree failed to create a device";
+            SetError(error, "Embree failed to create a device");
             return false;
         }
         m_Impl->ray_scene = rtcNewScene(m_Impl->device);
@@ -337,7 +337,7 @@ namespace lightbaker
         if (!vertices || !indices)
         {
             rtcReleaseGeometry(geometry);
-            *error = "Embree failed to allocate triangle buffers";
+            SetError(error, "Embree failed to allocate triangle buffers");
             return false;
         }
         for (size_t triangle = 0; triangle < scene.triangles.size(); ++triangle)
@@ -358,7 +358,7 @@ namespace lightbaker
         rtcCommitScene(m_Impl->ray_scene);
         if (rtcGetDeviceError(m_Impl->device) != RTC_ERROR_NONE)
         {
-            *error = "Embree failed while building the triangle acceleration structure";
+            SetError(error, "Embree failed while building the triangle acceleration structure");
             return false;
         }
         return true;

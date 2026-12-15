@@ -15,11 +15,12 @@
 #ifndef LIGHTBAKER_SCENE_H
 #define LIGHTBAKER_SCENE_H
 
+#include "bake_text.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace lightbaker
@@ -59,6 +60,7 @@ namespace lightbaker
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     }
     inline float Length(const Vec3& v) { return std::sqrt(Dot(v, v)); }
+    // The fallback for a degenerate direction is world up.
     inline Vec3 Normalize(const Vec3& v)
     {
         const float length = Length(v);
@@ -72,6 +74,7 @@ namespace lightbaker
             std::clamp(v.z, low, high)
         };
     }
+    // Relative luminance of linear RGB.
     inline float Luminance(const Vec3& v) { return 0.2126f * v.x + 0.7152f * v.y + 0.0722f * v.z; }
 
     struct Mat4
@@ -84,12 +87,13 @@ namespace lightbaker
         };
     };
 
+    // Compose column-major transforms. The right-hand transform applies first.
     Mat4 Multiply(const Mat4& a, const Mat4& b);
-    Mat4 NodeTransform(const std::vector<double>& matrix,
-                       const std::vector<double>& translation,
-                       const std::vector<double>& rotation,
-                       const std::vector<double>& scale);
+
+    // Transform a position, including translation.
     Vec3 TransformPoint(const Mat4& matrix, const Vec3& point);
+
+    // Apply the normal transform without translation.
     Vec3 TransformNormal(const Mat4& matrix, const Vec3& normal);
 
     enum class TextureWrap
@@ -106,7 +110,6 @@ namespace lightbaker
         uint32_t channels = 4;
         bool srgb = true;
         std::vector<uint8_t> pixels;
-        std::string source;
     };
 
     struct TextureBinding
@@ -131,7 +134,7 @@ namespace lightbaker
         TextureBinding base_color_texture;
         TextureBinding emissive_texture;
         TextureBinding metallic_texture;
-        std::string slot;
+        uint64_t slot_hash = 0;
         float metallic_factor = 0.0f;
         AlphaMode alpha_mode = AlphaMode::Opaque;
         float alpha_cutoff = 0.5f;
@@ -145,7 +148,6 @@ namespace lightbaker
         Vec2 texcoord[3];
         Vec2 lightmap_uv[3];
         uint32_t material = 0;
-        std::string source;
         bool receives_lightmap = true;
         bool casts_shadows = true;
     };
@@ -202,7 +204,7 @@ namespace lightbaker
         uint32_t covered_texels = 0;
         uint32_t overlap_texels = 0;
         uint64_t traced_rays = 0;
-        std::string denoiser = "disabled";
+        const char* denoiser = "disabled";
     };
 
     // Host representation shared by the probe baker, protobuf writer, and
@@ -254,6 +256,7 @@ namespace lightbaker
         Vec3 grid_position;
         Vec3 relocation_offset;
         Vec3 preview_irradiance;
+
         // Internal storage always reserves the L2 maximum. Active coefficients
         // are color-major with a fixed nine-float channel stride.
         std::array<float, 27> irradiance_sh = {};

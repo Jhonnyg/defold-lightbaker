@@ -19,7 +19,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace lightbaker
@@ -45,6 +44,7 @@ namespace lightbaker
     struct DirectionalSample
     {
         Vec3 direction;
+
         // Importance-weighted to match a sphere or cosine-hemisphere sample.
         Vec3 radiance;
     };
@@ -58,8 +58,13 @@ namespace lightbaker
     class IntegratorRng
     {
         public:
+        // Seed a repeatable random sequence for one sample or job.
         explicit IntegratorRng(uint32_t seed);
+
+        // Advance the generator and return a 32-bit sample.
         uint32_t Next();
+
+        // Return the next sample in [0, 1).
         float    Uniform();
 
         private:
@@ -78,31 +83,47 @@ namespace lightbaker
         SceneIntegrator(const SceneIntegrator&) = delete;
         SceneIntegrator& operator=(const SceneIntegrator&) = delete;
 
+        // Build the ray scene before tracing. The caller must keep both scene and
+        // lights alive and unchanged while the integrator is in use.
         bool Build(const Scene& scene,
                    const std::vector<Light>& lights,
-                   std::string* error);
+                   Error* error);
 
+        // Evaluate the material at its base UV, including texture transforms and wrapping.
         MaterialSample SampleMaterial(uint32_t material_index, const Vec2& uv) const;
+
+        // Return true if alpha testing discards this material sample.
         bool           IsMasked(uint32_t material_index, const Vec2& uv) const;
 
+        // Find the nearest surviving hit in the ray interval. Disable back-face
+        // culling for two-sided queries such as probe placement.
         bool Intersect(const Vec3& origin,
                        const Vec3& direction,
                        float near_distance,
                        float far_distance,
                        SurfaceHit* hit,
                        bool cull_back_faces = true) const;
+
+        // Return true if a shadow caster blocks this segment after alpha testing.
         bool Occluded(const Vec3& origin,
                       const Vec3& direction,
                       float near_distance,
                       float far_distance) const;
+
+        // Find a surface within maximum_distance world units. Read hit only on success.
         bool ClosestSurface(const Vec3& position,
                             float maximum_distance,
                             SurfaceHit* hit) const;
 
+        // Evaluate visible direct light at a world-space point. Epsilon offsets
+        // shadow rays from the surface. The ray count accumulates across calls.
         Vec3 EvaluateDirect(const Vec3& position,
                             const Vec3& normal,
                             float epsilon,
                             uint64_t* ray_count) const;
+
+        // Follow a ray through up to depth further diffuse bounces. Pass per-job
+        // random state and a ray counter owned by the calling worker.
         Vec3 TraceRadiance(const Vec3& origin,
                            const Vec3& direction,
                            uint32_t depth,
@@ -112,11 +133,15 @@ namespace lightbaker
 
         // Prepare emissive triangle selection once before starting probe workers.
         void PrepareProbeEmitters();
+
         // Both directions contribute to one estimate, but must be projected into SH separately.
         ProbeRadianceSample SampleProbe(const Vec3& position, uint32_t depth, float epsilon,
                                         IntegratorRng* rng, uint64_t* ray_count, bool exclude_direct_emission) const;
 
+        // Sample the cosine-weighted hemisphere about the unit surface normal.
         static Vec3 SampleCosineDirection(const Vec3& normal, IntegratorRng* rng);
+
+        // Sample a direction uniformly over the unit sphere.
         static Vec3 SampleSphereDirection(IntegratorRng* rng);
 
         private:
