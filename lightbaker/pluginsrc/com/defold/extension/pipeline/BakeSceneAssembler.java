@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 package com.defold.extension.pipeline;
 
 import java.nio.ByteBuffer;
@@ -153,12 +167,24 @@ public final class BakeSceneAssembler {
             ProbeVolumeDesc descriptor,
             SceneDiscovery.Result discovery,
             List<ModelExtractor.ModelData> models) throws CompileExceptionError {
+        return assembleSurfaceScene(project, owner, descriptor.getCollection(),
+                descriptor.getShadowExcludeComponentPathsList(), discovery, models, false);
+    }
+
+    static BakeScene assembleSurfaceScene(
+            Project project,
+            IResource owner,
+            String collection,
+            List<String> shadowExcludePaths,
+            SceneDiscovery.Result discovery,
+            List<ModelExtractor.ModelData> models,
+            boolean transfer) throws CompileExceptionError {
         if (models.isEmpty()) {
-            throw error(owner, "Probe volume contains no included contributor models");
+            throw error(owner, "Bake scene contains no included contributor models");
         }
         BakeScene.Builder scene = BakeScene.newBuilder()
                 .setFormatVersion(1)
-                .setSourceCollection(descriptor.getCollection());
+                .setSourceCollection(collection);
         TextureExtractor.Table textures = new TextureExtractor.Table(project, owner);
         for (SceneDiscovery.LightInstance light : discovery.getLights()) {
             scene.addLights(BakeLightInstance.newBuilder()
@@ -167,7 +193,7 @@ public final class BakeSceneAssembler {
                     .setLight(light.getLight()));
         }
         List<Pattern> shadowExcludes = SceneDiscovery.compilePatterns(
-                descriptor.getShadowExcludeComponentPathsList(), "shadow_exclude_component_paths", owner);
+                shadowExcludePaths, "shadow_exclude_component_paths", owner);
         for (ModelExtractor.ModelData model : models) {
             boolean castsShadows = !SceneDiscovery.matchesAny(shadowExcludes, model.getComponentPath());
             int materialBase = scene.getMaterialsCount();
@@ -180,10 +206,13 @@ public final class BakeSceneAssembler {
                     output.setBaseColorTexture(baseColor.getTexture());
                     output.setBaseColorBinding(baseColor);
                 }
-                BakeTextureBinding emissive = textures.add(
-                        model, material.getEmissiveTexture());
-                if (emissive != null) {
-                    output.setEmissiveBinding(emissive);
+                if (transfer) {
+                    addTransferMaterial(owner, model, material, textures, output);
+                } else {
+                    BakeTextureBinding emissive = textures.add(model, material.getEmissiveTexture());
+                    if (emissive != null) {
+                        output.setEmissiveBinding(emissive);
+                    }
                 }
                 scene.addMaterials(output.build());
             }
@@ -217,6 +246,36 @@ public final class BakeSceneAssembler {
         }
         scene.addAllTextures(textures.getTextures());
         return scene.build();
+    }
+
+    private static void addTransferMaterial(
+            IResource owner, ModelExtractor.ModelData model, ModelExtractor.MaterialData slot,
+            TextureExtractor.Table textures, BakeMaterial.Builder output) throws CompileExceptionError {
+        // Preserve the authored slot for fixed-light shadow exclusions.
+        output.setId(slot.getSlot());
+        String path = slot.getBaseColorTexture().getComponentMaterial();
+        com.dynamo.render.proto.Material.MaterialDesc shader = textures.material(path);
+        if (shader != null && shader.getTagsList().contains("drp_cluster_mask")) {
+            output.setAlphaMode(com.defold.lightbaker.proto.LightbakerDDF.AlphaMode.ALPHA_MODE_MASK);
+        }
+        int index = slot.getSourceIndex();
+        if (index < 0 || index >= model.getMeshSet().getMaterialsCount()) {
+            return;
+        }
+        Rig.Material imported = model.getMeshSet().getMaterials(index);
+        if (!imported.hasPbrMetallicRoughness()) {
+            return;
+        }
+        Rig.PbrMetallicRoughness pbr = imported.getPbrMetallicRoughness();
+        output.setMetallicFactor(pbr.getMetallicFactor());
+        if (pbr.getMetallicFactor() > 0) {
+            BakeTextureBinding binding = textures.addMetallic(ModelExtractor.metallicTexture(model, slot.getSlot()));
+            if (binding != null) {
+                output.setMetallicBinding(binding);
+            } else if (pbr.getMetallicRoughnessTexture().hasTexture()) {
+                throw error(owner, "Bind the metallic-roughness map to the model component for " + output.getId());
+            }
+        }
     }
 
     private static Result.Atlas assembleAtlas(

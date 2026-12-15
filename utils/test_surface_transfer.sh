@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Build the Bob plugin and host first. Only the test fixture is written to the temporary project.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+tool="${1:?Pass the path to the lightmap-bake executable}"
+bob="${BOB:-${DYNAMO_HOME:?Set DYNAMO_HOME or BOB}/share/java/bob.jar}"
+project="$(mktemp -d "${TMPDIR:-/tmp}/lightbaker-transfer.XXXXXXXX")"
+trap 'rm -rf "$project"' EXIT
+mkdir -p "$project/lightbaker/plugins/share"
+cp "$root/lightbaker/ext.manifest" "$project/lightbaker/"
+cp "$root/lightbaker/plugins/share/pluginLightbakerExt.jar" "$project/lightbaker/plugins/share/"
+cp "$root/fixtures/minimal/minimal.gltf" "$project/room.gltf"
+printf '[project]\ntitle = Transfer test\n' > "$project/game.project"
+printf 'mesh: "/room.gltf"\n' > "$project/room.model"
+cat > "$project/room.collection" <<'SCENE'
+name: "transfer"
+embedded_instances {
+  id: "room"
+  data: "components { id: \"model\" component: \"/room.model\" }"
+}
+SCENE
+printf '/room.collection\n' > "$project/room.transferscene"
+java -jar "$bob" --root "$project" --build-input /room.transferscene build
+scene="$project/build/default/room.bakescene"
+"$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.3
+"$tool" --bake-transfer "$scene" --output "$project/b.giz" --spacing 0.3
+cmp "$project/a.giz" "$project/b.giz"
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/a.giz"
+# A failed bake must retain the previous valid output.
+if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.000001; then exit 1; fi
+if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --rays 3; then exit 1; fi
+cmp "$project/a.giz" "$project/b.giz"
+
+# A metal map on the red wall and a fully transparent mask on the green wall.
+verifier="$root/utils/pipeline_plugin/TransferPackageVerifier.java"
+java "$verifier" --fixture "$project"
+sed -e 's/"metallicFactor": 0,/"metallicFactor": 0.5,/' \
+    -e 's/"name": "GreenWall",/"name": "GreenWall", "alphaMode": "MASK",/' \
+    "$root/fixtures/minimal/minimal.gltf" > "$project/room.gltf"
+cat >> "$project/room.model" <<'MODEL'
+materials {
+  name: "RedWall"
+  material: ""
+  textures { sampler: "PbrMetallicRoughness_metallicRoughnessTexture" texture: "/metal.png" }
+}
+materials {
+  name: "GreenWall"
+  material: ""
+  textures { sampler: "PbrMetallicRoughness_baseColorTexture" texture: "/hole.png" }
+}
+MODEL
+java -jar "$bob" --root "$project" --build-input /room.transferscene build
+"$tool" --bake-transfer "$scene" --output "$project/materials.giz" --spacing 0.3 | tee "$project/result"
+grep -Eq '[1-9][0-9]* without opaque samples' "$project/result"
+java "$verifier" "$project/materials.giz" --materials
+
+# Isolate each field with primary colors. Any mixing in storage or lookup
+# will produce energy in a channel the verifier expects to be zero.
+cat > "$project/rig.json" <<'RIG'
+{
+  "contact_range": 1,
+  "sky": [0.2,0,0],
+  "lights": [
+    {"group":1,"type":"point","color":[0,1,0],"position":[0,2,-2],"range":7,"intensity":6},
+    {"group":2,"type":"spot","color":[0,0,1],"position":[0,3,-2],"direction":[0,-1,0],
+     "angle":0.8,"penumbra":0.2,"range":6,"intensity":8}
+  ]
+}
+RIG
+bake_rig() {
+    "$tool" --bake-transfer "$scene" --output "$project/groups.giz" --spacing 0.3 --lighting "$1"
+}
+printf '{}\n' > "$project/contact.json"
+bake_rig "$project/contact.json"
+java "$verifier" "$project/groups.giz" --contact
+bake_rig "$project/rig.json"
+java "$verifier" "$project/groups.giz" --groups
+sed '1a\
+  "detail":{"min":[-1,0,-3],"max":[1,2,-1],"spacing":0.15},\
+  "fixed_rays":64,"exposed_receivers":true,"distant_bounce":true,\
+  "shadow_exclude":["RedWall"],"falloff":"hard",
+' "$project/rig.json" > "$project/fixed.json"
+bake_rig "$project/fixed.json"
+java "$verifier" "$project/groups.giz" --groups
+cp "$project/groups.giz" "$project/good.giz"
+bake_rig "$project/fixed.json"
+cmp "$project/good.giz" "$project/groups.giz"
+for bad in '{"fixed_rays":3}' '{"distant_bounce":true}' '{"sky":[0,-1,1]}' \
+           '{"shadow_exclude":["missing"]}' '{"lights":[{"group":3}]}' \
+           '{"detail":{"min":[0,0,0],"max":[1,2,3],"spacing":2}}' \
+           '{"sky":[1e10,0,0]}' 'null' '{'; do
+    printf '%s\n' "$bad" > "$project/bad.json"
+    if bake_rig "$project/bad.json"; then exit 1; fi
+    cmp "$project/good.giz" "$project/groups.giz"
+done
+
+# Exercise the authored path with a nested, scaled point light, a rotated
+# spotlight and two instances of the same prototype excluded from the bake.
+mkdir -p "$project/gi"
+cat > "$project/green.point_light" <<'LIGHT'
+data { struct {
+  fields { key: "color" value { list { values { number: 0 } values { number: 1 } values { number: 0 } } } }
+  fields { key: "intensity" value { number: 6 } }
+  fields { key: "range" value { number: 3.5 } }
+} }
+LIGHT
+cat > "$project/blue.spot_light" <<'LIGHT'
+data { struct {
+  fields { key: "color" value { list { values { number: 0 } values { number: 0 } values { number: 1 } } } }
+  fields { key: "intensity" value { number: 8 } }
+  fields { key: "range" value { number: 6 } }
+  fields { key: "inner_cone_angle" value { number: 60 } }
+  fields { key: "outer_cone_angle" value { number: 90 } }
+} }
+LIGHT
+cat > "$project/fixtures.collection" <<'COLLECTION'
+name: "fixtures"
+embedded_instances { id: "green" data: "components { id: \"light\" component: \"/green.point_light\" }"
+  position { y: 2 } scale3 { x: 2 y: 2 z: 2 } }
+embedded_instances { id: "blue" data: "components { id: \"light\" component: \"/blue.spot_light\" }"
+  position { y: 3 } rotation { x: -0.70710678 w: 0.70710678 } }
+embedded_instances { id: "live" data: "components { id: \"light\" component: \"/green.point_light\" }"
+  position { y: 1 } }
+embedded_instances { id: "off" data: "components { id: \"light\" component: \"/green.point_light\" }"
+  position { y: 1 } }
+COLLECTION
+echo 'collection_instances { id: "rig" collection: "/fixtures.collection" position { z: -2 } }' >> "$project/room.collection"
+desc="$project/gi/test.surfacegi"
+cat > "$desc" <<'PROFILE'
+format_version: 1
+collection: "/room.collection"
+spacing: 0.3
+transfer_rays: 512
+fixed_rays: 0
+contact_range: 1
+sky_red: 0.1
+sky_intensity: 2
+include_component_paths: "/room#model"
+lights { component: "/rig/green#*" group: 1 }
+lights { component: "/rig/blue#light" group: 2 mode: SURFACE_LIGHT_STATIC }
+lights { component: "/rig/live#light" mode: SURFACE_LIGHT_DYNAMIC }
+lights { component: "/rig/off#light" mode: SURFACE_LIGHT_DISABLED }
+PROFILE
+request="$project/build/default/gi/test.surfacegirequest"
+authored="$project/gi/test.giz"
+export_surface() {
+    java -jar "$bob" --root "$project" --build-input /gi/test.surfacegi build
+}
+bake_surface() {
+    "$tool" --bake-surface "$request" --output "$authored"
+}
+export_surface
+test ! -f "$authored"
+bake_surface | tee "$project/report"
+grep -q 'Base=0, A=1, B=1 (0 bounce only), 1 dynamic, 1 disabled' "$project/report"
+java "$verifier" "$authored" --groups
+# The point fixture is shared. Explicitly omitting the other instances must
+# produce exactly the same package as removing them from the scene.
+cp "$authored" "$project/static.giz"
+cp "$desc" "$project/valid"
+sed '/id: "live"/,$d' "$project/fixtures.collection" > "$project/no-extras"
+mv "$project/no-extras" "$project/fixtures.collection"
+sed '/SURFACE_LIGHT_DYNAMIC/d; /SURFACE_LIGHT_DISABLED/d' "$project/valid" > "$desc"
+export_surface
+bake_surface
+cmp "$project/static.giz" "$authored"
+# Mixed lights must still send bounce through both transport paths.
+cp "$desc" "$project/valid"
+for rays in 0 64; do
+    sed -e 's/SURFACE_LIGHT_STATIC/SURFACE_LIGHT_MIXED/' -e "s/fixed_rays: 0/fixed_rays: $rays/" "$project/valid" > "$desc"
+    export_surface
+    bake_surface
+    java "$verifier" "$authored" --mixed
+done
+# Bad rules or host options must leave the published package usable.
+cp "$authored" "$project/previous.giz"
+for rule in 'component: "/missing#light"' 'component: "/rig/*#light"' 'component: "/rig/blue#*" group: 3'; do
+    cp "$project/valid" "$desc"
+    echo "lights { $rule }" >> "$desc"
+    if export_surface; then exit 1; fi
+done
+sed 's/fixed_rays: 0/fixed_rays: 3/' "$project/valid" > "$desc"
+export_surface
+if bake_surface; then exit 1; fi
+if "$tool" --bake-surface "$scene" --output "$authored"; then exit 1; fi
+cmp "$project/previous.giz" "$authored"

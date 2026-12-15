@@ -1,8 +1,23 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 syntax = "proto2";
 
 package dmLightbakerDDF;
 
 import "gamesys/data_ddf.proto";
+import "ddf/ddf_extensions.proto";
 
 option java_package = "com.defold.lightbaker.proto";
 option java_outer_classname = "LightbakerDDF";
@@ -33,6 +48,8 @@ enum TextureFormat
 {
     TEXTURE_FORMAT_RGB8 = 0;
     TEXTURE_FORMAT_RGBA8 = 1;
+    // One linear component, used for the unpacked metallic channel.
+    TEXTURE_FORMAT_R8 = 2;
 }
 
 // Uncompressed, tightly packed, top-left-origin pixels. Keeping the interchange
@@ -100,6 +117,11 @@ message BakeMaterial
     // for older consumers; new consumers should prefer this binding.
     optional BakeTextureBinding base_color_binding = 9;
     optional BakeTextureBinding emissive_binding = 10;
+
+    // Surface transfer uses diffuse reflectance = base * (1 - metallic).
+    // The texture contains the linear blue channel of the glTF MR map.
+    optional float metallic_factor = 11 [default = 0.0];
+    optional BakeTextureBinding metallic_binding = 12;
 }
 
 // A single indexed triangle primitive using one material. Splitting model
@@ -144,6 +166,55 @@ message BakeMeshInstance
     repeated float lightmap_scale_offset = 6 [packed = true];
 }
 
+enum SurfaceLightMode
+{
+    SURFACE_LIGHT_DYNAMIC = 0;
+    SURFACE_LIGHT_STATIC = 1;
+    SURFACE_LIGHT_MIXED = 2;
+    SURFACE_LIGHT_DISABLED = 3;
+}
+
+message SurfaceLightRule
+{
+    required string component = 1;
+    optional SurfaceLightMode mode = 2 [default = SURFACE_LIGHT_STATIC];
+    optional uint32 group = 3 [default = 0];
+    optional float near_clip = 4 [default = 0.01];
+}
+
+// Authoring resource. Only explicitly selected fixtures contribute to a bake.
+message SurfaceGIDesc
+{
+    required uint32 format_version = 1;
+    required string collection = 2 [(resource) = true];
+    optional float spacing = 3 [default = 0];
+    optional uint32 transfer_rays = 4 [default = 512];
+    optional uint32 fixed_rays = 5 [default = 256];
+    optional float contact_range = 6 [default = 4];
+    optional float sky_red = 7 [default = 0];
+    optional float sky_green = 8 [default = 0];
+    optional float sky_blue = 9 [default = 0];
+    optional float sky_intensity = 10 [default = 1];
+    optional bool smooth_falloff = 11 [default = true];
+    optional bool exposed_receivers = 12 [default = false];
+    optional bool distant_bounce = 13 [default = false];
+    optional string base_name = 14 [default = "Base"];
+    optional string group_a_name = 15 [default = "A"];
+    optional string group_b_name = 16 [default = "B"];
+    repeated SurfaceLightRule lights = 17;
+    repeated string include_component_paths = 18;
+    repeated string exclude_component_paths = 19;
+    repeated string shadow_exclude = 20;
+    // Zero disables the local fine grid.
+    optional double detail_spacing = 21 [default = 0];
+    optional float min_x = 22 [default = -1];
+    optional float min_y = 23 [default = -1];
+    optional float min_z = 24 [default = -1];
+    optional float max_x = 25 [default = 1];
+    optional float max_y = 26 [default = 1];
+    optional float max_z = 27 [default = 1];
+}
+
 message BakeLightInstance
 {
     // The light component instance, not merely the shared light resource path.
@@ -158,6 +229,8 @@ message BakeLightInstance
     // directional, spot, or ambient light and its struct contains the existing
     // engine light properties. Do not introduce a second light representation.
     required dmGameSystemDDF.Data light = 3;
+    // Resolved by Bob against the instance address, even for shared resources.
+    optional uint32 surface_rule = 4;
 }
 
 // Backend-neutral input to the lightmap baker.
@@ -184,6 +257,7 @@ message BakeScene
     repeated BakeMesh meshes = 6;
     repeated BakeMeshInstance mesh_instances = 7;
     repeated BakeLightInstance lights = 8;
+    optional SurfaceGIDesc surface_gi = 9;
 }
 
 // Settings specific to a regular irradiance-probe lattice. BakeScene.settings

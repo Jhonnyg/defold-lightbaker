@@ -1,5 +1,16 @@
-;; Copyright 2026 The Defold Foundation
-;; Licensed under the Defold License version 1.0.
+;; Copyright 2020-2026 The Defold Foundation
+;; Copyright 2014-2020 King
+;; Copyright 2009-2014 Ragnar Svensson, Christian Murray
+;; Licensed under the Defold License version 1.0 (the "License"); you may not use
+;; this file except in compliance with the License.
+;;
+;; You may obtain a copy of the License, together with FAQs at
+;; https://www.defold.com/license
+;;
+;; Unless required by applicable law or agreed to in writing, software distributed
+;; under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+;; CONDITIONS OF ANY KIND, either express or implied. See the License for the
+;; specific language governing permissions and limitations under the License.
 
 (ns editor.lightbaker
   (:require [clojure.java.io :as io]
@@ -10,7 +21,6 @@
             [editor.geom :as geom]
             [editor.gl :as gl]
             [editor.gl.pass :as pass]
-            [editor.gl.shader :as shader]
             [editor.gl.vertex :as legacy-vtx]
             [editor.gl.vertex2 :as vtx]
             [editor.localization :as localization]
@@ -19,11 +29,12 @@
             [editor.resource :as resource]
             [editor.resource-node :as resource-node]
             [editor.scene-shapes :as scene-shapes]
+            [editor.shaders :as shaders]
             [editor.types :as types]
             [editor.util :as util]
             [editor.workspace :as workspace]
             [util.defonce :as defonce])
-  (:import [com.jogamp.opengl GL2]
+  (:import [com.jogamp.opengl GL3]
            [java.io File]
            [java.nio.file Files]
            [javax.vecmath Point3d]))
@@ -278,7 +289,7 @@
 (g/defnk produce-save-value [pb]
   (protobuf/clear-defaults @lightmap-desc-cls pb))
 
-(defn- load-lightmap [_project self _resource pb-map-without-defaults]
+(defn- load-lightmap [_load-opts {self :node-id pb-map-without-defaults :source-value}]
   (g/set-property self :pb
                   (protobuf/inject-defaults
                     @lightmap-desc-cls
@@ -634,7 +645,9 @@
   resource/Resource
   (children [_] nil)
   (ext [_] (resource/ext source))
-  (resource-type [_] (assoc (resource/resource-type source) :build-ext build-ext))
+  (lookup-resource-type [_ editable->type-ext->resource-type]
+    (assoc (resource/lookup-resource-type source editable->type-ext->resource-type)
+           :build-ext build-ext))
   (source-type [_] (resource/source-type source))
   (exists? [_] true)
   (read-only? [_] true)
@@ -808,24 +821,6 @@
   (vec3 position)
   (vec4 color))
 
-(shader/defshader probe-sphere-vertex-shader
-  (attribute vec4 position)
-  (attribute vec4 color)
-  (varying vec4 var_color)
-  (defn void main []
-    (setq gl_Position (* gl_ModelViewProjectionMatrix position))
-    (setq var_color color)))
-
-(shader/defshader probe-sphere-fragment-shader
-  (varying vec4 var_color)
-  (defn void main []
-    (setq gl_FragColor var_color)))
-
-(def ^:private probe-sphere-shader
-  (shader/make-shader ::probe-sphere-shader
-                      probe-sphere-vertex-shader
-                      probe-sphere-fragment-shader))
-
 (def ^:private probe-sphere-unit-vertices
   (vec (mapcat identity (geom/unit-sphere-pos-nrm 8 12))))
 
@@ -978,7 +973,7 @@
                   :passes [pass/outline]
                   :user-data {:color color
                               :point-size (double point-size)
-                              :geometry {:primitive-type GL2/GL_POINTS
+                              :geometry {:primitive-type GL3/GL_POINTS
                                          :vbuf (position-vbuf positions)}}}}))
 
 (defn- append-probe-sphere!
@@ -1004,17 +999,17 @@
               (->probe-sphere-vtx vertex-count)
               samples))))
 
-(defn- render-probe-spheres [^GL2 gl render-args renderables _renderable-count]
+(defn- render-probe-spheres [^GL3 gl render-args renderables _renderable-count]
   (doseq [renderable renderables
           :let [sphere-vbuf (get-in renderable [:user-data :vbuf])]
           :when sphere-vbuf]
     (let [request-id (System/identityHashCode sphere-vbuf)
-          vertex-binding (legacy-vtx/use-with request-id sphere-vbuf probe-sphere-shader)]
-      (gl/with-gl-bindings gl render-args [probe-sphere-shader vertex-binding]
-        (gl/gl-enable gl GL2/GL_CULL_FACE)
-        (gl/gl-cull-face gl GL2/GL_BACK)
-        (gl/gl-draw-arrays gl GL2/GL_TRIANGLES 0 (count sphere-vbuf))
-        (gl/gl-disable gl GL2/GL_CULL_FACE)))))
+          vertex-binding (legacy-vtx/use-with request-id sphere-vbuf shaders/basic-color-local-space)]
+      (gl/with-gl-bindings gl render-args [shaders/basic-color-local-space vertex-binding]
+        (gl/gl-enable gl GL3/GL_CULL_FACE)
+        (gl/gl-cull-face gl GL3/GL_BACK)
+        (gl/gl-draw-arrays gl GL3/GL_TRIANGLES 0 (count sphere-vbuf))
+        (gl/gl-disable gl GL3/GL_CULL_FACE)))))
 
 (defn- probe-glyph-base-radius [{:keys [bounds-min bounds-max spacing]}]
   (let [positive-spacing (filter pos? (map double spacing))
@@ -1132,7 +1127,7 @@
                     :tags #{:probe-volume :gizmo :outline}
                     :passes [pass/outline]
                     :user-data {:color (probe-state-colors :relocated)
-                                :geometry {:primitive-type GL2/GL_LINES
+                                :geometry {:primitive-type GL3/GL_LINES
                                            :vbuf (line-vbuf points)}}}})))
 
 (defn- receiver-position [pb grid-info]
@@ -1205,7 +1200,7 @@
                                     :tags #{:probe-volume :gizmo :outline}
                                     :passes [pass/outline]
                                     :user-data {:color [0.35 0.65 1.0 0.65]
-                                               :geometry {:primitive-type GL2/GL_LINES
+                                               :geometry {:primitive-type GL3/GL_LINES
                                                            :vbuf (line-vbuf lines)}}}}])
                    (when irradiance-scene [irradiance-scene])
                    diagnostic-scenes))}))
@@ -1239,7 +1234,7 @@
   (output build-targets g/Any produce-probe-build-targets)
   (output scene g/Any produce-probe-scene))
 
-(defn- load-probe-volume [_project self owner-resource pb-map-without-defaults]
+(defn- load-probe-volume [_load-opts {self :node-id owner-resource :resource pb-map-without-defaults :source-value}]
   (let [report-path
         (string/replace (resource/proj-path owner-resource) #"\.probevolume$" "_probe_report.json")
 

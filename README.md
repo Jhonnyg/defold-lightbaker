@@ -5,6 +5,9 @@ import static GLB geometry, create or validate one `TEXCOORD_1` atlas, bake
 direct and indirect diffuse lighting on the CPU, and display the result in the
 sample Defold material.
 
+For collection-based GI in the Defold Render Pipeline, see
+[Surface GI authoring and native baking](tools/lightmap-bake/SURFACE_TRANSFER.md).
+
 ## Build and test
 
 The host tool fetches pinned tinygltf, xatlas, and Embree sources plus the

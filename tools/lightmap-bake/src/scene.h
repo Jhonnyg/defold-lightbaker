@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #ifndef LIGHTBAKER_SCENE_H
 #define LIGHTBAKER_SCENE_H
 
@@ -98,6 +112,7 @@ namespace lightbaker
     struct TextureBinding
     {
         int32_t texture = -1;
+        bool nearest = false;
         TextureWrap wrap_u = TextureWrap::Repeat;
         TextureWrap wrap_v = TextureWrap::Repeat;
         float transform[6] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
@@ -115,6 +130,9 @@ namespace lightbaker
         Vec3 emissive = {0.0f, 0.0f, 0.0f};
         TextureBinding base_color_texture;
         TextureBinding emissive_texture;
+        TextureBinding metallic_texture;
+        std::string slot;
+        float metallic_factor = 0.0f;
         AlphaMode alpha_mode = AlphaMode::Opaque;
         float alpha_cutoff = 0.5f;
         bool double_sided = false;

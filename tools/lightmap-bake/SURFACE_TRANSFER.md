@@ -1,0 +1,97 @@
+# Native surface transfer
+
+This workflow bakes static Defold collections, including textured models and alpha cutouts. Bob exports the authored collection to the existing BakeScene protobuf. The C++ host tool builds one diffuse bounce with Embree and writes a DGI2 or DGI4 package for the DRP surface transfer renderer. Lights can change at runtime. There is no lightmap UV or probe volume requirement.
+
+## Bake in the Defold editor
+
+Build the host with `DYNAMO_HOME` set and `./utils/build_host_tool.sh` in the Lightbaker checkout. Install the extension with its matching host executable and pipeline jar. Fetch the game project's libraries before baking.
+
+1. Create a **Surface GI** resource, or open [minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi). Choose the collection containing the static models and fixed lights. Leave Include Models empty to include all models, or filter by component address. Exclude moving actors.
+2. Set the patch spacing (zero for automatic), sky, and light rules. Transfer Rays controls sampling quality. Every patch retains up to 128 links.
+3. Right-click the `.surfacegi` file in Assets and select **Bake Surface GI**. This saves the project and starts a local bake. Check the console for counts and errors. A successful bake publishes a sibling `.giz` file. Failure leaves the previous package intact.
+4. Include the package path in `project.custom_resources` and set `drp.gi_path` to that path with `drp.gi_surface=1` and `drp.gi_enabled=1` in the DRP project. Rebake explicitly after changing contributors or settings. Ordinary builds do not rebake or check freshness.
+
+Light rules use addresses like `/rig/lamp#light`. A single `*` stays within a path segment and `**` spans nested instances. Overlapping rules and rules matching nothing fail the bake. Only point and spot lights can be baked. Group 0 includes the sky. Groups 1 and 2 correspond to DRP's adjustable A and B gains. Names are editor labels.
+
+| Mode | Baked contribution | Runtime responsibility |
+| --- | --- | --- |
+| Static | Direct and bounce | Keep these fixtures out of the live light list. |
+| Mixed | Bounce only | Supply direct lighting and exclude the same light from live bounce. |
+| Dynamic or unmatched | None | Supply live lighting. |
+| Disabled | None | Disable the component separately in the game. |
+
+These settings only affect the bake. DRP can inject bounce from live lights automatically. To avoid double counting, use a bake collection that references the static scene and adds a separate static light rig. Load the static scene alone at runtime. Use mixed lights only if your runtime can provide direct lighting independently.
+
+For CI, invoke the same local bake from the project root. It uses cached dependencies and does not request an engine build. On Windows use `;` between classpath entries.
+
+```sh
+java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    com.defold.extension.pipeline.SurfaceGIBake . /fixtures/minimal/minimal.surfacegi
+```
+
+## Export a transfer scene separately
+
+Install the Lightbaker extension in the project with its matching pipeline plugin and host executable. Put one project resource path in a text file named `level.transferscene`, for example `/main/level.collection`. From the game project root, run these commands with a matching Defold SDK and Lightbaker checkout.
+
+```sh
+java -jar "$DYNAMO_HOME/share/java/bob.jar" --build-input /level.transferscene build
+"$LIGHTBAKER/lightbaker/plugins/bin/arm64-macos/lightmap-bake" \
+    --bake-transfer build/default/level.bakescene --output level.giz --rays 512
+```
+
+Use the host directory for your platform. If the scene already exists, you can rerun the second command with another output name, ray count or spacing. Use the resulting file with the DRP collection GI renderer, include it in custom resources and set `drp.gi_path` to `/level.giz`. Existing lightmap and probe commands are independent.
+
+* Each receiver has eight surface samples. `--rays` selects 128, 256, 512 (default) or 1024 cosine-weighted rays per patch. They are compressed into 128 link slots regardless of ray count. Misses preserve the loss of energy to open space.
+* The default cell spacing is derived from total surface area and scene extent. Use `--spacing` in world units to override it. With automatic spacing, the solver can widen the cells in 30% steps to stay within the package limit of 65,535 patches. This retains the initial sampling density. Increase the spacing explicitly if the scene requires more than 12 million initial area samples or exceeds the grid limit at a fixed spacing.
+* The importer targets static model components with indexed triangles and normals. Bind textures explicitly in the Defold model and use UV0. The transfer pass uses nearest texel sampling with the material's wrap modes. Lightmaps and probes retain their existing filters.
+* The diffuse coefficient is linear base color times `1 − metallicFactor × metallicTexture.b`, divided by π. A missing map defaults to white when the source has no metallic texture. Bind packed maps as `PbrMetallicRoughness_metallicRoughnessTexture`. Bob stores the linear blue channel in R8.
+* glTF MASK materials and shaders tagged `drp_cluster_mask` use the alpha cutoff for both patch placement and ray visibility. Masked faces get at least 12 samples. If none pass, the solver retries with 256 samples before skipping the face. The log reports both recovered and empty faces.
+* Exclude actors from the input collection. There is no script execution, standalone mesh import or proxy fitting in this mode.
+* The DGI2 payload contains an ST03 graph with half-precision weights, source spans, vertex fallbacks, sparse surface stencils and float32 samples. The DGZ1 wrapper uses independent 256 KiB zlib blocks. Output is staged before publication.
+
+## Adjustable lighting
+
+Pass a lighting rig to the same executable to generate DGI4. The Bob export, rig and native tool are sufficient. There is no Python step. Without `--lighting`, the tool still writes DGI2.
+
+```sh
+"$LIGHTBAKER/lightbaker/plugins/bin/arm64-macos/lightmap-bake" \
+    --bake-transfer build/default/level.bakescene --output level.giz \
+    --rays 512 --lighting rig.json
+```
+
+A rig describes bake-only fixtures in world space. This example uses a sky and one fixture in each adjustable group.
+
+```json
+{
+  "sky": [0.025, 0.032, 0.045],
+  "contact_range": 4,
+  "lights": [
+    {"type":"point", "group":1, "position":[-2,2,-3], "color":[1,0.35,0.15], "intensity":14, "range":7},
+    {"type":"spot", "group":2, "position":[2,3,-4], "color":[0.12,0.42,1], "intensity":18, "range":6,
+     "direction":[0,-1,0], "angle":0.8, "penumbra":0.25}
+  ]
+}
+```
+
+Group 0 includes sky and any fixtures assigned to it. Groups 1 and 2 have independent gains. With the DRP collection GI renderer, send `msg.post("@render:", "gi_lighting", {base=1, a=1, b=0})` to disable group 2. Changing gains requires no rebake. Changing fixture positions, material properties or static geometry does. Keep baked fixtures out of the live light list to avoid double counting.
+
+* Colors and sky radiance are nonnegative linear RGB. Intensity uses inverse-square attenuation. The spot angle is the outer half angle in radians. Penumbra ranges from zero to one. The shadow endpoint uses `near_clip` (default 0.01). Set `falloff` to `"hard"` to disable smooth range attenuation.
+* `contact_range` controls depth precision and defaults to 4 world units. The 10 × 10 visibility tile uses the first sample on each patch. Sky visibility still accounts for blockers beyond this distance. An empty object `{}` bakes contact data without static lighting.
+* `shadow_exclude` accepts an array of model material slot names. It removes fixture shells from fixed-light paths only. Contact depth and live transfer include those shells. Re-export older scenes to preserve distinct names on slots with identical properties.
+* By default fixed bounce uses the 128 links. Set `fixed_rays` to a positive multiple of eight up to 4096 to trace additional cosine-weighted rays per patch and evaluate fixed lighting at each hit. This keeps 128 links for live lighting. The native solver seeds each receiver independently, so changing worker scheduling leaves the result unchanged. Individual rays differ from the Python implementation.
+* With at least 64 fixed rays, `exposed_receivers` can favor unobstructed samples and `distant_bounce` can store the far part of the bounce for moving receivers. Both are optional booleans. The far RGB uses the spare half words in the three lighting fields.
+* An optional `detail` object accepts world-space `min` and `max` triples and a `spacing` finer than the initial outer spacing. The box snaps outward to fine cell boundaries. Both grids share the 65,535 patch limit. Keep the longest scene dimension below 8,191 fine cells. Automatic coarsening only affects the outer grid.
+
+Each DGI4 tile occupies 172 bytes per patch. It stores 100 depth bytes and three groups of direct, bounced and outgoing light as padded half-precision RGB. The package also stores one contact range. The existing surface links and sample block remain available to the renderer.
+
+## Development
+
+Use a full Defold SDK with host dlib, dmSDK headers, protoc, protobuf and Bob, plus a C++17 toolchain, CMake, zlib development files and a JDK. From the Lightbaker repository on Apple silicon, run the following.
+
+```sh
+./utils/build_pipeline_plugin.sh
+./utils/build_host_tool.sh arm64-macos
+./utils/test_surface_transfer.sh lightbaker/plugins/bin/arm64-macos/lightmap-bake
+```
+
+The regression test exports a small room through Bob, compares two native runs, verifies the encoded graph, tests transparent and metallic walls, isolates the three groups by color, checks both lighting paths and verifies that invalid bakes leave the prior package intact. To check a separate file, run `java utils/pipeline_plugin/TransferPackageVerifier.java level.giz` on a scene with nonzero bounce. Configure CMake with `-DLIGHTBAKER_SURFACE_TRANSFER=OFF` for a lightmap and probe host without the new SDK dependencies.

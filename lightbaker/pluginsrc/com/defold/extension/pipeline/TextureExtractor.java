@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 package com.defold.extension.pipeline;
 
 import java.awt.image.BufferedImage;
@@ -31,6 +45,8 @@ final class TextureExtractor {
         private final Project project;
         private final IResource owner;
         private final Map<String, Integer> indices = new LinkedHashMap<>();
+        private final Map<String, Integer> metallicIndices = new LinkedHashMap<>();
+        private final Map<String, MaterialDesc> materials = new LinkedHashMap<>();
         private final List<BakeTexture> textures = new ArrayList<>();
 
         Table(Project project, IResource owner) {
@@ -46,6 +62,16 @@ final class TextureExtractor {
                 ModelExtractor.ModelData model,
                 ModelExtractor.MaterialData.TextureData reference)
                 throws CompileExceptionError {
+            return add(reference, false);
+        }
+
+        BakeTextureBinding addMetallic(ModelExtractor.MaterialData.TextureData reference)
+                throws CompileExceptionError {
+            return add(reference, true);
+        }
+
+        private BakeTextureBinding add(ModelExtractor.MaterialData.TextureData reference, boolean metallic)
+                throws CompileExceptionError {
             if (reference == null || !reference.isPresent()) {
                 return null;
             }
@@ -57,11 +83,12 @@ final class TextureExtractor {
             String path = !reference.getOverridePath().isEmpty()
                     ? reference.getOverridePath()
                     : reference.getComponentPath();
-            Integer textureIndex = indices.get(path);
+            Map<String, Integer> table = metallic ? metallicIndices : indices;
+            Integer textureIndex = table.get(path);
             if (textureIndex == null) {
                 textureIndex = textures.size();
-                indices.put(path, textureIndex);
-                textures.add(decode(path));
+                table.put(path, textureIndex);
+                textures.add(decode(path, metallic));
             }
 
             BakeTextureBinding.Builder binding = BakeTextureBinding.newBuilder()
@@ -77,16 +104,9 @@ final class TextureExtractor {
                     || reference.getComponentSampler().isEmpty()) {
                 return;
             }
-            IResource materialResource = project.getResource(reference.getComponentMaterial());
-            if (materialResource == null || !materialResource.exists()) {
+            MaterialDesc material = material(reference.getComponentMaterial());
+            if (material == null) {
                 return;
-            }
-            MaterialDesc.Builder material = MaterialDesc.newBuilder();
-            try {
-                ProtoUtil.merge(materialResource, material);
-            } catch (IOException exception) {
-                throw error("Unable to read material sampler settings from '"
-                        + reference.getComponentMaterial() + "': " + exception.getMessage());
             }
             for (MaterialDesc.Sampler sampler : material.getSamplersList()) {
                 if (!sampler.getName().equals(reference.getComponentSampler())) {
@@ -98,7 +118,29 @@ final class TextureExtractor {
             }
         }
 
-        private BakeTexture decode(String path) throws CompileExceptionError {
+        MaterialDesc material(String path) throws CompileExceptionError {
+            if (path.isEmpty()) {
+                return null;
+            }
+            if (materials.containsKey(path)) {
+                return materials.get(path);
+            }
+            IResource resource = project.getResource(path);
+            if (resource == null || !resource.exists()) {
+                return null;
+            }
+            MaterialDesc.Builder builder = MaterialDesc.newBuilder();
+            try {
+                ProtoUtil.merge(resource, builder);
+            } catch (IOException exception) {
+                throw error("Unable to read material '" + path + "': " + exception.getMessage());
+            }
+            MaterialDesc result = builder.buildPartial();
+            materials.put(path, result);
+            return result;
+        }
+
+        private BakeTexture decode(String path, boolean metallic) throws CompileExceptionError {
             IResource resource = project.getResource(path);
             if (resource == null || !resource.exists()) {
                 throw error("Missing model-component texture resource: '" + path + "'");
@@ -119,24 +161,42 @@ final class TextureExtractor {
             if (width <= 0 || height <= 0 || (long) width * height > Integer.MAX_VALUE / 4L) {
                 throw error("Texture dimensions are invalid or too large: '" + path + "'");
             }
-            byte[] rgba = new byte[width * height * 4];
+            byte[] pixels = new byte[width * height * (metallic ? 1 : 4)];
             int offset = 0;
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    int argb = image.getRGB(x, y);
-                    rgba[offset++] = (byte) ((argb >>> 16) & 0xff);
-                    rgba[offset++] = (byte) ((argb >>> 8) & 0xff);
-                    rgba[offset++] = (byte) (argb & 0xff);
-                    rgba[offset++] = (byte) ((argb >>> 24) & 0xff);
+            if (metallic) {
+                // getRGB applies a color conversion to gray and color-managed images.
+                // Keep data maps linear. Indexed images need palette expansion first.
+                boolean indexed = image.getColorModel() instanceof java.awt.image.IndexColorModel;
+                int band = image.getColorModel().getNumColorComponents() >= 3 ? 2 : 0;
+                int bits = image.getSampleModel().getSampleSize(indexed ? 0 : band);
+                if (!indexed && bits != 8 && bits != 16) {
+                    throw error("Expected an 8- or 16-bit metallic map: " + path);
+                }
+                for (int y = 0; y < height; y++) {
+                    for (int x = 0; x < width; x++) {
+                        int value = indexed ? image.getRGB(x, y) & 255 : image.getRaster().getSample(x, y, band);
+                        pixels[offset++] = (byte) (!indexed && bits == 16 ? (value + 128) / 257 : value);
+                    }
+                }
+            } else {
+                int[] row = new int[width];
+                for (int y = 0; y < height; y++) {
+                    image.getRGB(0, y, width, 1, row, 0, width);
+                    for (int argb : row) {
+                        pixels[offset++] = (byte) (argb >>> 16);
+                        pixels[offset++] = (byte) (argb >>> 8);
+                        pixels[offset++] = (byte) argb;
+                        pixels[offset++] = (byte) (argb >>> 24);
+                    }
                 }
             }
             return BakeTexture.newBuilder()
                     .setResourcePath(resource.getPath())
                     .setWidth(width)
                     .setHeight(height)
-                    .setFormat(TextureFormat.TEXTURE_FORMAT_RGBA8)
-                    .setPixels(ByteString.copyFrom(rgba))
-                    .setSrgb(true)
+                    .setFormat(metallic ? TextureFormat.TEXTURE_FORMAT_R8 : TextureFormat.TEXTURE_FORMAT_RGBA8)
+                    .setPixels(ByteString.copyFrom(pixels))
+                    .setSrgb(!metallic)
                     .build();
         }
 

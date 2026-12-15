@@ -1,0 +1,178 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.Inflater;
+
+/** Independent check of DGI2 and DGI4 offsets and packed transport consumed by DRP. */
+public final class TransferPackageVerifier {
+    private static void check(boolean ok, String field) {
+        if (!ok) throw new IllegalArgumentException("Invalid " + field);
+    }
+
+    private static ByteBuffer unpack(Path path) throws Exception {
+        ByteBuffer src = ByteBuffer.wrap(Files.readAllBytes(path)).order(ByteOrder.LITTLE_ENDIAN);
+        check(src.getInt() == 0x315a4744, "DGZ1 header");
+        byte[] bytes = new byte[src.getInt()];
+        Inflater inflater = new Inflater();
+        try {
+            for (int offset = 0; offset < bytes.length; offset += 262144) {
+                int length = src.getInt();
+                int expected = Math.min(262144, bytes.length - offset);
+                inflater.reset();
+                inflater.setInput(src.array(), src.position(), length);
+                check(inflater.inflate(bytes, offset, expected) == expected &&
+                        inflater.finished() && inflater.getRemaining() == 0, "block");
+                src.position(src.position() + length);
+            }
+        } finally {
+            inflater.end();
+        }
+        check(!src.hasRemaining(), "trailing bytes");
+        return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    }
+
+    private static double probability(int half) {
+        check(half <= 0x3c00, "link weight");
+        int exponent = half >>> 10;
+        return Math.scalb((half & 1023) + (exponent == 0 ? 0.0 : 1024.0), Math.max(1, exponent) - 25);
+    }
+
+    private static void verifyTiles(java.nio.IntBuffer g, int offset, int n, boolean fixture, boolean contact, boolean mixed) {
+        float range = Float.intBitsToFloat(g.get(offset));
+        boolean distant = g.get(15) == 1;
+        check(range >= .001f && range <= 10000 && (distant || g.get(15) == 0), "contact header");
+        boolean[][] lit = new boolean[3][3];
+        boolean hit = false, far = false;
+        for (int i = 0; i < n; ++i) {
+            int tile = offset + 1 + 43*i;
+            for (int k = 0; k < 25; ++k) hit |= g.get(tile+k) != -1;
+            for (int k = 0; k < 36; ++k) {
+                int value = (g.get(tile+25+k/2) >>> (16*(k%2))) & 65535;
+                int group = k/12, field = k/4%3, channel = k%4;
+                check(value <= 0x7bff, "nonnegative finite half");
+                if (channel == 3) {
+                    check(distant || value == 0, "unexpected distant light");
+                    far |= value != 0;
+                    if (fixture && group != field) check(value == 0, "distant channel cross-talk");
+                } else {
+                    if (fixture && group != channel) check(value == 0, "lighting channel cross-talk");
+                    lit[group][field] |= value != 0;
+                }
+            }
+        }
+        if (contact) {
+            check(hit && range == 4 && !distant, "default contact");
+            for (boolean[] group : lit) {
+                check(!group[0] && !group[1] && !group[2], "unexpected fixed lighting");
+            }
+        }
+        if (fixture) {
+            check(hit && range == 1, "contact depth");
+            check(!distant || (far && g.get(8) != 0), "distant bounce or fine grid");
+            for (int i = 0; i < lit.length; i++) {
+                boolean[] group = lit[i];
+                check(group[0] == !(mixed && i == 2), "unexpected direct lighting in group " + i);
+                check(group[1] && group[2], "empty bounce or outgoing field");
+            }
+        }
+        System.out.printf("DGI4 tiles, contact range %g, distant %b%n", range, distant);
+    }
+
+    // Verify a complete multi-surface bake, including actual nonzero transport.
+    public static void main(String[] args) throws Exception {
+        if (args[0].equals("--fixture")) {
+            // Different RGB values detect channel swaps and unwanted sRGB decoding.
+            BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+            image.setRGB(0, 0, 0xffff4080);
+            ImageIO.write(image, "png", Path.of(args[1], "metal.png").toFile());
+            image.setRGB(0, 0, 0x00ffffff);
+            ImageIO.write(image, "png", Path.of(args[1], "hole.png").toFile());
+            return;
+        }
+        ByteBuffer data = unpack(Path.of(args[0]));
+        int version = data.getInt();
+        boolean lighting = version == 0x34494744;
+        check(lighting || version == 0x32494744, "DGI2 or DGI4 header");
+        int words = data.getInt(), samples = data.getInt(), rows = data.getInt();
+        var g = data.asIntBuffer();
+        int n = g.get(1), groups = g.get(2);
+        check(g.get(0) == 0x33305453 && g.get(4) == n && n > 0 && n <= 65535, "ST03");
+        check(samples == 104*n && words+samples == g.remaining(), "payload size");
+        int links = 32 + groups*2;
+        int taps = links + 144*n;
+        int lookup = taps + rows*4 + groups;
+        int records = lookup + g.get(18) + 2;
+        int surface = records + 3*g.get(27);
+        int ids = surface + 4 + g.get(29) + 2;
+        check(g.get(6) == links && g.get(11) == links+128*n && g.get(10) == taps, "link offsets");
+        check(g.get(16) == lookup && g.get(17) == records && g.get(lookup) == 0 &&
+                g.get(records-1) == g.get(27) && g.get(28) == surface, "vertex lookup");
+        int end = ids + n*10;
+        check(end == (lighting ? g.get(31) : words) && g.get(ids-1) == n, "surface lookup");
+        boolean mixed = args.length == 2 && args[1].equals("--mixed");
+        boolean fixture = mixed || (args.length == 2 && args[1].equals("--groups"));
+        boolean contact = args.length == 2 && args[1].equals("--contact");
+        if (lighting) {
+            check(words == end+1+43*n, "DGI4 tile offsets");
+            verifyTiles(g, end, n, fixture, contact, mixed);
+        } else {
+            check(!fixture && !contact && g.get(31) == 0 && g.get(15) == 0, "unexpected lighting flags");
+        }
+        boolean[] seen = new boolean[n];
+        double sum = 0;
+        for (int i = 0; i < n; ++i) {
+            int id = g.get(ids+i);
+            check(id >= 0 && id < n && !seen[id], "surface permutation");
+            seen[id] = true;
+            double mass = 0;
+            for (int k = 0; k < 128; ++k) {
+                int word = g.get(links+i*128+k), group = word & 65535;
+                check(group < groups, "group id");
+                if ((word >>> 16) != 0) {
+                    int start = g.get(32+group*2);
+                    check(start >= 0 && start < n && g.get(33+group*2) == start+1, "source span");
+                    mass += probability(word >>> 16);
+                }
+            }
+            check(mass <= 1.001, "hemisphere energy");
+            sum += mass;
+        }
+        check(sum > 0, "all-black transport");
+        for (int i = 0; i < samples; i++) {
+            float value = Float.intBitsToFloat(g.get(words+i));
+            check(Float.isFinite(value) && (i%13 != 12 || value > 0), "sample or area");
+        }
+        if (args.length == 2 && args[1].equals("--materials")) {
+            int redSamples = 0;
+            for (int i = words + 9; i < words + samples; i += 13) {
+                double red = Float.intBitsToFloat(g.get(i)) * Math.PI;
+                double green = Float.intBitsToFloat(g.get(i + 1)) * Math.PI;
+                check(green <= red, "transparent green wall contributed a sample");
+                if (red > 2 * green) {
+                    check(Math.abs(red - 0.63 * (1 - 0.5 * 128 / 255)) < 1e-6,
+                            "red wall diffuse reflectance");
+                    redSamples++;
+                }
+            }
+            check(redSamples > 0, "missing metallic red wall");
+        }
+        System.out.printf("%d patches, %d groups, 128 links, mean transfer %.8f%n", n, groups, sum/n);
+    }
+}

@@ -1,4 +1,22 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "proto_scene.h"
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+#include "transfer_lighting.h"
+#include <charconv>
+#endif
 
 #include "probe_sh.h"
 
@@ -98,7 +116,14 @@ namespace lightbaker
             if (source.uv_transform_size() == 6)
             {
                 for (int index = 0; index < 6; ++index)
+                {
+                    if (!std::isfinite(source.uv_transform(index)))
+                    {
+                        *error = "Non-finite texture UV transform";
+                        return false;
+                    }
                     binding->transform[index] = source.uv_transform(index);
+                }
             }
             return true;
         }
@@ -147,12 +172,28 @@ namespace lightbaker
         }
     }
 
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+    // The DRP reference reader serializes transform scalars as shortest
+    // round-trip decimals and applies them to float vertices in double.
+    // Even an ulp of scale error changes the facing of tiny 45-degree
+    // triangles, which in turn shifts the ray sequence for subsequent cells.
+    static double TransferCoefficient(float value)
+    {
+        char text[48];
+        auto out = std::to_chars(text, text+sizeof(text), value, std::chars_format::general);
+        double result;
+        if (out.ec == std::errc{} && std::from_chars(text, out.ptr, result).ec == std::errc{})
+            return result;
+        return value;
+    }
+
+#endif
     bool ConvertBakeScene(const dmLightbakerDDF::BakeScene& source,
                           bool require_lightmap_uv,
                           Scene* scene,
                           std::vector<Light>* lights,
                           BakeOptions* options,
-                          std::string* error)
+                          std::string* error, bool transfer_sampling = false)
     {
         if (source.format_version() != 1 || (options && !source.has_settings()))
         {
@@ -188,11 +229,12 @@ namespace lightbaker
         scene->textures.clear();
         for (const dmLightbakerDDF::BakeTexture& source_texture : source.textures())
         {
-            const uint32_t channels = source_texture.format() ==
-                dmLightbakerDDF::TEXTURE_FORMAT_RGB8 ? 3u : 4u;
+            const uint32_t channels = source_texture.format() == dmLightbakerDDF::TEXTURE_FORMAT_R8 ? 1u :
+                source_texture.format() == dmLightbakerDDF::TEXTURE_FORMAT_RGB8 ? 3u : 4u;
             const uint64_t expected = static_cast<uint64_t>(source_texture.width()) *
                 source_texture.height() * channels;
             if (source_texture.width() == 0 || source_texture.height() == 0 ||
+                source_texture.width() > 0x3fffffffu || source_texture.height() > 0x3fffffffu ||
                 expected != source_texture.pixels().size())
             {
                 *error = "Malformed BakeTexture: " + source_texture.resource_path();
@@ -255,6 +297,33 @@ namespace lightbaker
                 dmLightbakerDDF::ALPHA_MODE_MASK ? AlphaMode::Mask : AlphaMode::Opaque;
             material.alpha_cutoff = source_material.alpha_cutoff();
             material.double_sided = source_material.double_sided();
+            if (transfer_sampling)
+            {
+                // Older exporters used /component:slot:source index. New transfer IDs are slot names.
+                const auto& id = source_material.id();
+                size_t first = id.find(':'), last = id.rfind(':');
+                material.slot = !id.empty() && id[0] == '/' && first < last ? id.substr(first + 1, last - first - 1) : id;
+            }
+            material.metallic_factor = source_material.metallic_factor();
+            if (!(material.metallic_factor >= 0 && material.metallic_factor <= 1) ||
+                !(material.alpha_cutoff >= 0 && std::isfinite(material.alpha_cutoff)) ||
+                !std::isfinite(material.base_color.w))
+            {
+                *error = "Invalid metallic factor, alpha or alpha cutoff: " + source_material.id();
+                return false;
+            }
+            if (source_material.has_metallic_binding())
+            {
+                if (!ReadBinding(source_material.metallic_binding(), scene->textures.size(),
+                                 &material.metallic_texture, error))
+                    return false;
+                const Texture& map = scene->textures[material.metallic_texture.texture];
+                if (map.channels != 1 || map.srgb)
+                {
+                    *error = "Metallic binding must reference a linear R8 texture: " + source_material.id();
+                    return false;
+                }
+            }
             scene->materials.push_back(material);
         }
         if (scene->materials.empty())
@@ -280,7 +349,7 @@ namespace lightbaker
             {
                 const Material& material = scene->materials[mesh.material_index()];
                 const bool needs_uv = material.base_color_texture.texture >= 0 ||
-                    material.emissive_texture.texture >= 0;
+                    material.emissive_texture.texture >= 0 || material.metallic_texture.texture >= 0;
                 if (needs_uv && mesh.texcoord_0_size() / 2 < mesh.positions_size() / 3)
                 {
                     *error = "Textured BakeMesh is missing TEXCOORD_0: " + mesh.id();
@@ -288,6 +357,12 @@ namespace lightbaker
                 }
             }
             const Mat4 transform = ReadMatrix(instance.world_transform());
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+            double world[16];
+            if (transfer_sampling)
+                for (int i = 0; i < 16; ++i)
+                    world[i] = TransferCoefficient(transform.m[i]);
+#endif
             const float scale_u = instance.lightmap_scale_offset_size() == 4
                     ? instance.lightmap_scale_offset(0) : 1.0f;
             const float scale_v = instance.lightmap_scale_offset_size() == 4
@@ -311,7 +386,7 @@ namespace lightbaker
                 for (int corner = 0; corner < 3; ++corner)
                 {
                     const uint32_t vertex = mesh.indices(triangle_index + corner);
-                    if (vertex * 3 + 2 >= static_cast<uint32_t>(mesh.positions_size()))
+                    if (vertex >= static_cast<uint32_t>(mesh.positions_size() / 3))
                     {
                         *error = "BakeMesh index is out of range: " + mesh.id();
                         return false;
@@ -330,7 +405,18 @@ namespace lightbaker
                             mesh.normals(vertex * 3 + 2)
                         };
                     }
-                    triangle.position[corner] = TransformPoint(transform, position);
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+                    if (transfer_sampling)
+                    {
+                        auto apply = [&](int row) {
+                            return float(world[row]*position.x + world[4+row]*position.y +
+                                         world[8+row]*position.z + world[12+row]);
+                        };
+                        triangle.position[corner] = {apply(0), apply(1), apply(2)};
+                    }
+                    else
+#endif
+                        triangle.position[corner] = TransformPoint(transform, position);
                     triangle.normal[corner] = Normalize(TransformNormal(transform, normal));
                     if (vertex * 2 + 1 < static_cast<uint32_t>(mesh.texcoord_0_size()))
                     {
@@ -405,6 +491,147 @@ namespace lightbaker
         }
         return ConvertBakeScene(source, true, scene, lights, options, error);
     }
+
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+    static bool ReadSurfaceLights(const dmLightbakerDDF::BakeScene& source, transfer::Rig& rig, std::string* error)
+    {
+        const auto& settings = source.surface_gi();
+        if (settings.format_version() != 1)
+        {
+            *error = "Unsupported Surface GI version";
+            return false;
+        }
+        uint32_t counts[transfer::GROUPS] = {};
+        uint32_t mixed = 0, disabled = 0, dynamic = 0;
+        rig.fixtures.SetCapacity(source.lights_size());
+        for (const auto& instance : source.lights())
+        {
+            auto invalid = [&](const char* reason) {
+                *error = instance.component_path() + ": " + reason;
+                return false;
+            };
+            if (!instance.has_surface_rule())
+            {
+                ++dynamic;
+                continue;
+            }
+            if (instance.surface_rule() >= uint32_t(settings.lights_size()))
+                return invalid("unknown Surface GI light rule");
+            const auto& rule = settings.lights(instance.surface_rule());
+            if (rule.mode() == dmLightbakerDDF::SURFACE_LIGHT_DYNAMIC) { ++dynamic; continue; }
+            if (rule.mode() == dmLightbakerDDF::SURFACE_LIGHT_DISABLED) { ++disabled; continue; }
+            if (rule.group() >= transfer::GROUPS || instance.world_transform_size() != 16)
+                return invalid("invalid group or transform");
+            Light light;
+            if (!ConvertLight(instance, &light, error))
+                return false;
+            if (light.type != LightType::Spot && light.type != LightType::Point)
+                return invalid("expected a point or spot light");
+            // Match Defold's local -Z axis and minimum absolute scale for range.
+            const auto& m = instance.world_transform();
+            Vec3 x{m[0],m[1],m[2]}, y{m[4],m[5],m[6]}, z{m[8],m[9],m[10]};
+            float scale = std::min({Length(x), Length(y), Length(z)});
+            if (!(scale > 0 && std::isfinite(scale)) ||
+                !std::isfinite(Length(light.position)) || !(light.intensity >= 0) ||
+                !(light.color.x >= 0 && light.color.y >= 0 && light.color.z >= 0))
+                return invalid("invalid transform, intensity or color");
+            transfer::Fixture fixture = {};
+            fixture.position = light.position;
+            fixture.power = light.color * light.intensity;
+            fixture.group = rule.group();
+            fixture.clip = rule.near_clip();
+            fixture.range = light.range * scale;
+            fixture.bounce_only = rule.mode() == dmLightbakerDDF::SURFACE_LIGHT_MIXED;
+            if (!std::isfinite(Length(fixture.power)) || !std::isfinite(fixture.range * fixture.range) ||
+                !(fixture.clip >= 0 && fixture.clip < fixture.range))
+                return invalid("invalid power or near clip outside scaled light range");
+            if (light.type == LightType::Spot)
+            {
+                if (!(light.outer_cone > 0 && light.outer_cone <= 3.14159266f &&
+                      light.inner_cone >= 0 && light.inner_cone <= light.outer_cone))
+                    return invalid("invalid spotlight angles");
+                fixture.direction = light.direction;
+                fixture.outer = std::cos(.5f * light.outer_cone);
+                fixture.inverse_penumbra = 1.f / std::max(1e-6f, std::cos(.5f * light.inner_cone) - fixture.outer);
+            }
+            rig.fixtures.Push(fixture);
+            ++counts[fixture.group];
+            mixed += fixture.bounce_only;
+        }
+        std::printf("Surface GI: %s=%u, %s=%u, %s=%u (%u bounce only), %u dynamic, %u disabled\n",
+                    settings.base_name().c_str(), counts[0], settings.group_a_name().c_str(), counts[1],
+                    settings.group_b_name().c_str(), counts[2], mixed, dynamic, disabled);
+        return true;
+    }
+
+    bool transfer::Load(const char* path, Geometry* geometry, dmLightbakerDDF::SurfaceGIDesc* settings,
+                        Rig& rig, std::string* error)
+    {
+        std::ifstream input(path, std::ios::binary);
+        dmLightbakerDDF::BakeScene source;
+        if (!input || !source.ParseFromIstream(&input))
+        {
+            *error = std::string("Cannot parse transfer BakeScene: ") + path;
+            return false;
+        }
+        // Keep the original indices for DRP's vertex fallback. The ray scene
+        // is expanded in exactly this instance and triangle order.
+        uint64_t vertices = 0, indices = 0;
+        for (const auto& instance : source.mesh_instances())
+        {
+            if (instance.mesh_index() >= static_cast<uint32_t>(source.meshes_size()) ||
+                (instance.world_transform_size() && instance.world_transform_size() != 16))
+            {
+                *error = "Invalid transfer instance: " + instance.component_path();
+                return false;
+            }
+            const auto& mesh = source.meshes(instance.mesh_index());
+            if (mesh.normals_size() != mesh.positions_size() || !mesh.indices_size())
+            {
+                *error = "Surface transfer requires indexed geometry with normals: " + mesh.id();
+                return false;
+            }
+            vertices += mesh.positions_size() / 3;
+            indices += mesh.indices_size();
+            if (vertices > 12000000 || indices > 36000000)
+            {
+                *error = "Transfer geometry exceeds the single-collection limit";
+                return false;
+            }
+        }
+        if (source.has_surface_gi() != (settings != nullptr))
+        {
+            *error = "Use --bake-surface with a .surfacegirequest or --bake-transfer with a .bakescene";
+            return false;
+        }
+        if (settings)
+        {
+            if (!ReadSurfaceLights(source, rig, error)) return false;
+            settings->Swap(source.mutable_surface_gi());
+        }
+        // Never inject fixed lights into the light-independent transfer graph.
+        source.clear_lights();
+        std::vector<Light> lights;
+        if (!ConvertBakeScene(source, false, &geometry->scene, &lights, nullptr, error, true))
+            return false;
+        // A cutout must give the same answer for placement, albedo and ray hits.
+        // Match DRP's point samples here. Lightmaps and probes stay bilinear.
+        for (Material& material : geometry->scene.materials)
+        {
+            material.base_color_texture.nearest = true;
+            material.metallic_texture.nearest = true;
+        }
+        geometry->indices.SetCapacity(static_cast<uint32_t>(indices));
+        for (const auto& instance : source.mesh_instances())
+        {
+            const auto& mesh = source.meshes(instance.mesh_index());
+            for (uint32_t index : mesh.indices())
+                geometry->indices.Push(geometry->vertex_count + index);
+            geometry->vertex_count += mesh.positions_size() / 3;
+        }
+        return true;
+    }
+#endif
 
     bool LoadProbeBakeRequest(const std::string& path,
                               Scene* scene,

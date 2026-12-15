@@ -4,6 +4,7 @@ project(lightmap_bake VERSION 0.1.0 LANGUAGES CXX)
 
 include(FetchContent)
 
+option(LIGHTBAKER_SURFACE_TRANSFER "Build the native DRP surface transfer baker" ON)
 set(DEFOLD_SDK_ROOT "$ENV{DYNAMO_HOME}" CACHE PATH "Defold SDK used for protobuf")
 if(NOT DEFOLD_SDK_ROOT)
     message(FATAL_ERROR "DEFOLD_SDK_ROOT or DYNAMO_HOME is required")
@@ -186,6 +187,46 @@ target_link_libraries(lightmap-bake PRIVATE
     lightbaker_proto
     "${PROTOBUF_LIBRARY}"
 )
+# Recent Defold SDKs ship protobuf with separate Abseil and UTF-8 archives.
+# Compile the generated messages with the SDK's RTTI policy in that case.
+set(DEFOLD_EXT_LIB "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}")
+file(GLOB PROTOBUF_SUPPORT
+    "${DEFOLD_EXT_LIB}/*absl_*${CMAKE_STATIC_LIBRARY_SUFFIX}"
+    "${DEFOLD_EXT_LIB}/*utf8_*${CMAKE_STATIC_LIBRARY_SUFFIX}")
+if(PROTOBUF_SUPPORT)
+    target_link_libraries(lightmap-bake PRIVATE ${PROTOBUF_SUPPORT})
+    if(APPLE)
+        target_link_libraries(lightmap-bake PRIVATE "-framework CoreFoundation")
+    endif()
+    if(MSVC)
+        target_compile_options(lightbaker_proto PRIVATE /GR-)
+        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp PROPERTIES COMPILE_OPTIONS /GR-)
+    else()
+        target_compile_options(lightbaker_proto PRIVATE -fno-rtti)
+        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
+    endif()
+endif()
+
+if(LIGHTBAKER_SURFACE_TRANSFER)
+    find_package(ZLIB REQUIRED)
+    find_library(DEFOLD_DLIB NAMES dlib_noasan dlib libdlib_noasan libdlib
+        PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
+    find_library(DEFOLD_PROFILE_NULL NAMES profile_null_noasan profile_null libprofile_null_noasan libprofile_null
+        PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
+    if(NOT DEFOLD_DLIB OR NOT EXISTS "${DEFOLD_SDK_ROOT}/sdk/include/dmsdk/dlib/array.h")
+        message(FATAL_ERROR "Surface transfer requires the host Defold SDK headers and dlib. Disable with -DLIGHTBAKER_SURFACE_TRANSFER=OFF")
+    endif()
+    target_sources(lightmap-bake PRIVATE src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp src/transfer_rig.cpp)
+    target_include_directories(lightmap-bake SYSTEM PRIVATE "${DEFOLD_SDK_ROOT}/sdk/include")
+    target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_SURFACE_TRANSFER=1)
+    target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_DLIB}" ZLIB::ZLIB)
+    if(DEFOLD_PROFILE_NULL)
+        target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_PROFILE_NULL}")
+    endif()
+    if(NOT MSVC)
+        set_source_files_properties(src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+    endif()
+endif()
 if(LIGHTBAKER_OIDN_SUPPORTED)
     target_link_libraries(lightmap-bake PRIVATE OpenImageDenoise)
     if(APPLE)

@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "integrator.h"
 
 #include <embree4/rtcore.h>
@@ -52,6 +66,11 @@ namespace lightbaker
             x = WrapIndex(x, static_cast<int>(texture.width), wrap_u);
             y = WrapIndex(y, static_cast<int>(texture.height), wrap_v);
             const size_t offset = (static_cast<size_t>(y) * texture.width + x) * texture.channels;
+            if (texture.channels == 1)
+            {
+                const float value = texture.pixels[offset] / 255.0f;
+                return {value, value, value, 1.0f};
+            }
             float red = texture.pixels[offset] / 255.0f;
             float green = texture.pixels[offset + 1] / 255.0f;
             float blue = texture.pixels[offset + 2] / 255.0f;
@@ -77,6 +96,12 @@ namespace lightbaker
                       binding.transform[4] * input_uv.y + binding.transform[5];
             u = WrapCoordinate(u, binding.wrap_u);
             v = WrapCoordinate(v, binding.wrap_v);
+            if (binding.nearest)
+            {
+                const int x = std::min(int(u * texture.width), int(texture.width) - 1);
+                const int y = std::min(int(v * texture.height), int(texture.height) - 1);
+                return ReadTexel(texture, x, y, binding.wrap_u, binding.wrap_v);
+            }
             const float x = u * texture.width - 0.5f;
             const float y = v * texture.height - 0.5f;
             const int x0 = static_cast<int>(std::floor(x));
@@ -392,10 +417,13 @@ namespace lightbaker
             std::min<size_t>(material_index, scene.materials.size() - 1)];
         const Vec4 base = SampleTexture(scene, material.base_color_texture, uv);
         const Vec4 emissive = SampleTexture(scene, material.emissive_texture, uv);
+        float diffuse = 1.0f;
+        if (material.metallic_factor > 0.0f)
+            diffuse -= material.metallic_factor * SampleTexture(scene, material.metallic_texture, uv).x;
         return {
-            {material.base_color.x * base.x,
-             material.base_color.y * base.y,
-             material.base_color.z * base.z},
+            {material.base_color.x * base.x * diffuse,
+             material.base_color.y * base.y * diffuse,
+             material.base_color.z * base.z * diffuse},
             {material.emissive.x * emissive.x,
              material.emissive.y * emissive.y,
              material.emissive.z * emissive.z},
@@ -409,7 +437,7 @@ namespace lightbaker
         const Material& material = scene.materials[
             std::min<size_t>(material_index, scene.materials.size() - 1)];
         return material.alpha_mode == AlphaMode::Mask &&
-            SampleMaterial(material_index, uv).alpha < material.alpha_cutoff;
+            material.base_color.w * SampleTexture(scene, material.base_color_texture, uv).w < material.alpha_cutoff;
     }
 
     bool SceneIntegrator::Intersect(const Vec3& origin,

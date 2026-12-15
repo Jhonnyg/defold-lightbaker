@@ -1,3 +1,17 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 package com.defold.extension.pipeline;
 
 import java.io.IOException;
@@ -200,6 +214,7 @@ public final class SceneDiscovery {
         private final IResource owner;
         private final List<Pattern> includes;
         private final List<Pattern> excludes;
+        private boolean preserveModelOrder;
         private final List<ModelReference> modelReferences = new ArrayList<>();
         private final List<LightInstance> lights = new ArrayList<>();
         private final Map<String, IResource> dependencies = new LinkedHashMap<>();
@@ -258,7 +273,9 @@ public final class SceneDiscovery {
             Comparator<ModelReference> modelOrder =
                     Comparator.comparing(ModelReference::getComponentPath);
             Comparator<LightInstance> lightOrder = Comparator.comparing(LightInstance::getComponentPath);
-            modelReferences.sort(modelOrder);
+            if (!preserveModelOrder) {
+                modelReferences.sort(modelOrder);
+            }
             lights.sort(lightOrder);
             List<IResource> sortedDependencies = new ArrayList<>(dependencies.values());
             sortedDependencies.sort(Comparator.comparing(IResource::getPath));
@@ -351,7 +368,9 @@ public final class SceneDiscovery {
                     roots.add(id);
                 }
             }
-            Collections.sort(roots);
+            if (!preserveModelOrder) {
+                Collections.sort(roots);
+            }
             Set<String> visited = new HashSet<>();
             Set<String> visiting = new HashSet<>();
             for (String root : roots) {
@@ -650,6 +669,15 @@ public final class SceneDiscovery {
             }
             return value.getNumber();
         }
+    }
+
+    // Transfer patch IDs follow first material use in authored traversal order.
+    static Result scanForTransfer(Project project, IResource owner, String collection,
+                                  List<String> includes, List<String> excludes)
+            throws IOException, CompileExceptionError {
+        Scanner scanner = new Scanner(project, owner, includes, excludes);
+        scanner.preserveModelOrder = true;
+        return scanner.scan(collection);
     }
 
     public static Result scan(Project project, IResource owner, LightmapDesc descriptor)

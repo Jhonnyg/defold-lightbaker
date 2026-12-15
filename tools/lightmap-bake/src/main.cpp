@@ -1,4 +1,22 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 #include "baker.h"
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+#include "transfer.h"
+#include <filesystem>
+#endif
 #include "denoiser.h"
 #include "gltf_scene.h"
 #include "proto_scene.h"
@@ -34,6 +52,10 @@ namespace
             << "  " << TOOL_NAME << " --bake-probes <scene.glb|request.pb|request.textproto>\n"
             << "      --output <volume.probevol> --preview <slices.png> [--diagnostics <report.json>] [options]\n"
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+            << "  " << TOOL_NAME << " --bake-surface <level.surfacegirequest> --output <level.giz>\n"
+            << "  " << TOOL_NAME << " --bake-transfer <scene.bakescene> --output <scene.giz> [--rays 128|256|512|1024] [--spacing F] [--lighting rig.json]\n"
+#endif
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
             << "\nBake options:\n"
             << "  --width N --height N --samples N --bounces N --padding N --seed N\n"
@@ -828,6 +850,58 @@ int main(int argc, char** argv)
         return BakeScene(argc, argv);
     if (command == "--bake-probes")
         return BakeProbeScene(argc, argv);
+#ifdef LIGHTBAKER_SURFACE_TRANSFER
+    if (command == "--bake-transfer" || command == "--bake-surface")
+    {
+        const bool authored = command == "--bake-surface";
+        if (authored && (argc != 5 || std::string(argv[3]) != "--output"))
+        {
+            PrintUsage(std::cerr);
+            return 2;
+        }
+        const char* output = nullptr;
+        const char* lighting = nullptr;
+        uint32_t rays = 512;
+        float spacing = 0;
+        for (int i = 3; i < argc; i += 2)
+        {
+            const std::string flag(argv[i]);
+            if (i + 1 >= argc)
+            {
+                PrintUsage(std::cerr);
+                return 2;
+            }
+            if (flag == "--output")
+                output = argv[i+1];
+            else if (flag == "--lighting" && !lighting && *argv[i+1])
+                lighting = argv[i+1];
+            else if (flag == "--rays" && ParseUnsigned(argv[i+1], &rays))
+                continue;
+            else if (flag == "--spacing" && ParseFloat(argv[i+1], &spacing) && spacing > 0)
+                continue;
+            else
+            {
+                std::cerr << "Invalid transfer option: " << flag << "\n";
+                return 2;
+            }
+        }
+        std::error_code ec;
+        if (!output || !*output || std::filesystem::equivalent(output, argv[2], ec) ||
+            (lighting && std::filesystem::equivalent(output, lighting, ec)) ||
+            (rays != 128 && rays != 256 && rays != 512 && rays != 1024))
+        {
+            PrintUsage(std::cerr);
+            return 2;
+        }
+        std::string error;
+        if (!lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, &error))
+        {
+            std::cerr << error << "\n";
+            return 1;
+        }
+        return 0;
+    }
+#endif
     if (command == "--bake-scene")
         return BakeProtoScene(argc, argv);
 
