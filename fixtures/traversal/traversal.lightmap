@@ -1,9 +1,10 @@
 format_version: 1
 collection: "/fixtures/traversal/root.collection"
 atlas {
-  sizing_mode: ATLAS_SIZING_MODE_FIXED
-  width: 64
-  height: 64
+  sizing_mode: ATLAS_SIZING_MODE_TEXEL_DENSITY
+  texels_per_world_unit: 4.0
+  max_width: 128
+  max_height: 128
   padding_texels: 2
 }
 bake {

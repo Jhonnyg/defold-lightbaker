@@ -26,9 +26,9 @@ editor {
   preview_normal: 0.0
   preview_normal: 1.0
   preview_normal: 0.0
-  receiver_preview_position: -1.25
-  receiver_preview_position: 0.32
-  receiver_preview_position: -0.65
+  receiver_preview_position: -1.592806
+  receiver_preview_position: 2.610157
+  receiver_preview_position: -2.085909
   probe_point_size: 6.0
   receiver_point_size: 15.0
 }

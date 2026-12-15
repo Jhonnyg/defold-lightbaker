@@ -1,0 +1,33 @@
+format_version: 1
+collection: "/fixtures/gallery/gallery.collection"
+settings {
+  bounds_min: -3.85
+  bounds_min: 0.18
+  bounds_min: -5.42
+  bounds_max: 3.85
+  bounds_max: 4.12
+  bounds_max: 5.42
+  grid_x: 15
+  grid_y: 8
+  grid_z: 20
+  samples_per_probe: 512
+  variance_warning_threshold: 2.0
+  max_bounces: 3
+  boundary_margin: 0.1
+  sh_order: 2
+}
+exclude_component_paths: "/probe_receiver#model"
+exclude_component_paths: "/tone_mapping#model"
+runtime {
+  outside_volume_mode: PROBE_OUTSIDE_VOLUME_MODE_CLAMP_TO_EDGE
+  fallback_irradiance: 0.14
+  fallback_irradiance: 0.17
+  fallback_irradiance: 0.21
+}
+editor {
+  show_grid: false
+  show_probe_diagnostics: false
+  receiver_preview_position: 1.24
+  receiver_preview_position: 1.24
+  receiver_preview_position: 2.29
+}

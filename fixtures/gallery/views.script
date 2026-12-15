@@ -1,0 +1,65 @@
+local MAX_BALLS = 24
+local SPEED = 11.5
+
+local function view(x, y, z, yaw, pitch)
+	return {
+		position = vmath.vector3(x, y, z),
+		rotation = vmath.quat_rotation_y(yaw) * vmath.quat_rotation_x(pitch),
+	}
+end
+
+local function clear_balls(self)
+	for _, id in ipairs(self.balls) do
+		go.delete(id)
+	end
+	self.balls = {}
+end
+
+local function shoot(self, target)
+	local origin = go.get_position()
+	local direction
+	if target.x then
+		local near = camera.screen_xy_to_world(target.x, target.y, msg.url("#camera"))
+		direction = vmath.normalize(near - origin)
+	else
+		direction = vmath.rotate(go.get_rotation(), vmath.vector3(0, 0, -1))
+	end
+
+	if #self.balls == MAX_BALLS then
+		go.delete(table.remove(self.balls, 1))
+	end
+	local ball = factory.create("#balls", origin + direction * 0.75)
+	self.balls[#self.balls + 1] = ball
+	go.set(msg.url(nil, ball, "body"), "linear_velocity", direction * SPEED)
+end
+
+function init(self)
+	-- Use a bright sky behind the openings without adding geometry to the bake.
+	msg.post("@render:", "clear_color", { color = vmath.vector4(3, 4.5, 6, 1) })
+
+	self.balls = {}
+	self.views = {
+		{ position = go.get_position(), rotation = go.get_rotation() },
+		view(3.75, 1.64, 3.48, 1.09, 0.04),    -- Windows
+		view(-1.45, 1.38, -5.3, -2.775, 0.21), -- Skylight
+	}
+	self.view = 1
+end
+
+function on_message(self, message_id, message)
+	if message_id == hash("view") then
+		self.view = self.view % #self.views + 1
+		local next_view = self.views[self.view]
+		go.set_position(next_view.position)
+		go.set_rotation(next_view.rotation)
+	elseif message_id == hash("ball_mode") then
+		msg.post("/probe_receiver#model", message.enabled and "disable" or "enable")
+		if not message.enabled then
+			clear_balls(self)
+		end
+	elseif message_id == hash("shoot") then
+		shoot(self, message)
+	elseif message_id == hash("clear_balls") then
+		clear_balls(self)
+	end
+end

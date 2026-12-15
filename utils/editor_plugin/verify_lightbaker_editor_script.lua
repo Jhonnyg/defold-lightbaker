@@ -8,7 +8,7 @@ local single_lightmap_resource = io.stdout
 local single_probe_resource = io.stderr
 
 io.open = function(path, mode)
-    if path == "/absolute/build/default/main/main_lightmap_diagnostics.json" then
+    if path == "/absolute/build/default/fixtures/minimal/minimal_lightmap_diagnostics.json" then
         local closed = false
         return {
             read = function(_, format)
@@ -51,10 +51,10 @@ editor = {
     get = function(resource, property)
         assert(property == "path")
         if resource == single_lightmap_resource then
-            return "/main/main.lightmap"
+            return "/fixtures/minimal/minimal.lightmap"
         end
         if resource == single_probe_resource then
-            return "/main/main.probevolume"
+            return "/fixtures/minimal/minimal.probevolume"
         end
         return resource.path
     end,
@@ -75,7 +75,7 @@ editor = {
             return {exists = true, is_file = true, path = "/absolute/lightmap-bake"}
         end
         if path:match("^build/default/.+_lightmap_preview%.png$")
-            or path == "build/default/main/main_lightmap_diagnostics.json"
+            or path == "build/default/fixtures/minimal/minimal_lightmap_diagnostics.json"
             or path:match("^[^/].+_lightmap_preview%.png$")
             or path:match("^build/default/.+_probe_preview%.png$")
             or path:match("^build/default/.+_probe_diagnostics%.json$")
@@ -107,12 +107,12 @@ assert(bake.query.selection.type == "resource")
 assert(bake.query.selection.cardinality == "many")
 
 assert(not bake.active({selection = {}}))
-assert(not bake.active({selection = {{path = "/main/main.collection"}}}))
+assert(not bake.active({selection = {{path = "/fixtures/minimal/minimal.collection"}}}))
 assert(not bake.active({selection = {
-    {path = "/main/main.lightmap"},
-    {path = "/main/main.collection"}
+    {path = "/fixtures/minimal/minimal.lightmap"},
+    {path = "/fixtures/minimal/minimal.collection"}
 }}))
-assert(bake.active({selection = {{path = "/main/main.lightmap"}}}))
+assert(bake.active({selection = {{path = "/fixtures/minimal/minimal.lightmap"}}}))
 
 bake.run({selection = {
     {path = "/z/last.lightmap"},
@@ -135,18 +135,18 @@ execute_calls = {}
 local generate_uvs = commands[2]
 assert(generate_uvs.id == "lightbaker.generate-lightmap-uvs")
 assert(generate_uvs.label == "Generate Lightmap UVs")
-assert(not generate_uvs.active({selection = {{path = "/main/main.gltf"}}}))
+assert(not generate_uvs.active({selection = {{path = "/fixtures/minimal/minimal.gltf"}}}))
 assert(generate_uvs.active({selection = {
     {path = "/z/model.glb"},
     {path = "/a/room.glb"}
 }}))
-generate_uvs.run({selection = {{path = "/main/model.glb"}}})
+generate_uvs.run({selection = {{path = "/props/model.glb"}}})
 assert(#execute_calls == 1)
 local execute = execute_calls[1]
 assert(execute[1] == "/absolute/lightmap-bake")
 assert(execute[2] == "--generate-uv")
-assert(execute[3] == "main/model.glb")
-assert(execute[4] == "main/model_lightmapped.glb")
+assert(execute[3] == "props/model.glb")
+assert(execute[4] == "props/model_lightmapped.glb")
 assert(execute[5] == "--resolution" and execute[6] == "2048")
 assert(execute[7] == "--padding" and execute[8] == "4")
 assert(execute[9].reload_resources and execute[9].out == "capture")
@@ -159,9 +159,9 @@ assert(preview.active({selection = single_lightmap_resource}))
 preview.run({selection = single_lightmap_resource})
 assert(#bob_calls == 2)
 assert(save_calls == 2)
-assert(bob_calls[2].options.build_input[1] == "main/main.lightmap")
+assert(bob_calls[2].options.build_input[1] == "fixtures/minimal/minimal.lightmap")
 assert(#opened_files == 1)
-assert(opened_files[1] == "/absolute/main/main_lightmap_preview.png")
+assert(opened_files[1] == "/absolute/fixtures/minimal/minimal_lightmap_preview.png")
 
 execute_calls = {}
 
@@ -169,8 +169,8 @@ local bake_probes = commands[4]
 assert(bake_probes.id == "lightbaker.bake-probe-volumes")
 assert(bake_probes.label == "Bake Probe Volume")
 assert(bake_probes.query.selection.cardinality == "many")
-assert(not bake_probes.active({selection = {{path = "/main/main.lightmap"}}}))
-assert(bake_probes.active({selection = {{path = "/main/main.probevolume"}}}))
+assert(not bake_probes.active({selection = {{path = "/fixtures/minimal/minimal.lightmap"}}}))
+assert(bake_probes.active({selection = {{path = "/fixtures/minimal/minimal.probevolume"}}}))
 bake_probes.run({selection = {
     {path = "/z/last.probevolume"},
     {path = "/a/first.probevolume"}
@@ -195,8 +195,8 @@ assert(probe_preview.active({selection = single_probe_resource}))
 probe_preview.run({selection = single_probe_resource})
 assert(#bob_calls == 4)
 assert(save_calls == 4)
-assert(bob_calls[4].options.build_input[1] == "main/main.probevolume")
+assert(bob_calls[4].options.build_input[1] == "fixtures/minimal/minimal.probevolume")
 assert(#execute_calls == 2)
-assert(opened_files[2] == "/absolute/main/main_probe_preview.png")
+assert(opened_files[2] == "/absolute/fixtures/minimal/minimal_probe_preview.png")
 
 print("Verified lightmap and probe volume editor commands")

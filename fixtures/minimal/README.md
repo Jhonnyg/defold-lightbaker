@@ -1,14 +1,18 @@
-# Cornell room
+# Cornell box
 
-This small scene uses a lightmap for the room and probes for a white sphere
-that moves between the red and green walls. The sphere is excluded from
-both bakes so it never leaves a fixed shadow.
+In `game.project`, set **Bootstrap → Main Collection** to
+[`minimal.collection`](minimal.collection). The room,
+box and textured sphere share a lightmap. The moving white sphere samples
+the probe grid and stays out of both bakes.
 
-1. In the source project, choose `minimal.collection` as the main collection.
-2. Right-click `minimal.lightmap` and choose **Bake Lightmaps**.
-3. Right-click `minimal.probevolume` and choose **Bake Probe Volume**.
-4. Build and run. Look for red and green light on opposite sides of the
-   moving sphere. The light on the walls should stay still.
+1. Right-click `minimal.lightmap` and choose **Bake Lightmaps**.
+2. Right-click `minimal.probevolume` and choose **Bake Probe Volume**.
+3. Build and run. The white sphere should pick up red light near one wall
+   and green light near the other. The lighting on the room should stay still.
+
+The editor shows `minimal_lightmap_preview.png`. When the game runs, the
+lightmap controller binds the HDR atlas from the same bake. If you change
+the room or the lights, bake both resources again.
 
 ## Check the probes
 
@@ -27,11 +31,10 @@ to 1 to try an authored base color instead.
 
 ## Compare noise reduction
 
-Select `minimal_oidn.lightmap` and `minimal_no_denoise.lightmap` together
-and choose **Bake Lightmaps**. Both use one sample per texel to make the
-difference easy to see. Compare their `_lightmap_preview.png` files.
-The diagnostics in `build/default/fixtures/minimal/` identify the active
-filter. These two bakes leave the running scene's `minimal.lightmap` alone.
+The [denoising tests](../denoising/) use this room with the same seed,
+256 × 256 atlas and one sample per texel. Select both `.lightmap` files
+there and choose **Bake Lightmaps**. Compare the two previews to see the
+effect of the filter. These tests leave the playable room's bake untouched.
 
 ## Try changing lights
 

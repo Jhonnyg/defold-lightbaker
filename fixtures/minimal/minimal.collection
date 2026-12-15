@@ -1,4 +1,4 @@
-name: "minimal_lightbaker_fixture"
+name: "cornell_box"
 scale_along_z: 0
 embedded_instances {
   id: "fixture"

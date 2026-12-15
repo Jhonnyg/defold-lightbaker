@@ -13,9 +13,9 @@ PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto"
 OBSTRUCTED_PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto"
 PROBEVOLUME_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.probevolume"
 LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
-OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_oidn.lightmap"
-NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal_no_denoise.lightmap"
-STRESS_LIGHTMAP_FIXTURE="${REPO_ROOT}/main/main.lightmap"
+OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/denoising/minimal_oidn.lightmap"
+NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/denoising/minimal_no_denoise.lightmap"
+DENSITY_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/traversal/traversal.lightmap"
 MULTI_ATLAS_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/traversal/multi_atlas.lightmap"
 
 SDK_ROOT="${1:-${DYNAMO_HOME:-}}"
@@ -223,7 +223,7 @@ round_trip dmLightbakerDDF.LightmapDesc \
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${NO_DENOISE_LIGHTMAP_FIXTURE}" minimal-no-denoise-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
-    "${LIGHTMAP_SCHEMA}" "${STRESS_LIGHTMAP_FIXTURE}" stress-lightmap
+    "${LIGHTMAP_SCHEMA}" "${DENSITY_LIGHTMAP_FIXTURE}" density-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${MULTI_ATLAS_LIGHTMAP_FIXTURE}" multi-atlas-lightmap
 

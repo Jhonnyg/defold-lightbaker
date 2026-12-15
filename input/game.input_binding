@@ -2,3 +2,19 @@ mouse_trigger {
   input: MOUSE_BUTTON_1
   action: "touch"
 }
+key_trigger {
+  input: KEY_B
+  action: "ball_mode"
+}
+key_trigger {
+  input: KEY_V
+  action: "view"
+}
+key_trigger {
+  input: KEY_SPACE
+  action: "shoot"
+}
+key_trigger {
+  input: KEY_R
+  action: "clear_balls"
+}

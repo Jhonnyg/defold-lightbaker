@@ -1,5 +1,5 @@
 [bootstrap]
-main_collection = /fixtures/sponza/sponza.collectionc
+main_collection = /fixtures/gallery/gallery.collectionc
 render = /lightbaker/assets/hdr.renderc
 
 [lightbaker]
@@ -17,8 +17,10 @@ high_dpi = 1
 input_method = HiddenInputField
 
 [physics]
-gravity_y = -1000.0
-scale = 0.01
+type = 3D
+use_fixed_timestep = 1
+gravity_y = -9.81
+scale = 1.0
 
 [html5]
 scale_mode = stretch

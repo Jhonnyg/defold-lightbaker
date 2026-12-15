@@ -8,7 +8,7 @@ settings {
   padding_texels: 2
 }
 materials {
-  id: "/main/model.material#Room"
+  id: "/lightbaker/assets/lightmapped.material#Room"
   base_color: 0.8
   base_color: 0.8
   base_color: 0.8

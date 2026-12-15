@@ -1,0 +1,28 @@
+format_version: 1
+collection: "/fixtures/minimal/minimal.collection"
+atlas {
+  width: 256
+  height: 256
+  padding_texels: 4
+}
+bake {
+  samples_per_texel: 1
+  max_bounces: 3
+  random_seed: 1337
+  denoise_iterations: 4
+  firefly_clamp: 8.0
+}
+include_component_paths: "/fixture#model"
+exclude_component_paths: "/debug/**"
+material_overrides {
+  component_path: "/fixture#model"
+  material_slot: "FixtureMaterial"
+  base_color: 0.8
+  base_color: 0.8
+  base_color: 0.8
+  base_color: 1.0
+  emissive_color: 0.0
+  emissive_color: 0.0
+  emissive_color: 0.0
+  emissive_strength: 1.0
+}

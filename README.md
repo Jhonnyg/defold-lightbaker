@@ -26,11 +26,21 @@ The baker runs on your development machine. Games using lightmaps or probes
 also need a Defold engine built with the included native extension.
 For a source checkout, [build the tools locally](docs/DEVELOPMENT.md) first.
 
-## Try a small room
+## Try the two-room gallery
 
-The source project opens [Sponza](fixtures/sponza/README.md) by default. For
-a faster first bake, fetch its libraries and set **Bootstrap → Main Collection**
-to `/fixtures/minimal/minimal.collection` in the editor.
+The project opens [the gallery](fixtures/gallery/gallery.collection).
+In `fixtures/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
+Then right-click `gallery.probevolume`, choose **Bake Probe Volume**, and run the game.
+Click to switch views as the sphere moves between the rooms, or press
+**Space** to launch a ball through the arch. The [gallery walkthrough](fixtures/gallery/README.md)
+covers aiming, controls and selecting the scene from Bob.
+
+## Try the Cornell box
+
+In `game.project`, set **Bootstrap → Main Collection** to
+[the Cornell box](fixtures/minimal/minimal.collection).
+The walls, floor and props use a baked lightmap. A white sphere moves across
+the same room and samples the baked probes along its path.
 
 1. In `fixtures/minimal`, right-click `minimal.lightmap` and choose **Bake Lightmaps**.
 2. Right-click `minimal.probevolume` and choose **Bake Probe Volume**.

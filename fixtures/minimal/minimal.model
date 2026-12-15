@@ -5,7 +5,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+    texture: "/fixtures/minimal/minimal_lightmap_preview.png"
   }
 }
 materials {
@@ -13,7 +13,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+    texture: "/fixtures/minimal/minimal_lightmap_preview.png"
   }
 }
 materials {
@@ -21,7 +21,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+    texture: "/fixtures/minimal/minimal_lightmap_preview.png"
   }
 }
 materials {
@@ -29,7 +29,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/fixtures/minimal/minimal_oidn_lightmap_preview.png"
+    texture: "/fixtures/minimal/minimal_lightmap_preview.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"

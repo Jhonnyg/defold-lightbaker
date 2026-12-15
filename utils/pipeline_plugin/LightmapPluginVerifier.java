@@ -336,6 +336,44 @@ public final class LightmapPluginVerifier {
         require(actual.equals(expected), "Unexpected sampler order for " + path + ": " + actual);
     }
 
+    private static void verifyBakedExample(Project project, String name) throws Exception {
+        String path = "fixtures/" + name + "/" + name;
+        IResource collection = project.getResource(path + ".collection");
+        require(collection.exists(), "Missing collection: " + path);
+        String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
+        require(collectionText.contains("probe_volume_receiver.script")
+                        && collectionText.contains(name + ".probevolumec")
+                        && collectionText.contains(
+                                "component: \\\"/" + path + ".lightmap\\\"")
+                        && collectionText.contains(
+                                "component: \\\"/" + path + ".probevolume\\\"")
+                        && collectionText.contains(
+                                "component: \\\"/lightbaker/assets/tone_mapping.model\\\""),
+                path + " does not attach its baked lightmap and probe-volume resources");
+
+        Class<? extends Builder> collectionBuilderClass =
+                project.getBuilderFromExtension(collection);
+        require(collectionBuilderClass != null, "Bob did not register the collection builder");
+        Builder collectionBuilder = collectionBuilderClass.getDeclaredConstructor().newInstance();
+        collectionBuilder.setProject(project);
+        Task collectionTask = collectionBuilder.create(collection);
+        boolean probeReachable = false;
+        boolean lightmapReachable = false;
+        for (IResource gameObject : collectionTask.getInputs()) {
+            if (!gameObject.getPath().endsWith(".goc")) {
+                continue;
+            }
+            Task producer = findProducer(project, gameObject);
+            if (producer != null) {
+                List<String> inputs = resourcePaths(producer.getInputs());
+                probeReachable |= containsPathEnding(inputs, name + ".probevolumec");
+                lightmapReachable |= containsPathEnding(inputs, name + ".lightmapc");
+            }
+        }
+        require(probeReachable && lightmapReachable,
+                path + " build graph does not retain both baked resource types");
+    }
+
     private static void verifyProbeReceiver(Project project) throws Exception {
         IResource material = project.getResource("lightbaker/assets/probe_lit.material");
         IResource gpuMaterial = project.getResource("lightbaker/assets/probe_lit_gpu.material");
@@ -362,7 +400,6 @@ public final class LightmapPluginVerifier {
         IResource nativeVolume = project.getResource(
                 "lightbaker/src/res_probevolume.cpp");
         IResource model = project.getResource("fixtures/minimal/probe_receiver.model");
-        IResource collection = project.getResource("fixtures/minimal/minimal.collection");
         require(material.exists() && gpuMaterial.exists() && gpuL2Material.exists()
                         && fragment.exists() && gpuFragment.exists()
                         && gpuL2Fragment.exists()
@@ -371,7 +408,7 @@ public final class LightmapPluginVerifier {
                         && toneMappingVertex.exists() && toneMappingModel.exists()
                         && gameProject.exists()
                         && controller.exists() && nativeVolume.exists()
-                        && model.exists() && collection.exists(),
+                        && model.exists(),
                 "Missing reusable probe receiver assets");
         String fragmentText = new String(fragment.getContent(), StandardCharsets.UTF_8);
         String gpuFragmentText = new String(gpuFragment.getContent(), StandardCharsets.UTF_8);
@@ -393,7 +430,9 @@ public final class LightmapPluginVerifier {
         String nativeVolumeText = new String(nativeVolume.getContent(), StandardCharsets.UTF_8)
                 .replaceAll("\\s+", " ");
         String modelText = new String(model.getContent(), StandardCharsets.UTF_8);
-        String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
+        require(gameProjectText.contains("main_collection = /fixtures/gallery/gallery.collectionc")
+                        || gameProjectText.contains("main_collection = /fixtures/minimal/minimal.collectionc"),
+                "The example must launch the gallery or Cornell box");
         require(fragmentText.contains("probe_sh_r")
                         && fragmentText.contains("probe_sh_g")
                         && fragmentText.contains("probe_sh_b")
@@ -468,46 +507,15 @@ public final class LightmapPluginVerifier {
                 "Probe coefficient packing must apply Defold buffer strides as float elements");
         require(modelText.contains("/lightbaker/assets/probe_lit.material"),
                 "Animated receiver does not use the reusable probe material");
-        require(collectionText.contains("probe_volume_receiver.script")
-                        && collectionText.contains("minimal.probevolumec")
-                        && collectionText.contains(
-                                "component: \\\"/fixtures/minimal/minimal.lightmap\\\"")
-                        && collectionText.contains(
-                                "component: \\\"/fixtures/minimal/minimal.probevolume\\\"")
-                        && collectionText.contains(
-                                "component: \\\"/lightbaker/assets/tone_mapping.model\\\""),
-                "Cornell fixture does not attach its baked lightmap and probe-volume resources");
-
-        Class<? extends Builder> collectionBuilderClass =
-                project.getBuilderFromExtension(collection);
-        require(collectionBuilderClass != null, "Bob did not register the collection builder");
-        Builder collectionBuilder = collectionBuilderClass.getDeclaredConstructor().newInstance();
-        collectionBuilder.setProject(project);
-        Task collectionTask = collectionBuilder.create(collection);
-        boolean probeReachable = false;
-        boolean lightmapReachable = false;
-        for (IResource gameObject : collectionTask.getInputs()) {
-            if (!gameObject.getPath().endsWith(".goc")) {
-                continue;
-            }
-            Task producer = findProducer(project, gameObject);
-            if (producer != null) {
-                List<String> inputs = resourcePaths(producer.getInputs());
-                probeReachable |= containsPathEnding(inputs, "minimal.probevolumec");
-                lightmapReachable |= containsPathEnding(inputs, "minimal.lightmapc");
-            }
-        }
-        require(probeReachable && lightmapReachable,
-                "Cornell collection build graph does not retain both baked resource types");
+        verifyBakedExample(project, "minimal");
+        verifyBakedExample(project, "gallery");
 
         Class<? extends Builder> materialBuilderClass =
                 project.getBuilderFromExtension(material);
         require(materialBuilderClass != null, "Bob did not register the material builder");
         for (IResource shaderMaterial : Arrays.asList(
                 material, gpuMaterial, gpuL2Material, toneMappingMaterial,
-                project.getResource("lightbaker/assets/lightmapped.material"),
-                project.getResource("fixtures/sponza/sponza_pbr.material"),
-                project.getResource("main/model.material"))) {
+                project.getResource("lightbaker/assets/lightmapped.material"))) {
             Builder builder = materialBuilderClass.getDeclaredConstructor().newInstance();
             builder.setProject(project);
             Task materialTask = builder.create(shaderMaterial);
@@ -776,6 +784,10 @@ public final class LightmapPluginVerifier {
             Object material = materials.get(materialIndex);
             require(expectedSlots.get(materialIndex).equals(invokeString(material, "getSlot")),
                     "Imported Cornell material slot was not retained");
+            if (expectedSlots.get(materialIndex).equals("TexturedSphere")) {
+                require(invokeInt(material, "getSourceBaseColorTextureIndex") == 0,
+                        "Cornell sphere lost its glTF base-color texture index");
+            }
             Object bakeMaterial = material.getClass()
                     .getMethod("getBakeMaterial")
                     .invoke(material);
@@ -788,56 +800,17 @@ public final class LightmapPluginVerifier {
         }
     }
 
-    private static void verifySponzaMaterialExtraction(
-            Project project,
-            Class<? extends Builder> builderClass) throws Exception {
-        IResource modelResource = project.getResource("fixtures/sponza/sponza.model");
-        IResource materialResource = project.getResource(
-                "fixtures/sponza/sponza_pbr.material");
-        String modelText = new String(
-                modelResource.getContent(), StandardCharsets.UTF_8);
-        String materialText = new String(
-                materialResource.getContent(), StandardCharsets.UTF_8);
-        require(modelText.contains("PbrMaterial_normalTexture")
-                        && modelText.contains(
-                                "PbrMetallicRoughness_metallicRoughnessTexture")
-                        && materialText.contains(
-                                "name: \"lightbaker_pbr_normal_params\"")
-                        && materialText.contains(
-                                "value { x: 1.0 y: 1.0 z: 1.0 w: 0.0 }"),
-                "Sponza does not bind its external component PBR data maps");
-        IResource source = project.getResource("main/main.lightmap");
-        Builder builder = builderClass.getDeclaredConstructor().newInstance();
-        builder.setProject(project);
-        Task task = builder.create(source);
-        require(containsPathEnding(resourcePaths(task.getInputs()), "main/sponza-avif-hi.meshsetc"),
-                "Sponza MeshSet is not a direct lightmap dependency");
-        buildMeshSetDependencies(project, task);
-
-        List<?> models = extractModels(project, builderClass.getClassLoader(), source, task);
-        require(models.size() == 1, "Expected one extracted Sponza model");
-        List<?> materials = invokeList(models.get(0), "getMaterials");
-        require(materials.size() == 25,
-                "Expected all 25 imported Sponza materials, got " + materials.size());
-        boolean foundBaseColorTexture = false;
-        for (Object material : materials) {
-            if (invokeInt(material, "getSourceBaseColorTextureIndex") >= 0) {
-                foundBaseColorTexture = true;
-                break;
-            }
-        }
-        require(foundBaseColorTexture,
-                "Imported Sponza base-color texture indices were not retained");
-    }
-
     private static void verifyComponentTextureSelection(ClassLoader pluginLoader)
             throws Exception {
         ModelDesc.Builder model = ModelDesc.newBuilder();
         TextFormat.merge("mesh: \"/fixtures/minimal/minimal.gltf\"\n"
-                + "materials { name: \"RedWall\" material: \"/main/model.material\"\n"
+                + "materials { name: \"RedWall\" material: \"/lightbaker/assets/lightmapped.material\"\n"
                 + "  textures { sampler: \"lightmap\" texture: \"/ignored.png\" }\n"
+                + "  textures { sampler: \"PbrMaterial_normalTexture\" texture: \"/normal.png\" }\n"
+                + "  textures { sampler: \"PbrMetallicRoughness_metallicRoughnessTexture\" "
+                + "texture: \"/metal.png\" }\n"
                 + "  textures { sampler: \"PbrMetallicRoughness_baseColorTexture\" "
-                + "texture: \"/fixtures/minimal/generated_lightmap.png\" }\n"
+                + "texture: \"/builtins/assets/images/logo/logo_256.png\" }\n"
                 + "  textures { sampler: \"emissive_map\" "
                 + "texture: \"/fixtures/minimal/minimal_lightmap_preview.png\" }\n"
                 + "}\n", model);
@@ -846,7 +819,7 @@ public final class LightmapPluginVerifier {
         Method assignedTexture = extractorClass.getDeclaredMethod(
                 "assignedTexture", ModelDesc.class, String.class, boolean.class);
         assignedTexture.setAccessible(true);
-        require("/fixtures/minimal/generated_lightmap.png".equals(
+        require("/builtins/assets/images/logo/logo_256.png".equals(
                         assignedTexture.invoke(null, model.build(), "RedWall", false)),
                 "Model component base-color sampler was not selected");
         require("/fixtures/minimal/minimal_lightmap_preview.png".equals(
@@ -917,7 +890,10 @@ public final class LightmapPluginVerifier {
                 "Nested filtering/order mismatch: " + componentPaths(traversalModels));
         require(componentPaths(traversalLights).equals(Arrays.asList(
                         "/nested/lamp#light",
-                        "/nested/referenced_lamp#light")),
+                        "/nested/referenced_lamp#light",
+                        "/test_lights#ambient",
+                        "/test_lights#spot",
+                        "/test_lights#sun")),
                 "Nested light discovery mismatch: " + componentPaths(traversalLights));
         requireTranslation(traversalModels.get(0), 16.0f, 0.0f, 0.0f, "child model");
         requireTranslation(traversalModels.get(1), 12.0f, 0.0f, 0.0f, "parent model");
@@ -968,55 +944,31 @@ public final class LightmapPluginVerifier {
                         "/nested/group/parent#model"),
                 "Recursive wildcard did not cross path segments");
 
-        Object main = discover(project, pluginLoader, "main/main.lightmap").get(0);
-        require(componentPaths(invokeList(main, "getModelReferences")).equals(
-                        Arrays.asList("/go3#model")),
-                "Sponza include filter did not select /go3#model");
-        List<?> mainLights = invokeList(main, "getLights");
-        require(componentPaths(mainLights).equals(Arrays.asList(
-                        "/go1#ambient_light",
-                        "/go4#directional_light",
-                        "/go5#point_light",
-                        "/go6#spot_light")),
-                "Expected all four engine light types in deterministic order: "
-                        + componentPaths(mainLights));
-        require(Arrays.asList(
-                        invokeString(mainLights.get(0), "getLightType"),
-                        invokeString(mainLights.get(1), "getLightType"),
-                        invokeString(mainLights.get(2), "getLightType"),
-                        invokeString(mainLights.get(3), "getLightType"))
-                        .equals(Arrays.asList(
-                                "ambient_light",
-                                "directional_light",
-                                "point_light",
-                                "spot_light")),
-                "Engine light type extraction mismatch");
-        for (Object light : mainLights) {
+        List<String> expectedTypes = Arrays.asList(
+                "point_light", "point_light", "ambient_light", "spot_light", "directional_light");
+        for (int i = 0; i < traversalLights.size(); i++) {
+            Object light = traversalLights.get(i);
+            String type = expectedTypes.get(i);
+            require(type.equals(invokeString(light, "getLightType")),
+                    "Unexpected engine light type for " + invokeString(light, "getComponentPath"));
             Data data = (Data) light.getClass().getMethod("getLight").invoke(light);
-            require(data.getTagsList().equals(Arrays.asList(
-                            "light",
-                            invokeString(light, "getLightType"))),
+            require(data.getTagsList().equals(Arrays.asList("light", type)),
                     "Engine light tags were not normalized: " + data.getTagsList());
+            if (type.equals("spot_light")) {
+                double outerCone = data.getData().getStruct().getFieldsMap()
+                        .get("outer_cone_angle").getNumber();
+                require(Math.abs(outerCone - Math.toRadians(45)) < 0.000001,
+                        "Spot outer cone was not converted from degrees to radians: " + outerCone);
+            }
         }
-        Data spot = (Data) mainLights.get(3)
-                .getClass()
-                .getMethod("getLight")
-                .invoke(mainLights.get(3));
-        double outerCone = spot.getData()
-                .getStruct()
-                .getFieldsMap()
-                .get("outer_cone_angle")
-                .getNumber();
-        require(outerCone >= 0.0 && outerCone <= Math.PI,
-                "Spot outer cone was not converted from degrees to radians: " + outerCone);
     }
 
     private static void verifyDenoiserComparison(
             Project project,
             Class<? extends Builder> builderClass) throws Exception {
         List<String> resources = Arrays.asList(
-                "fixtures/minimal/minimal_oidn.lightmap",
-                "fixtures/minimal/minimal_no_denoise.lightmap");
+                "fixtures/denoising/minimal_oidn.lightmap",
+                "fixtures/denoising/minimal_no_denoise.lightmap");
         List<String> expectedDenoisers = Arrays.asList(
                 "oidn-rtlightmap",
                 "disabled");
@@ -1157,10 +1109,10 @@ public final class LightmapPluginVerifier {
                                     "lightbaker/assets/lightmapped.materialc")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_oidn_lightmap_preview.texturec")
+                                    "fixtures/minimal/minimal_lightmap_preview.texturec")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_oidn_lightmap_preview.png")
+                                    "fixtures/minimal/minimal_lightmap_preview.png")
                             && containsPathEnding(
                                     taskInputs,
                                     "builtins/assets/images/logo/logo_256.png"),
@@ -1236,7 +1188,6 @@ public final class LightmapPluginVerifier {
                     "Single-atlas metadata did not emit one runtime batch");
 
             verifyDiscovery(project, pluginLoader);
-            verifySponzaMaterialExtraction(project, builderClass);
             verifyComponentTextureSelection(pluginLoader);
             verifyController(project);
             verifyInstancedLightmapMaterial(project);
