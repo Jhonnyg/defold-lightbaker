@@ -209,6 +209,44 @@ test "$(grep -c 'green.point_light' "$runtime/branch0.collection")" = 1
 grep -q 'custom_resources = /music,/gi/test.giz' "$runtime/drp.settings"
 grep -q 'gi_path = /gi/test.giz' "$runtime/drp.settings"
 grep -q 'main_collection = /gi/test_gi/main.collectionc' "$runtime/drp.settings"
+# Enabling in the editor should also work from an unconfigured game.
+# Preserve other project settings and late edits when restoring.
+cp "$project/game.project" "$project/configured"
+mkdir -p "$project/drp"
+touch "$project/drp/drp.render"
+cat > "$project/game.project" <<'SETTINGS'
+[project]
+title = Before
+custom_resources = /music
+[bootstrap]
+main_collection = /fixtures.collectionc
+render = /old.renderc
+[drp]
+default_profile = custom
+SETTINGS
+project_gi --enable
+project_gi --check
+grep -qx 'main_collection = /gi/test_gi/main.collectionc' "$project/game.project"
+grep -qx 'render = /drp/drp.renderc' "$project/game.project"
+grep -qx 'default_profile = medium' "$project/game.project"
+grep -qx 'gi_source = /gi/test.surfacegi' "$project/game.project"
+grep -qx 'custom_resources = /music,/gi/test.giz' "$project/game.project"
+cp "$project/game.project" "$project/enabled"
+project_gi --enable
+cmp "$project/enabled" "$project/game.project"
+cp "$desc" "$project/gi/other.surfacegi"
+if java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+        com.defold.extension.pipeline.SurfaceGIBake --enable "$project" /gi/other.surfacegi; then exit 1; fi
+test ! -e "$project/gi/other.giz"
+cmp "$project/enabled" "$project/game.project"
+printf '\n[custom]\nretain = 123\n' >> "$project/game.project"
+project_gi --restore
+grep -qx 'render = /old.renderc' "$project/game.project"
+grep -qx 'custom_resources = /music' "$project/game.project"
+grep -qx 'default_profile = custom' "$project/game.project"
+grep -qx 'retain = 123' "$project/game.project"
+if grep -q '^gi_source' "$project/game.project"; then exit 1; fi
+cp "$project/configured" "$project/game.project"
 cp "$authored" "$project/fresh"
 printf 'corrupt' >> "$authored"
 if project_gi --check; then exit 1; fi

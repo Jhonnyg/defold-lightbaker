@@ -169,32 +169,34 @@
   (g/set-property self :descriptor
     (protobuf/inject-defaults @descriptor-class descriptor)))
 
-(def ^:private bake-method
+(def ^:private operation-method
   (delay
     (let [^Class launcher
           (workspace/load-class! "com.defold.extension.pipeline.SurfaceGIBake")]
-      (.getMethod launcher "bake" (into-array Class [String String])))))
+      (.getMethod launcher
+                  "run"
+                  (into-array Class [String String String])))))
 
-(defn- bake! [directory path]
-  (let [^Method method @bake-method]
+(defn- invoke-operation! [directory path operation]
+  (let [^Method method @operation-method]
     (try
-      (.invoke method nil (object-array [directory path]))
+      (.invoke method nil (object-array [directory path operation]))
       (catch InvocationTargetException error
         (throw (.getCause error))))))
 
 (defonce ^:private baking (atom false))
 
-(defn- run-bake! [workspace changes-view path]
+(defn- run-operation! [workspace changes-view path {:keys [operation progress-label]}]
   (let [directory (.getAbsolutePath (workspace/project-directory workspace))
 
         message
         (localization/message "lightbaker.progress.surface-gi"
                               {}
-                              (str "Baking Surface GI " path))]
+                              (str progress-label " " path))]
     (app-view/render-main-task-progress! (progress/make-indeterminate message))
     (future
       (try
-        (let [report (bake! directory path)]
+        (let [report (invoke-operation! directory path operation)]
           (run! console/append-console-line! (string/split-lines report))
           (ui/run-later
             (disk/async-reload! (app-view/make-render-task-progress :resource-sync)
@@ -215,18 +217,29 @@
            (= "surfacegi" (resource/ext item)))))
   (enabled? []
     (and (not @baking) (disk-availability/available?)))
-  (run [selection app-view changes-view project prefs workspace]
+  (run [selection app-view changes-view project prefs workspace user-data]
     (let [path (resource/proj-path (first selection))]
       (when (compare-and-set! baking false true)
         (app-view/async-save!
           app-view changes-view project prefs project/dirty-save-data
           (fn after-save! [successful _render-reload-progress! _render-save-progress!]
             (if successful
-              (run-bake! workspace changes-view path)
+              (run-operation! workspace changes-view path user-data)
               (reset! baking false))))))))
 
 (handler/register-menu! ::bake-menu :editor.asset-browser/context-menu-end
-  [{:label "Bake Surface GI" :command ::bake}])
+  [{:label "Bake Surface GI"
+    :command ::bake
+    :user-data {:operation "--bake" :progress-label "Baking Surface GI"}}
+   {:label "Bake and Enable Surface GI in DRP"
+    :command ::bake
+    :user-data {:operation "--enable" :progress-label "Connecting Surface GI"}}
+   {:label "Check Surface GI Bake"
+    :command ::bake
+    :user-data {:operation "--check" :progress-label "Checking Surface GI"}}
+   {:label "Restore Previous Project Settings"
+    :command ::bake
+    :user-data {:operation "--restore" :progress-label "Restoring settings for"}}])
 
 (fn register-surface-gi! [workspace]
   (g/transact

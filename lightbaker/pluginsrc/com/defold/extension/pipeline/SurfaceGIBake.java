@@ -52,7 +52,7 @@ public final class SurfaceGIBake {
     }
 
     // Close Bob and release its scene buffers before launching the native bake.
-    private static File export(Path root, String path, SurfaceGIProject runtime, boolean check) throws Exception {
+    private static File export(Path root, String path, SurfaceGIProject runtime, boolean check, boolean enable) throws Exception {
         try (Project project = new Project(new DefaultFileSystem(), root.toString(), "build/surfacegi")) {
             project.loadProjectFile(false);
             String[] libraries = project.getProjectProperties().getStringArrayValue("project", "dependencies");
@@ -71,7 +71,10 @@ public final class SurfaceGIBake {
             }
             build(request, producers);
             String configured = project.getProjectProperties().getStringValue("drp", "gi_source", "");
-            if (path.equals(configured)) {
+            if (enable && !project.getResource("/drp/drp.render").exists()) {
+                throw new IOException("Install DRP and fetch libraries before enabling Surface GI.");
+            }
+            if (enable || path.equals(configured)) {
                 ((SurfaceGIBuilder) request.getBuilder()).prepareRuntime(request.firstInput(),
                         path.substring(1, path.length() - ".surfacegi".length()), runtime);
             } else if (check) {
@@ -83,22 +86,33 @@ public final class SurfaceGIBake {
 
     /** Bake one descriptor. A matching drp.gi_source also produces a runtime collection and Bob settings. */
     public static synchronized String bake(String directory, String descriptor) throws Exception {
-        return run(directory, descriptor, false);
+        return run(directory, descriptor, "--bake");
     }
 
-    private static String run(String directory, String descriptor, boolean check) throws Exception {
+    /** Shared editor and CLI operations. Only explicit enable and restore change game.project. */
+    public static synchronized String run(String directory, String descriptor, String operation) throws Exception {
+        boolean check = operation.equals("--check");
+        boolean enable = operation.equals("--enable");
+        boolean restore = operation.equals("--restore");
+        if (!check && !enable && !restore && !operation.equals("--bake")) {
+            throw new IllegalArgumentException("Expected --bake, --check, --enable or --restore");
+        }
         Path root = Path.of(directory).toRealPath();
         String path = descriptor.startsWith("/") ? descriptor.substring(1) : descriptor;
         Path input = root.resolve(path).normalize();
-        if (!path.endsWith(".surfacegi") || !input.startsWith(root) || !Files.isRegularFile(input)
+        if (path.contains("\n") || path.contains("\r") || path.contains(",") || path.contains("\t")
+                || !path.endsWith(".surfacegi") || !input.startsWith(root) || !Files.isRegularFile(input)
                 || !input.toRealPath().startsWith(root)) {
             throw new IOException("Expected a writable project-local .surfacegi resource: " + descriptor);
         }
         String stem = root.relativize(input).toString().replace(File.separatorChar, '/');
         stem = stem.substring(0, stem.length() - ".surfacegi".length());
+        SurfaceGISettings settings = enable || restore ? new SurfaceGISettings(root, stem) : null;
+        if (restore) return settings.restore();
+        if (enable) settings.validateEnable();
         Path destination = root.resolve(stem + ".giz");
         SurfaceGIProject runtime = new SurfaceGIProject(stem);
-        File host = export(root, "/" + stem + ".surfacegi", runtime, check);
+        File host = export(root, "/" + stem + ".surfacegi", runtime, check, enable);
         Path request = root.resolve("build/surfacegi").resolve(stem + ".surfacegirequest");
         runtime.validateOutput(root);
         if (check) return runtime.finish(root, request, destination, true);
@@ -106,12 +120,13 @@ public final class SurfaceGIBake {
                 request.toString(), "--output", destination.toString());
         String log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
         if (result.ret != 0) throw new IOException("Surface GI bake failed: " + log);
-        return log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, destination, false);
+        String report = log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, destination, false);
+        return enable ? report + settings.enable(runtime.settings()) : report;
     }
 
     public static void main(String[] args) throws Exception {
-        boolean check = args.length == 3 && args[0].equals("--check");
-        if (!check && args.length != 2) throw new IllegalArgumentException("Expected [--check] project root and /path/to/level.surfacegi");
-        System.out.println(check ? run(args[1], args[2], true) : bake(args[0], args[1]));
+        if (args.length == 2) System.out.println(bake(args[0], args[1]));
+        else if (args.length == 3) System.out.println(run(args[1], args[2], args[0]));
+        else throw new IllegalArgumentException("Expected [--enable|--check|--restore] project root and /path/to/level.surfacegi");
     }
 }

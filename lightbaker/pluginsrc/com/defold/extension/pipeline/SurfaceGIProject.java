@@ -141,11 +141,18 @@ final class SurfaceGIProject {
         return text.toString();
     }
 
-    private static void write(Path path, String content) throws IOException {
+    String settings() {
+        return files.get(folder + "drp.settings");
+    }
+
+    static void write(Path path, String content) throws IOException {
         if (Files.exists(path) && Files.readString(path).equals(content)) return;
         Path temp = Files.createTempFile(path.getParent(), "surface-", ".tmp");
         try {
             Files.writeString(temp, content);
+            if (Files.exists(path) && Files.getFileStore(path).supportsFileAttributeView("posix")) {
+                Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(path));
+            }
             Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(temp);

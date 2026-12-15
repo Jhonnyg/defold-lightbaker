@@ -14,27 +14,31 @@ before opening Defold. You do not need a lightmap UV set or probes.
 
 1. Create a **Surface GI** resource, or open [minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi). Choose the collection containing the static models and fixed lights. Leave Include Models empty to include all models, or filter by component address. Exclude moving actors.
 2. Set the patch spacing (zero for automatic), sky, and light rules. Transfer Rays controls sampling quality. Every patch retains up to 128 links.
-3. Right-click the `.surfacegi` file in Assets and select **Bake Surface GI**. This saves the project and starts a local bake. Check the console for counts and errors. A successful bake publishes a sibling `.giz` file. Failure leaves the previous package intact.
-4. For automatic setup, [connect a collection to DRP](#connect-a-collection-to-drp). For manual setup, include the package path in `project.custom_resources` and set `drp.gi_path` to that path with `drp.gi_surface=1` and `drp.gi_enabled=1` in the DRP project. Rebake explicitly after changing contributors or settings. Ordinary builds do not rebake or check freshness.
+3. With a compatible DRP installed, right-click the resource and select **Bake and Enable Surface GI in DRP**. This saves the project, runs the native bake and connects the result to your game. Wait for the console to confirm that the bake succeeded.
+4. Build and play normally. Keep editing the original collection. After changing it, a material or a light rule, use **Check Surface GI Bake** to check freshness or **Bake Surface GI** to refresh the data. A normal build skips both operations.
 
 ## Connect a collection to DRP
 
-For a project with DRP installed, add the following setting to `game.project`.
-Replace the resource path with your descriptor.
+**Bake and Enable Surface GI in DRP** selects a playable copy of the
+collection and the DRP renderer in `game.project`. It includes the sibling
+`.giz` file in custom resources, enables surface receivers and selects the
+medium profile unless high is active. The copy keeps live lights and omits
+Static and Disabled lights, including those in nested collections.
 
-```ini
-[drp]
-gi_source = /main/room.surfacegi
-```
+Use **Restore Previous Project Settings** on the same resource to switch
+back before connecting another collection. The previous renderer and
+bootstrap settings are saved in the generated folder alongside the playable
+copy. Keep that folder until you restore. Unrelated project edits and
+the baked files remain available. Existing effects implemented in your
+own render script are only active when using that renderer.
 
-Bake that resource in the editor or with the CLI. This also generates
-`main/room_gi/main.collection` and `main/room_gi/drp.settings`. The collection
-keeps live lights and omits the components marked Static or Disabled, even
-inside nested collections. The original collection stays editable. The settings
-select that playable copy, the DRP renderer and the matching `.giz` package.
-The generated folder belongs to the baker. Keep game code and assets outside it.
+## Command line and CI
 
-From the project directory, check the last bake and build with the settings.
+Use `--enable` and `--restore` for the same operations on the command line.
+To keep project settings under manual control, set only `gi_source` inside
+`[drp]` to the descriptor path, for example `/main/room.surfacegi`. Use
+**Bake Surface GI** to generate `main/room_gi/main.collection` and the Bob
+settings file. Check the bake and apply the overlay when building.
 
 ```sh
 java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
@@ -44,9 +48,8 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" --settings main/room_gi/drp.settings
 
 The check re-exports the collection without tracing rays. It fails if the
 request, package or generated resources differ from the last bake.
-Run it before building in CI. For editor play, copy the settings from
-`drp.settings` into the matching sections of `game.project`. Bob reads the
-overlay only when passed `--settings`.
+Run it before building in CI. Skip the overlay when the project already
+uses **Bake and Enable Surface GI in DRP**.
 
 The integrated mode supports one bootstrap collection and rejects Mixed
 fixtures because DRP cannot yet separate their live direct light from bounce.
