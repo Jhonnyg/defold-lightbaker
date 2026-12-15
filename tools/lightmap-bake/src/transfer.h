@@ -49,6 +49,8 @@ namespace lightbaker::transfer
         Vec3 position, normal;
         uint32_t patch;
         float score;
+        // Largest incident edge in patch cells. Nonpositive if interpolation is unsafe.
+        float span;
     };
     struct Detail
     {

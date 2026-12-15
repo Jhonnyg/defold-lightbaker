@@ -123,7 +123,9 @@ namespace lightbaker::transfer
 
         bool EqualRecords(const Record& a, const Record& b)
         {
-            return memcmp(&a, &b, sizeof(Record)) == 0;
+            // On little-endian hosts the hint sorts last. Keep the lowest
+            // (most conservative) hint for duplicate vertex bindings.
+            return a.xy == b.xy && a.z_row == b.z_row && ((a.normal ^ b.normal) & 0x00ffffffu) == 0;
         }
 
         // Preserve the bytewise ordering used by existing packages.
@@ -170,6 +172,14 @@ namespace lightbaker::transfer
 
                 uint32_t row = std::lower_bound(rows.Begin(), rows.End(), 0xffff0000u | v->patch, ByteOrder) - rows.Begin();
                 Vec3 p = (v->position - origin) * scale;
+                // Encode the maximum edge in 1/32-cell steps in the spare
+                // normal byte. 128..254 are tagged, zero keeps the full path.
+                uint32_t hint = 0;
+                if (v->span > 0.f && v->span <= 127.f / 32.f)
+                {
+                    hint = 255u - uint32_t(std::ceil(v->span * 32.f));
+                }
+                uint32_t normal = PackNormal(v->normal) | (hint << 24);
                 // Include adjacent cells around quantization boundaries.
                 for (uint32_t x = uint32_t(p.x - .04f); x <= uint32_t(p.x + .04f); ++x)
                 {
@@ -182,7 +192,7 @@ namespace lightbaker::transfer
                                 records.OffsetCapacity(records.Capacity() / 2 + 1);
                             }
 
-                            records.Push({ x | (y << 16), z | (row << 16), PackNormal(v->normal) });
+                            records.Push({ x | (y << 16), z | (row << 16), normal });
                         }
                     }
                 }

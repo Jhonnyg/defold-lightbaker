@@ -55,6 +55,21 @@ The integrated mode supports one bootstrap collection and rejects Mixed
 fixtures because DRP cannot yet separate their live direct light from bounce.
 For manual setup, leave `gi_source` unset and use the light rules below.
 
+## Adaptive receivers in DRP
+
+New native bakes automatically mark dense static surfaces where DRP can
+interpolate lighting between vertices. To try it, rebake once, enable
+**Adaptive receivers** in DRP and open **GI receivers**. Yellow shows
+where the shader skips the full surface lookup. Older bakes continue to
+work without this optimization.
+
+The baker records the longest edge touching each vertex in units of local
+patch spacing, rounded up to 1/32 of a cell. It rejects vertices with
+mismatched normals or missing local support. The high byte of the packed
+vertex normal stores 255 minus the number of steps for lengths from 1 to
+127 steps. Zero requests the full lookup. This keeps the package layout,
+lighting samples and link counts unchanged.
+
 ## Manual light setup
 
 Light rules use addresses like `/rig/lamp#light`. A single `*` stays within a path segment and `**` spans nested instances. Overlapping rules and rules matching nothing fail the bake. Only point and spot lights can be baked. Group 0 includes the sky. Groups 1 and 2 correspond to DRP's adjustable A and B gains. Names are editor labels.

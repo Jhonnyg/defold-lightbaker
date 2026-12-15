@@ -25,7 +25,7 @@ scene="$project/build/default/room.bakescene"
 "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.3
 "$tool" --bake-transfer "$scene" --output "$project/b.giz" --spacing 0.3
 cmp "$project/a.giz" "$project/b.giz"
-java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/a.giz"
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/a.giz" --adaptive
 # A failed bake must retain the previous valid output.
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.000001; then exit 1; fi
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --rays 3; then exit 1; fi

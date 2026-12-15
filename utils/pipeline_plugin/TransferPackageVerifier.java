@@ -124,6 +124,17 @@ public final class TransferPackageVerifier {
         check(g.get(6) == links && g.get(11) == links+128*n && g.get(10) == taps, "link offsets");
         check(g.get(16) == lookup && g.get(17) == records && g.get(lookup) == 0 &&
                 g.get(records-1) == g.get(27) && g.get(28) == surface, "vertex lookup");
+        // A vertex tag is the inverse of an edge length rounded up to
+        // 1/32 cell. The minimal scene contains both dense and coarse faces.
+        int hints = 0;
+        for (int i = records; i < surface; i += 3) {
+            int tag = g.get(i+2) >>> 24;
+            check(tag == 0 || (tag >= 128 && tag < 255), "adaptive edge tag");
+            if (tag != 0) ++hints;
+        }
+        if (args.length == 2 && args[1].equals("--adaptive")) {
+            check(hints > 0 && hints < g.get(27), "expected dense and coarse receivers");
+        }
         int end = ids + n*10;
         check(end == (lighting ? g.get(31) : words) && g.get(ids-1) == n, "surface lookup");
         boolean mixed = args.length == 2 && args[1].equals("--mixed");

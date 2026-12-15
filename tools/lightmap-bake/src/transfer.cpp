@@ -466,8 +466,46 @@ namespace lightbaker::transfer
                     float score = f.area * std::max(0.001f, Dot(f.normal, tri.normal[c]));
                     if (score >= v.score)
                     {
-                        v = { tri.position[c], tri.normal[c], Lookup(graph, tri.position[c], f.label, f.corners[c]), score };
+                        v = { tri.position[c], tri.normal[c], Lookup(graph, tri.position[c], f.label, f.corners[c]), score, 0.f };
                     }
+                }
+            }
+
+            // The shader can interpolate on dense meshes. Keep reconstruction
+            // on coarse faces and vertices bound across a crease or cell gap.
+            // Classify all incident faces so shared vertices have one decision.
+            for (uint32_t t = 0; t < faces.Size(); ++t)
+            {
+                const Face& f = faces[t];
+                if (!f.kept)
+                {
+                    continue;
+                }
+
+                const Triangle& tri = geo.scene.triangles[t];
+                float edge = 0;
+                for (uint32_t c = 0; c < 3; ++c)
+                {
+                    edge = std::max(edge, Length(tri.position[c] - tri.position[(c + 1) % 3]));
+                }
+
+                for (uint32_t c = 0; c < 3; ++c)
+                {
+                    Vertex& v = graph.vertices[geo.indices[t * 3 + c]];
+                    if (v.span < 0.f)
+                    {
+                        continue;
+                    }
+                    if (v.patch == INVALID || Dot(f.normal, v.normal) < .9f ||
+                        graph.patches[v.patch].key != Key(graph, v.position, f.label))
+                    {
+                        v.span = -1.f;
+                        continue;
+                    }
+
+                    bool fine = (graph.patches[v.patch].key & FINE_KEY) != 0;
+                    float span = fine ? edge * graph.detail.scale : float(edge / graph.spacing);
+                    v.span = std::max(v.span, span);
                 }
             }
 
