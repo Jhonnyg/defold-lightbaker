@@ -89,7 +89,12 @@ case "${PLATFORM}" in
 esac
 
 cmake "${CMAKE_ARGS[@]}"
-cmake --build "${BUILD_DIR}" --config "${CONFIG}" --parallel
+# An unqualified --parallel overrides CMAKE_BUILD_PARALLEL_LEVEL on CI.
+parallel=(--parallel)
+if [[ -n "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]]; then
+    parallel+=("$CMAKE_BUILD_PARALLEL_LEVEL")
+fi
+cmake --build "${BUILD_DIR}" --config "${CONFIG}" "${parallel[@]}"
 cmake -E remove_directory "${OUTPUT_DIR}"
 cmake --install "${BUILD_DIR}" --config "${CONFIG}" --component lightbaker_tool --prefix "${OUTPUT_DIR}"
 

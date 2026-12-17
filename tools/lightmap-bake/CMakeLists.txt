@@ -23,13 +23,26 @@ else()
 endif()
 
 if(WIN32)
-    set(PROTOC_EXECUTABLE "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc.exe")
-    set(PROTOBUF_LIBRARY "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.lib")
+    set(BAKER_PROTOC "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc.exe")
+    set(BAKER_PROTOBUF "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.lib")
 else()
-    set(PROTOC_EXECUTABLE "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc")
-    set(PROTOBUF_LIBRARY "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.a")
+    set(BAKER_PROTOC "${DEFOLD_SDK_ROOT}/ext/bin/${DEFOLD_HOST_PAIR}/protoc")
+    set(BAKER_PROTOBUF "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.a")
 endif()
-if(NOT EXISTS "${PROTOC_EXECUTABLE}" OR NOT EXISTS "${PROTOBUF_LIBRARY}")
+set(BAKER_PROTO_INCLUDE "${DEFOLD_SDK_ROOT}/ext/include")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EXISTS "${BAKER_PROTOBUF}")
+    # Public SDKs contain the protoc used for Bob's Java bindings but omit
+    # the C++ runtime. Generate C++ with the compiler from the same package
+    # as the static library. Never mix the two protobuf versions.
+    set(Protobuf_USE_STATIC_LIBS ON)
+    find_package(Protobuf 3.21 REQUIRED MODULE)
+    if(NOT Protobuf_PROTOC_EXECUTABLE OR NOT Protobuf_LIBRARY MATCHES "[.]a$")
+        message(FATAL_ERROR "Install protobuf-compiler and libprotobuf-dev for the native baker")
+    endif()
+    set(BAKER_PROTOC "${Protobuf_PROTOC_EXECUTABLE}")
+    set(BAKER_PROTOBUF protobuf::libprotobuf)
+    set(BAKER_PROTO_INCLUDE "${Protobuf_INCLUDE_DIR}")
+elseif(NOT EXISTS "${BAKER_PROTOC}" OR NOT EXISTS "${BAKER_PROTOBUF}")
     message(FATAL_ERROR "Defold protobuf tools are missing for ${DEFOLD_HOST_PAIR}")
 endif()
 
@@ -45,10 +58,10 @@ set(PROTO_SOURCES
 add_custom_command(
     OUTPUT ${PROTO_SOURCES}
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${PROTO_GEN_DIR}"
-    COMMAND "${PROTOC_EXECUTABLE}"
+    COMMAND "${BAKER_PROTOC}"
         "--proto_path=${LIGHTBAKER_SCHEMA_DIR}"
         "--proto_path=${DEFOLD_PROTO_DIR}"
-        "--proto_path=${DEFOLD_SDK_ROOT}/ext/include"
+        "--proto_path=${BAKER_PROTO_INCLUDE}"
         "--cpp_out=${PROTO_GEN_DIR}"
         lightbaker_ddf.proto gamesys/data_ddf.proto ddf/ddf_struct.proto ddf/ddf_extensions.proto
     DEPENDS
@@ -207,7 +220,7 @@ target_link_libraries(lightmap-bake PRIVATE
     embree
     lightbaker_xatlas
     lightbaker_proto
-    "${PROTOBUF_LIBRARY}"
+    "${BAKER_PROTOBUF}"
 )
 # Recent Defold SDKs ship protobuf with separate Abseil and UTF-8 archives.
 # Compile the generated messages with the SDK's RTTI policy in that case.
@@ -215,7 +228,7 @@ set(DEFOLD_EXT_LIB "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}")
 file(GLOB PROTOBUF_SUPPORT
     "${DEFOLD_EXT_LIB}/*absl_*${CMAKE_STATIC_LIBRARY_SUFFIX}"
     "${DEFOLD_EXT_LIB}/*utf8_*${CMAKE_STATIC_LIBRARY_SUFFIX}")
-if(PROTOBUF_SUPPORT)
+if(PROTOBUF_SUPPORT AND NOT BAKER_PROTOBUF STREQUAL "protobuf::libprotobuf")
     target_link_libraries(lightmap-bake PRIVATE ${PROTOBUF_SUPPORT})
     if(MSVC)
         target_compile_options(lightbaker_proto PRIVATE /GR-)

@@ -1,0 +1,65 @@
+name: Linux x86-64 Lightbaker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-host-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DYNAMO_HOME: ${{ github.workspace }}/build/defold-sdk
+      CMAKE_GENERATOR: Ninja
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
+            libprotobuf-dev protobuf-compiler zlib1g-dev unzip
+
+      - uses: actions/cache@v4
+        with:
+          path: build/downloads
+          key: linux-sdk-${{ hashFiles('utils/provision_linux_sdk.sh') }}
+
+      - name: Prepare the Defold SDK and Bob
+        run: |
+          ./utils/provision_linux_sdk.sh "$DYNAMO_HOME"
+          "$DYNAMO_HOME/ext/bin/x86_64-linux/protoc" --version
+          java -jar "$DYNAMO_HOME/share/java/bob.jar" --version
+
+      - name: Verify frozen defaults, source migrations and invalid settings
+        run: |
+          ./utils/build_pipeline_plugin.sh
+          classpath="$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar"
+          javac --release 11 -cp "$classpath" -d build/verifier utils/pipeline_plugin/AuthoringVerifier.java
+          java -cp "$classpath:build/verifier" com.defold.extension.pipeline.AuthoringVerifier .
+
+      - name: Build the Linux x86-64 baker and run native smoke tests
+        run: |
+          ./utils/build_host_tool.sh x86_64-linux
+          SKIP_BUILD=1 ./utils/test_first_cut.sh x86_64-linux
+
+      - name: Compare original and migrated lightmaps and probes in Cornell and Gallery
+        run: ./utils/test_uv_pipeline.sh lightbaker/plugins/bin/x86_64-linux/lightmap-bake
+
+      - name: Check Surface GI migration, bake parity and stale inputs
+        run: ./utils/test_surface_transfer.sh lightbaker/plugins/bin/x86_64-linux/lightmap-bake
