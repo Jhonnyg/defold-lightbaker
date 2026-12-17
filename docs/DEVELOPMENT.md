@@ -180,24 +180,35 @@ Verification does not publish binaries. Use the release workflow below for packa
 
 ## Prepare a release
 
-Use the [release workflow](../.github/workflows/release-host-tools.yml)
-with an SDK archive URL and SHA-256 digest. The archive must include the
-tools and libraries for each host. The workflow builds packages for Apple
-silicon and Intel macOS, arm64 and x86_64 Linux, and x86_64 Windows.
-Linux arm64 uses the bilateral filter when OIDN is unavailable.
+Push to `master` or run [Package Lightbaker](../.github/workflows/release-host-tools.yml)
+from Actions to build a candidate. It reuses the five-host verification workflow
+and downloads the pinned SDK and Bob automatically. Each runner extracts and
+tests its own package. Linux x86-64 then checks the hashes, combines all five
+hosts with the new Bob plugin and bakes Cornell using the assembled ZIP.
+
+Download the `defold-lightbaker-release` artifact and extract it. The game
+dependency is `defold-lightbaker-<version>.zip`. The other ZIPs contain the
+individual tools for macOS and Linux on ARM64 and x86-64, and Windows x86-64.
+The manifest lists their sizes, SHA-256 checksums and denoisers.
+
+To publish, push a `vX.Y.Z` tag on the tested commit. Use the version from
+[`project(lightmap_bake VERSION …)`](../tools/lightmap-bake/CMakeLists.txt).
+Only a matching tag push creates a GitHub Release, after rebuilding and
+checking the packages. A branch push or manual run never publishes a release.
 
 To test a host package locally, run `./utils/package_host_artifact.sh`.
 The script extracts the archive and starts the packaged tool. After collecting
-all five host packages in `build/releases/`, run the following.
+all five host packages in `build/releases/`, run these commands on Linux or macOS.
 
 ```sh
+./utils/build_pipeline_plugin.sh
 ./utils/generate_release_manifest.sh
 ./utils/assemble_extension_release.sh
 ./utils/generate_release_manifest.sh
+./utils/test_extension_release.sh build/releases/defold-lightbaker-*.zip
 ```
 
-Check the combined `defold-lightbaker-<version>.zip` in a clean game.
-Its root `game.project` exposes only `lightbaker/`. The sample project,
+The combined ZIP's root `game.project` exposes only `lightbaker/`. The sample project,
 test data and Java source stay out of the game dependency. Keep the
 [third-party notices](../THIRD_PARTY_NOTICES.md) and host licenses with
-the release. The workflow creates artifacts and leaves publication to you.
+the release.

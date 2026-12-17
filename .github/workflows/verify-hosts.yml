@@ -1,6 +1,12 @@
 name: Verify Lightbaker hosts
 
 on:
+  workflow_call:
+    inputs:
+      package:
+        description: Upload tested host packages and the shared Bob plugin
+        type: boolean
+        default: false
   workflow_dispatch:
   push:
     branches: ['ci-*']
@@ -9,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-hosts-${{ github.ref }}
+  group: verify-hosts-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -153,3 +159,22 @@ jobs:
         if: ${{ !cancelled() && steps.baker.outcome == 'success' }}
         timeout-minutes: 10
         run: ./utils/test_surface_transfer.sh "$BAKER"
+
+      - name: Package and self-test the extracted baker
+        if: inputs.package
+        run: ./utils/package_host_artifact.sh "$PLATFORM"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.package
+        with:
+          name: lightbaker-host-${{ matrix.platform }}
+          path: build/releases/lightbaker-host-${{ matrix.platform }}.*
+          if-no-files-found: error
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.package && matrix.platform == 'x86_64-linux'
+        with:
+          name: lightbaker-pipeline-plugin
+          path: lightbaker/plugins/share/pluginLightbakerExt.jar
+          if-no-files-found: error

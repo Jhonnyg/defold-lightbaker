@@ -1,122 +1,28 @@
-name: Build lightbaker release artifacts
+name: Package Lightbaker
 
 on:
   workflow_dispatch:
-    inputs:
-      defold_sdk_url:
-        description: URL of a Defold SDK archive containing share/java/bob.jar
-        required: false
-        type: string
-      defold_sdk_sha256:
-        description: SHA-256 of the Defold SDK archive
-        required: false
-        type: string
+  push:
+    branches: [master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
 
 jobs:
-  host:
-    name: ${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: arm64-macos
-            runner: macos-15
-          - platform: x86_64-macos
-            runner: macos-15-intel
-          - platform: x86_64-linux
-            runner: ubuntu-24.04
-          - platform: arm64-linux
-            runner: ubuntu-24.04-arm
-          - platform: x86_64-win32
-            runner: windows-2025
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Defold SDK
-        shell: bash
-        env:
-          DEFOLD_SDK_URL: ${{ inputs.defold_sdk_url || secrets.DEFOLD_SDK_URL || vars.DEFOLD_SDK_URL }}
-          DEFOLD_SDK_SHA256: ${{ inputs.defold_sdk_sha256 || secrets.DEFOLD_SDK_SHA256 || vars.DEFOLD_SDK_SHA256 }}
-        run: |
-          if [[ -z "${DEFOLD_SDK_URL}" || -z "${DEFOLD_SDK_SHA256}" ]]; then
-            echo "Set the SDK URL and SHA-256 workflow inputs, secrets, or repository variables" >&2
-            exit 2
-          fi
-          mkdir -p "${RUNNER_TEMP}/defold-sdk"
-          curl --fail --location --retry 3 "${DEFOLD_SDK_URL}" --output "${RUNNER_TEMP}/defold-sdk.tar"
-          actual_sha256="$(./utils/sha256_file.sh "${RUNNER_TEMP}/defold-sdk.tar")"
-          expected_sha256="$(printf '%s' "${DEFOLD_SDK_SHA256}" | tr '[:upper:]' '[:lower:]')"
-          if [[ "${actual_sha256}" != "${expected_sha256}" ]]; then
-            echo "Defold SDK checksum mismatch" >&2
-            exit 2
-          fi
-          (cd "${RUNNER_TEMP}/defold-sdk" && cmake -E tar xf "${RUNNER_TEMP}/defold-sdk.tar")
-          sdk_bob="$(find "${RUNNER_TEMP}/defold-sdk" -path '*/share/java/bob.jar' -type f -print -quit)"
-          if [[ -z "${sdk_bob}" ]]; then
-            echo "The SDK archive contains no share/java/bob.jar" >&2
-            exit 2
-          fi
-          sdk_root="$(cd "$(dirname "${sdk_bob}")/../.." >/dev/null 2>&1 && pwd)"
-          echo "DYNAMO_HOME=${sdk_root}" >> "${GITHUB_ENV}"
-
-      - name: Build and self-test
-        shell: bash
-        run: ./utils/build_host_tool.sh "${{ matrix.platform }}"
-
-      - uses: actions/setup-java@v4
-        if: matrix.platform == 'x86_64-linux'
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Build Bob pipeline plugin
-        if: matrix.platform == 'x86_64-linux'
-        shell: bash
-        run: ./utils/build_pipeline_plugin.sh
-
-      - name: Verify native bakes before packaging
-        if: matrix.platform == 'x86_64-linux'
-        shell: bash
-        run: |
-          SKIP_BUILD=1 ./utils/test_first_cut.sh "${{ matrix.platform }}"
-          ./utils/test_uv_pipeline.sh lightbaker/plugins/bin/${{ matrix.platform }}/lightmap-bake
-          ./utils/test_surface_transfer.sh lightbaker/plugins/bin/${{ matrix.platform }}/lightmap-bake
-
-      - name: Upload Bob pipeline plugin
-        if: matrix.platform == 'x86_64-linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: lightbaker-pipeline-plugin
-          path: lightbaker/plugins/share/pluginLightbakerExt.jar
-          if-no-files-found: error
-
-      - name: Install ZIP on Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: choco install zip --no-progress --yes
-
-      - name: Package host artifact
-        shell: bash
-        run: ./utils/package_host_artifact.sh "${{ matrix.platform }}"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lightbaker-host-${{ matrix.platform }}
-          path: |
-            build/releases/lightbaker-host-${{ matrix.platform }}.zip
-            build/releases/lightbaker-host-${{ matrix.platform }}.zip.sha256
-            build/releases/lightbaker-host-${{ matrix.platform }}.json
-          if-no-files-found: error
+  hosts:
+    uses: ./.github/workflows/verify-hosts.yml
+    with:
+      package: true
 
   assemble:
-    needs: host
+    needs: hosts
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:
@@ -129,18 +35,61 @@ jobs:
           name: lightbaker-pipeline-plugin
           path: lightbaker/plugins/share
 
-      - name: Verify and assemble release
-        shell: bash
+      - name: Verify the five host archives and assemble the extension
         run: |
           ./utils/generate_release_manifest.sh
           ./utils/assemble_extension_release.sh
           ./utils/generate_release_manifest.sh
+          (cd build/releases && sha256sum --check --strict *.sha256)
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: actions/cache/restore@v5
+        with:
+          path: build/downloads
+          key: sdk-x86_64-linux-${{ hashFiles('utils/provision_host_sdk.sh') }}
+
+      - name: Fetch the assembled ZIP as a dependency and bake Cornell
+        run: |
+          export DYNAMO_HOME="$PWD/build/defold-sdk"
+          ./utils/provision_host_sdk.sh x86_64-linux "$DYNAMO_HOME"
+          ./utils/test_extension_release.sh build/releases/defold-lightbaker-*.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: defold-lightbaker-release
-          path: |
-            build/releases/*.zip
-            build/releases/*.sha256
-            build/releases/*.json
+          path: build/releases/
           if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: assemble
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: defold-lightbaker-release
+          path: release
+
+      - name: Publish only a matching version tag
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum --check --strict *.sha256
+          extension="defold-lightbaker-${GITHUB_REF_NAME#v}.zip"
+          if [[ ! -s "$extension" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match the Lightbaker version" >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Defold Lightbaker $GITHUB_REF_NAME" \
+            --notes "Add the $extension asset URL to your Defold project dependencies. The individual host ZIPs are for tool builds." \
+            "$extension" lightbaker-host-*.zip *.sha256 *.json

@@ -14,9 +14,10 @@ alternative that needs a separate renderer.
 
 ## Install in your game
 
-1. In `game.project`, add the URL of the assembled **`defold-lightbaker-<version>.zip`**
-   release to **Project → Dependencies**. GitHub's automatic source archives
-   omit the native baker.
+1. Copy the **`defold-lightbaker-<version>.zip`** asset URL from
+   [Releases](https://github.com/Jhonnyg/defold-lightbaker/releases) and add it
+   to **Project → Dependencies** in `game.project`. The ZIP includes all five
+   host tools. GitHub's automatic source archives omit the native baker.
 2. Choose **Project → Fetch Libraries**, then reopen the project.
    Right-click a supported resource in Assets to see its bake commands.
 

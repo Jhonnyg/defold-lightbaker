@@ -56,7 +56,7 @@ if [[ "${PLATFORM}" != "arm64-linux" && "${SELF_TEST_OUTPUT}" != *'"denoiser":"o
     echo "Packaged host did not initialize OIDN: ${SELF_TEST_OUTPUT}" >&2
     exit 2
 fi
-if ! command -v zip >/dev/null 2>&1; then
+if [[ "${PLATFORM}" != *-win32 ]] && ! command -v zip >/dev/null 2>&1; then
     echo "Info-ZIP is required to create reproducible release archives" >&2
     exit 2
 fi
@@ -86,7 +86,13 @@ rm -f "${ARCHIVE}"
     ARCHIVE_FILES=()
     while IFS= read -r file; do ARCHIVE_FILES+=("${file}"); done \
         < <(find lightbaker \( -type f -o -type l \) -print | LC_ALL=C sort)
-    zip -X -q "${ARCHIVE}" "${ARCHIVE_FILES[@]}"
+    if [[ "${PLATFORM}" == *-win32 ]]; then
+        # Windows packages contain regular files only. Use the same CMake
+        # archiver as the SDK installer, without an extra ZIP installation.
+        cmake -E tar cf "${ARCHIVE}" --format=zip -- "${ARCHIVE_FILES[@]}"
+    else
+        zip -X -q "${ARCHIVE}" "${ARCHIVE_FILES[@]}"
+    fi
 )
 
 # Test the payload after a real archive round trip. Compatibility symlinks are

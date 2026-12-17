@@ -24,7 +24,10 @@ TEMP_MANIFEST="${MANIFEST}.tmp"
             echo "Missing release files for ${platform}" >&2
             exit 2
         fi
-        if ! grep -Fq "\"platform\":\"${platform}\"" "${sidecar}" \
+        size="$(wc -c < "${archive}" | tr -d '[:space:]')"
+        if ! grep -Fq "\"tool_version\":\"${TOOL_VERSION}\"" "${sidecar}" \
+                || ! grep -Fq "\"size\":${size}," "${sidecar}" \
+                || ! grep -Fq "\"platform\":\"${platform}\"" "${sidecar}" \
                 || ! grep -Fq "\"archive\":\"${archive_name}\"" "${sidecar}"; then
             echo "Invalid metadata sidecar for ${platform}" >&2
             exit 2
@@ -39,7 +42,6 @@ TEMP_MANIFEST="${MANIFEST}.tmp"
             echo "Sidecar checksum mismatch for ${archive_name}" >&2
             exit 2
         fi
-        size="$(wc -c < "${archive}" | tr -d '[:space:]')"
         denoiser="oidn-rtlightmap"
         if [[ "${platform}" == "arm64-linux" ]]; then denoiser="bilateral-fallback"; fi
         printf '%s{"platform":"%s","archive":"%s","sha256":"%s","size":%s,"denoiser":"%s"}' \
