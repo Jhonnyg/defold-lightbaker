@@ -12,6 +12,7 @@ release="https://github.com/defold/defold/releases/download/$version"
 source_url="https://raw.githubusercontent.com/defold/defold/$version"
 cache="$cache/$version"
 mkdir -p "$cache" "$(dirname "$sdk")"
+cache="$(cd "$cache" && pwd)"
 if [[ -e "$sdk" || -L "$sdk" ]]; then
     echo "Choose a new SDK directory. Already exists: $sdk" >&2
     exit 2
@@ -48,7 +49,8 @@ case "$platform" in
         fetch https://github.com/protocolbuffers/protobuf/releases/download/v35.1/protoc-35.1-win64.zip \
             5d3ff218d7d91eea95f7569bcb5a98f3030f8996d44151279d9772edcff76082
         mkdir -p "$out/$bin"
-        unzip -qj "$cache/protoc-35.1-win64.zip" bin/protoc.exe -d "$out/$bin"
+        (cd "$stage" && cmake -E tar xf "$cache/protoc-35.1-win64.zip" -- bin/protoc.exe)
+        mv "$stage/bin/protoc.exe" "$out/$bin/"
         files=("defoldsdk/$lib/"{dlib,profile_null,dmbedtls}.lib)
         ;;
     arm64-linux|x86_64-linux|arm64-macos|x86_64-macos)
@@ -56,9 +58,12 @@ case "$platform" in
         ;;
     *) echo "Unsupported platform: $platform" >&2; exit 2 ;;
 esac
-unzip -q "$cache/defoldsdk.zip" -d "$stage" \
-    'defoldsdk/sdk/include/*' 'defoldsdk/share/proto/*' \
-    'defoldsdk/ext/include/google/protobuf/*.proto' "${files[@]}"
+(
+    cd "$stage"
+    cmake -E tar xf "$cache/defoldsdk.zip" -- \
+        'defoldsdk/sdk/include/*' 'defoldsdk/share/proto/*' \
+        'defoldsdk/ext/include/google/protobuf/*.proto' "${files[@]}"
+)
 
 mkdir -p "$out/ext/include/stb" "$out/share/java"
 cp "$cache/bob.jar" "$out/share/java/"

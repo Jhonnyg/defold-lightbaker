@@ -53,7 +53,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build \
-            libprotobuf-dev protobuf-compiler zlib1g-dev unzip
+            libprotobuf-dev protobuf-compiler zlib1g-dev
 
       - name: Configure the x64 Visual C++ toolchain
         if: runner.os == 'Windows'
@@ -89,9 +89,9 @@ jobs:
           javac --release 11 -cp "$classpath" -d build/verifier utils/pipeline_plugin/AuthoringVerifier.java
           java -cp "$classpath:build/verifier" com.defold.extension.pipeline.AuthoringVerifier .
 
-      - name: Cache native dependencies
+      - name: Restore native dependencies
         if: runner.os != 'Linux'
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         id: deps
         with:
           path: build/host-deps
@@ -100,6 +100,13 @@ jobs:
       - name: Build missing native dependencies
         if: runner.os != 'Linux' && steps.deps.outputs.cache-hit != 'true'
         run: ./utils/build_host_dependencies.sh
+
+      - name: Cache native dependencies
+        if: runner.os != 'Linux' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/host-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
 
       - name: Build and self-test the host baker
         id: baker
