@@ -84,7 +84,11 @@ case "${PLATFORM}" in
     x86_64-macos)
         CMAKE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=x86_64")
         ;;
-    x86_64-linux|arm64-linux|x86_64-win32)
+    x86_64-win32)
+        # Defold's public Windows SDK links the static Visual C++ runtime.
+        CMAKE_ARGS+=('-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>')
+        ;;
+    x86_64-linux|arm64-linux)
         ;;
 esac
 

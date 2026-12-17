@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build the Bob plugin and host first. Only the test fixture is written to the temporary project.
 set -euo pipefail
+# Keep Defold resource paths intact when Git Bash invokes Windows Java.
+export MSYS2_ARG_CONV_EXCL="/room.transferscene;/gi/"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tool="${1:?Pass the path to the lightmap-bake executable}"
 bob="${BOB:-${DYNAMO_HOME:?Set DYNAMO_HOME or BOB}/share/java/bob.jar}"
@@ -260,7 +262,7 @@ cp "$project/full.surfacegi" "$project/valid"
 cp "$project/valid" "$desc"
 printf 'custom_resources = /music\n[drp]\ngi_source = /gi/test.surfacegi\n' >> "$project/game.project"
 mkdir -p "$project/lightbaker/plugins/bin"
-ln -s "$(cd "$(dirname "$tool")" && pwd)" "$project/lightbaker/plugins/bin/$(basename "$(dirname "$tool")")"
+cp -R "$(dirname "$tool")" "$project/lightbaker/plugins/bin/"
 cp "$project/fixtures.collection" "$project/original"
 runtime="$project/gi/test_gi"
 project_gi

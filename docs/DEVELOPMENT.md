@@ -168,6 +168,16 @@ relocation distance and variance in four panels.
 These commands exercise the host directly. To generate game resources,
 bake the collection through the [editor](../lightbaker/README.md).
 
+## Verify all five hosts
+
+Push a branch named `ci-*` or run [Verify Lightbaker hosts](../.github/workflows/verify-hosts.yml)
+from Actions. It uses public, checksum-pinned Defold downloads and needs no SDK secret.
+Each host builds the Bob plugin and baker, then compares the original and migrated
+Cornell and Gallery bakes byte for byte on that machine. It also checks Surface GI
+requests, packages and stale inputs. Linux ARM64 uses the bilateral filter.
+
+Verification does not publish binaries. Use the release workflow below for packaging.
+
 ## Prepare a release
 
 Use the [release workflow](../.github/workflows/release-host-tools.yml)

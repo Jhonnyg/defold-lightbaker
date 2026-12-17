@@ -30,19 +30,19 @@ else()
     set(BAKER_PROTOBUF "${DEFOLD_SDK_ROOT}/ext/lib/${DEFOLD_HOST_PAIR}/libprotobuf.a")
 endif()
 set(BAKER_PROTO_INCLUDE "${DEFOLD_SDK_ROOT}/ext/include")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EXISTS "${BAKER_PROTOBUF}")
+if(NOT EXISTS "${BAKER_PROTOBUF}")
     # Public SDKs contain the protoc used for Bob's Java bindings but omit
     # the C++ runtime. Generate C++ with the compiler from the same package
     # as the static library. Never mix the two protobuf versions.
     set(Protobuf_USE_STATIC_LIBS ON)
     find_package(Protobuf 3.21 REQUIRED MODULE)
-    if(NOT Protobuf_PROTOC_EXECUTABLE OR NOT Protobuf_LIBRARY MATCHES "[.]a$")
-        message(FATAL_ERROR "Install protobuf-compiler and libprotobuf-dev for the native baker")
+    if(NOT Protobuf_PROTOC_EXECUTABLE OR NOT Protobuf_LIBRARY MATCHES "[.](a|lib)$")
+        message(FATAL_ERROR "The native baker needs matching protoc and static protobuf libraries")
     endif()
     set(BAKER_PROTOC "${Protobuf_PROTOC_EXECUTABLE}")
     set(BAKER_PROTOBUF protobuf::libprotobuf)
     set(BAKER_PROTO_INCLUDE "${Protobuf_INCLUDE_DIR}")
-elseif(NOT EXISTS "${BAKER_PROTOC}" OR NOT EXISTS "${BAKER_PROTOBUF}")
+elseif(NOT EXISTS "${BAKER_PROTOC}")
     message(FATAL_ERROR "Defold protobuf tools are missing for ${DEFOLD_HOST_PAIR}")
 endif()
 
@@ -76,9 +76,7 @@ target_compile_features(lightbaker_proto PRIVATE cxx_std_17)
 target_include_directories(lightbaker_proto PUBLIC
     "${PROTO_GEN_DIR}"
 )
-target_include_directories(lightbaker_proto SYSTEM PUBLIC
-    "${DEFOLD_SDK_ROOT}/ext/include"
-)
+target_include_directories(lightbaker_proto SYSTEM PUBLIC "${BAKER_PROTO_INCLUDE}")
 
 set(FETCHCONTENT_QUIET OFF)
 # Bob's model importer builds this header directly into modelc. The public
@@ -215,6 +213,7 @@ target_compile_definitions(lightmap-bake PRIVATE
 )
 target_include_directories(lightmap-bake SYSTEM PRIVATE
     "${DEFOLD_CGLTF_DIR}"
+    "${DEFOLD_SDK_ROOT}/ext/include"
 )
 target_link_libraries(lightmap-bake PRIVATE
     embree
@@ -294,6 +293,8 @@ if(LIGHTBAKER_OIDN_SUPPORTED)
 endif()
 
 if(MSVC)
+    target_compile_definitions(lightmap-bake PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+    target_link_libraries(lightmap-bake PRIVATE ws2_32 iphlpapi bcrypt crypt32 shell32)
     target_compile_options(lightmap-bake PRIVATE /W4 /WX)
 else()
     target_compile_options(lightmap-bake PRIVATE -Wall -Wextra -Wpedantic -Werror)

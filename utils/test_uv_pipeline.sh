@@ -2,6 +2,8 @@
 # Round-trip both examples through the UV tool, Bob's mesh importer and the
 # collection baker. Keep all generated files out of the source project.
 set -euo pipefail
+# Keep Defold resource paths intact when Git Bash invokes Windows Java.
+export MSYS2_ARG_CONV_EXCL="/builtins/;/examples/"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tool="${1:?Pass the path to the lightmap-bake executable}"
