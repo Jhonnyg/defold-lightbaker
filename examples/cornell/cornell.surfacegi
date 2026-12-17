@@ -1,0 +1,13 @@
+format_version: 1
+collection: "/examples/cornell/cornell.collection"
+include_component_paths: "/fixture#model"
+spacing: 0.3
+sky_red: 0.02
+sky_green: 0.03
+sky_blue: 0.05
+group_a_name: "Warm lamp"
+lights {
+  component: "/point_light#light"
+  mode: SURFACE_LIGHT_STATIC
+  group: 1
+}

@@ -101,7 +101,7 @@ public final class LightmapPluginVerifier {
             Class<? extends Builder> builderClass,
             IResource resource) throws Exception {
         String prefix = "format_version: 1\n"
-                + "collection: \"/fixtures/minimal/minimal.collection\"\n";
+                + "collection: \"/examples/cornell/cornell.collection\"\n";
         requireValidationFailure(
                 builderClass,
                 resource,
@@ -339,7 +339,7 @@ public final class LightmapPluginVerifier {
     }
 
     private static void verifyBakedExample(Project project, String name) throws Exception {
-        String path = "fixtures/" + name + "/" + name;
+        String path = "examples/" + name + "/" + name;
         IResource collection = project.getResource(path + ".collection");
         require(collection.exists(), "Missing collection: " + path);
         String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
@@ -401,7 +401,7 @@ public final class LightmapPluginVerifier {
         IResource gameProject = project.getResource("game.project");
         IResource nativeVolume = project.getResource(
                 "lightbaker/src/res_probevolume.cpp");
-        IResource model = project.getResource("fixtures/minimal/probe_receiver.model");
+        IResource model = project.getResource("examples/cornell/probe_receiver.model");
         require(material.exists() && gpuMaterial.exists() && gpuL2Material.exists()
                         && fragment.exists() && gpuFragment.exists()
                         && gpuL2Fragment.exists()
@@ -432,8 +432,8 @@ public final class LightmapPluginVerifier {
         String nativeVolumeText = new String(nativeVolume.getContent(), StandardCharsets.UTF_8)
                 .replaceAll("\\s+", " ");
         String modelText = new String(model.getContent(), StandardCharsets.UTF_8);
-        require(gameProjectText.contains("main_collection = /fixtures/gallery/gallery.collectionc")
-                        || gameProjectText.contains("main_collection = /fixtures/minimal/minimal.collectionc"),
+        require(gameProjectText.contains("main_collection = /examples/gallery/gallery.collectionc")
+                        || gameProjectText.contains("main_collection = /examples/cornell/cornell.collectionc"),
                 "The example must launch the gallery or Cornell box");
         require(fragmentText.contains("probe_sh_r")
                         && fragmentText.contains("probe_sh_g")
@@ -509,7 +509,7 @@ public final class LightmapPluginVerifier {
                 "Probe coefficient packing must apply Defold buffer strides as float elements");
         require(modelText.contains("/lightbaker/assets/probe_lit.material"),
                 "Animated receiver does not use the reusable probe material");
-        verifyBakedExample(project, "minimal");
+        verifyBakedExample(project, "cornell");
         verifyBakedExample(project, "gallery");
 
         Class<? extends Builder> materialBuilderClass =
@@ -550,10 +550,10 @@ public final class LightmapPluginVerifier {
     }
 
     private static void verifyProbeVolume(Project project) throws Exception {
-        IResource source = project.getResource("fixtures/minimal/minimal.probevolume");
+        IResource source = project.getResource("examples/cornell/cornell.probevolume");
         IResource editorPlugin = project.getResource(
                 "lightbaker/editor/src/lightbaker.clj");
-        require(source.exists(), "Missing fixtures/minimal/minimal.probevolume");
+        require(source.exists(), "Missing examples/cornell/cornell.probevolume");
         require(editorPlugin.exists(), "Missing typed .probevolume Editor plugin");
         String editorPluginText = new String(
                 editorPlugin.getContent(), StandardCharsets.UTF_8);
@@ -578,24 +578,24 @@ public final class LightmapPluginVerifier {
         builder.setProject(project);
         Task task = builder.create(source);
         List<String> inputs = resourcePaths(task.getInputs());
-        require(containsPathEnding(inputs, "fixtures/minimal/minimal.collection")
-                        && containsPathEnding(inputs, "fixtures/minimal/minimal.model")
-                        && containsPathEnding(inputs, "fixtures/minimal/minimal.meshsetc")
+        require(containsPathEnding(inputs, "examples/cornell/cornell.collection")
+                        && containsPathEnding(inputs, "examples/cornell/cornell.model")
+                        && containsPathEnding(inputs, "examples/cornell/cornell.meshsetc")
                         && containsPathEnding(
                                 inputs, "lightbaker/assets/lightmapped.materialc")
                         && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
                 "Probe volume task dependencies are incomplete: " + inputs);
         require(task.getOutputs().size() == 5,
                 "Five Z layers must emit metadata, two bricks, diagnostics, and preview");
-        require(task.output(0).getPath().endsWith("minimal.probevolumec")
+        require(task.output(0).getPath().endsWith("cornell.probevolumec")
                         && task.output(1).getPath().endsWith(
-                                "minimal_probe_brick_0.probebrickc")
+                                "cornell_probe_brick_0.probebrickc")
                         && task.output(2).getPath().endsWith(
-                                "minimal_probe_brick_1.probebrickc")
+                                "cornell_probe_brick_1.probebrickc")
                         && task.output(3).getPath().endsWith(
-                                "minimal_probe_diagnostics.json")
+                                "cornell_probe_diagnostics.json")
                         && task.output(4).getPath().endsWith(
-                                "minimal_probe_preview.png"),
+                                "cornell_probe_preview.png"),
                 "Probe output names are unstable");
 
         // The primary lightmap task built the same Cornell MeshSet and
@@ -615,7 +615,7 @@ public final class LightmapPluginVerifier {
         require(((Integer) volumeClass.getMethod("getFormatVersion").invoke(volume)) == 1,
                 "Runtime probe metadata has the wrong format version");
         require(((Integer) volumeClass.getMethod("getShOrder").invoke(volume)) == 2,
-                "Minimal fixture must exercise the L2 quality tier");
+                "Cornell scene must exercise the L2 quality tier");
         require(((Integer) volumeClass.getMethod("getGridX").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridY").invoke(volume)) == 5
                         && ((Integer) volumeClass.getMethod("getGridZ").invoke(volume)) == 5,
@@ -694,11 +694,11 @@ public final class LightmapPluginVerifier {
             IResource source,
             Task task) throws Exception {
         List<?> models = extractModels(project, pluginLoader, source, task);
-        require(models.size() == 1, "Expected one extracted minimal model");
+        require(models.size() == 1, "Expected one extracted Cornell model");
         Object model = models.get(0);
         require("/fixture#model".equals(invokeString(model, "getComponentPath")),
                 "Unexpected extracted model component path");
-        require("/fixtures/minimal/minimal.gltf".equals(
+        require("/examples/cornell/cornell.gltf".equals(
                         invokeString(model, "getMeshResourcePath")),
                 "Unexpected extracted mesh resource");
 
@@ -805,7 +805,7 @@ public final class LightmapPluginVerifier {
     private static void verifyComponentTextureSelection(ClassLoader pluginLoader)
             throws Exception {
         ModelDesc.Builder model = ModelDesc.newBuilder();
-        TextFormat.merge("mesh: \"/fixtures/minimal/minimal.gltf\"\n"
+        TextFormat.merge("mesh: \"/examples/cornell/cornell.gltf\"\n"
                 + "materials { name: \"RedWall\" material: \"/lightbaker/assets/lightmapped.material\"\n"
                 + "  textures { sampler: \"lightmap\" texture: \"/ignored.png\" }\n"
                 + "  textures { sampler: \"PbrMaterial_normalTexture\" texture: \"/normal.png\" }\n"
@@ -814,7 +814,7 @@ public final class LightmapPluginVerifier {
                 + "  textures { sampler: \"PbrMetallicRoughness_baseColorTexture\" "
                 + "texture: \"/builtins/assets/images/logo/logo_256.png\" }\n"
                 + "  textures { sampler: \"emissive_map\" "
-                + "texture: \"/fixtures/minimal/minimal_lightmap_preview.png\" }\n"
+                + "texture: \"/examples/cornell/cornell_lightmap_preview.png\" }\n"
                 + "}\n", model);
         Class<?> extractorClass = Class.forName(
                 "com.defold.extension.pipeline.ModelExtractor", true, pluginLoader);
@@ -824,7 +824,7 @@ public final class LightmapPluginVerifier {
         require("/builtins/assets/images/logo/logo_256.png".equals(
                         assignedTexture.invoke(null, model.build(), "RedWall", false)),
                 "Model component base-color sampler was not selected");
-        require("/fixtures/minimal/minimal_lightmap_preview.png".equals(
+        require("/examples/cornell/cornell_lightmap_preview.png".equals(
                         assignedTexture.invoke(null, model.build(), "RedWall", true)),
                 "Model component emissive sampler was not selected");
     }
@@ -848,42 +848,42 @@ public final class LightmapPluginVerifier {
     private static void verifyDiscovery(
             Project project,
             ClassLoader pluginLoader) throws Exception {
-        Object minimal = discover(
+        Object cornell = discover(
                 project,
                 pluginLoader,
-                "fixtures/minimal/minimal.lightmap").get(0);
-        List<?> minimalModels = invokeList(minimal, "getModelReferences");
-        List<?> minimalLights = invokeList(minimal, "getLights");
-        require(componentPaths(minimalModels).equals(Arrays.asList("/fixture#model")),
-                "Unexpected minimal model discovery: " + componentPaths(minimalModels));
-        require(componentPaths(minimalLights).equals(Arrays.asList(
+                "examples/cornell/cornell.lightmap").get(0);
+        List<?> cornellModels = invokeList(cornell, "getModelReferences");
+        List<?> cornellLights = invokeList(cornell, "getLights");
+        require(componentPaths(cornellModels).equals(Arrays.asList("/fixture#model")),
+                "Unexpected Cornell model discovery: " + componentPaths(cornellModels));
+        require(componentPaths(cornellLights).equals(Arrays.asList(
                         "/ambient_light#light", "/point_light#light")),
-                "Unexpected minimal light discovery: " + componentPaths(minimalLights));
+                "Unexpected Cornell light discovery: " + componentPaths(cornellLights));
         List<List<String>> expectedTags = Arrays.asList(
                 Arrays.asList("light", "ambient_light"),
                 Arrays.asList("light", "point_light"));
-        for (int lightIndex = 0; lightIndex < minimalLights.size(); lightIndex++) {
-            Data minimalLight = (Data) minimalLights.get(lightIndex)
+        for (int lightIndex = 0; lightIndex < cornellLights.size(); lightIndex++) {
+            Data cornellLight = (Data) cornellLights.get(lightIndex)
                     .getClass()
                     .getMethod("getLight")
-                    .invoke(minimalLights.get(lightIndex));
-            require(minimalLight.getTagsList().equals(expectedTags.get(lightIndex)),
-                    "Minimal light was not normalized with engine tags");
+                    .invoke(cornellLights.get(lightIndex));
+            require(cornellLight.getTagsList().equals(expectedTags.get(lightIndex)),
+                    "Cornell light was not normalized with engine tags");
             if (lightIndex == 0) {
-                double intensity = minimalLight.getData()
+                double intensity = cornellLight.getData()
                         .getStruct()
                         .getFieldsMap()
                         .get("intensity")
                         .getNumber();
                 require(Math.abs(intensity - 0.03) < 0.000001,
-                        "Minimal ambient light did not retain its authored intensity");
+                        "Cornell ambient light did not retain its authored intensity");
             }
         }
 
         Object traversal = discover(
                 project,
                 pluginLoader,
-                "fixtures/traversal/traversal.lightmap").get(0);
+                "utils/testdata/traversal/traversal.lightmap").get(0);
         List<?> traversalModels = invokeList(traversal, "getModelReferences");
         List<?> traversalLights = invokeList(traversal, "getLights");
         require(componentPaths(traversalModels).equals(Arrays.asList(
@@ -906,7 +906,7 @@ public final class LightmapPluginVerifier {
                 0.25f,
                 2.0f,
                 "referenced nested light");
-        require("/fixtures/traversal/test.point_light".equals(
+        require("/utils/testdata/traversal/test.point_light".equals(
                         invokeString(traversalLights.get(1), "getResourcePath")),
                 "Referenced light did not retain its Defold resource path");
         @SuppressWarnings("unchecked")
@@ -914,18 +914,18 @@ public final class LightmapPluginVerifier {
                 .getClass()
                 .getMethod("getDependencies")
                 .invoke(traversal));
-        require(containsPathEnding(traversalDependencies, "fixtures/traversal/root.collection")
+        require(containsPathEnding(traversalDependencies, "utils/testdata/traversal/root.collection")
                         && containsPathEnding(
                                 traversalDependencies,
-                                "fixtures/traversal/child.collection")
-                        && containsPathEnding(traversalDependencies, "fixtures/traversal/model.go")
-                        && containsPathEnding(traversalDependencies, "fixtures/traversal/light.go")
+                                "utils/testdata/traversal/child.collection")
+                        && containsPathEnding(traversalDependencies, "utils/testdata/traversal/model.go")
+                        && containsPathEnding(traversalDependencies, "utils/testdata/traversal/light.go")
                         && containsPathEnding(
                                 traversalDependencies,
-                                "fixtures/traversal/test.point_light")
+                                "utils/testdata/traversal/test.point_light")
                         && containsPathEnding(
                                 traversalDependencies,
-                                "fixtures/minimal/minimal.model"),
+                                "examples/cornell/cornell.model"),
                 "Traversal source dependencies are incomplete: " + traversalDependencies);
 
         Class<?> discoveryClass = Class.forName(
@@ -969,8 +969,8 @@ public final class LightmapPluginVerifier {
             Project project,
             Class<? extends Builder> builderClass) throws Exception {
         List<String> resources = Arrays.asList(
-                "fixtures/denoising/minimal_oidn.lightmap",
-                "fixtures/denoising/minimal_no_denoise.lightmap");
+                "utils/testdata/denoising/cornell_oidn.lightmap",
+                "utils/testdata/denoising/cornell_no_denoise.lightmap");
         List<String> expectedDenoisers = Arrays.asList(
                 "oidn-rtlightmap",
                 "disabled");
@@ -980,7 +980,7 @@ public final class LightmapPluginVerifier {
             Builder builder = builderClass.getDeclaredConstructor().newInstance();
             builder.setProject(project);
             Task task = builder.create(resource);
-            // The primary minimal fixture above has already built the shared
+            // The primary Cornell fixture above has already built the shared
             // mesh, material, shader, and texture dependencies.
             builder.build(task);
 
@@ -999,7 +999,7 @@ public final class LightmapPluginVerifier {
             Project project,
             Class<? extends Builder> builderClass) throws Exception {
         IResource resource = project.getResource(
-                "fixtures/traversal/multi_atlas.lightmap");
+                "utils/testdata/traversal/multi_atlas.lightmap");
         require(resource.exists(), "Missing multi-atlas fixture");
         Builder builder = builderClass.getDeclaredConstructor().newInstance();
         builder.setProject(project);
@@ -1014,7 +1014,7 @@ public final class LightmapPluginVerifier {
                         && task.output(5).getPath().endsWith(
                                 "multi_atlas_lightmap_1_preview.png"),
                 "Multi-atlas preview output names are unstable");
-        // The primary minimal fixture has already built the shared mesh,
+        // The primary Cornell fixture has already built the shared mesh,
         // material, shader, and texture dependencies used by traversal.
         builder.build(task);
         for (int atlasIndex = 0; atlasIndex < 2; atlasIndex++) {
@@ -1050,8 +1050,8 @@ public final class LightmapPluginVerifier {
         for (int atlasIndex = 0; atlasIndex < atlases.size(); atlasIndex++) {
             Object atlas = atlases.get(atlasIndex);
             String expectedTexture = atlasIndex == 0
-                    ? "/fixtures/traversal/multi_atlas_lightmap.texturec"
-                    : "/fixtures/traversal/multi_atlas_lightmap_1.texturec";
+                    ? "/utils/testdata/traversal/multi_atlas_lightmap.texturec"
+                    : "/utils/testdata/traversal/multi_atlas_lightmap_1.texturec";
             require(expectedTexture.equals(
                             atlas.getClass().getMethod("getTexture").invoke(atlas)),
                     "Runtime atlas references the wrong compiled texture");
@@ -1088,8 +1088,8 @@ public final class LightmapPluginVerifier {
             project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
 
-            IResource source = project.getResource("fixtures/minimal/minimal.lightmap");
-            require(source.exists(), "Missing fixtures/minimal/minimal.lightmap");
+            IResource source = project.getResource("examples/cornell/cornell.lightmap");
+            require(source.exists(), "Missing examples/cornell/cornell.lightmap");
 
             Class<? extends Builder> builderClass = project.getBuilderFromExtension(source);
             require(builderClass != null, "Bob did not register a builder for .lightmap");
@@ -1105,18 +1105,18 @@ public final class LightmapPluginVerifier {
             builder.setProject(project);
             Task task = builder.create(source);
             List<String> taskInputs = resourcePaths(task.getInputs());
-            require(containsPathEnding(taskInputs, "fixtures/minimal/minimal.collection")
-                            && containsPathEnding(taskInputs, "fixtures/minimal/minimal.model")
-                            && containsPathEnding(taskInputs, "fixtures/minimal/minimal.meshsetc")
+            require(containsPathEnding(taskInputs, "examples/cornell/cornell.collection")
+                            && containsPathEnding(taskInputs, "examples/cornell/cornell.model")
+                            && containsPathEnding(taskInputs, "examples/cornell/cornell.meshsetc")
                             && containsPathEnding(
                                     taskInputs,
                                     "lightbaker/assets/lightmapped.materialc")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_lightmap_preview.texturec")
+                                    "examples/cornell/cornell_lightmap_preview.texturec")
                             && containsPathEnding(
                                     taskInputs,
-                                    "fixtures/minimal/minimal_lightmap_preview.png")
+                                    "examples/cornell/cornell_lightmap_preview.png")
                             && containsPathEnding(
                                     taskInputs,
                                     "builtins/assets/images/logo/logo_256.png"),
@@ -1129,16 +1129,16 @@ public final class LightmapPluginVerifier {
 
             byte[] output = task.output(0).getContent();
             require(output != null && output.length > 0, "Builder emitted an empty .lightmapc");
-            require(task.output(0).getPath().endsWith("minimal.lightmapc"),
+            require(task.output(0).getPath().endsWith("cornell.lightmapc"),
                     "Unexpected output path: " + task.output(0).getPath());
             require(task.getOutputs().size() == 4,
                     "Expected metadata, texture, preview, and diagnostics outputs");
-            require(task.output(1).getPath().endsWith("minimal_lightmap.texturec"),
+            require(task.output(1).getPath().endsWith("cornell_lightmap.texturec"),
                     "Unexpected texture output path: " + task.output(1).getPath());
             require(task.output(1).getContent() != null
                             && task.output(1).getContent().length > 0,
                     "Builder emitted an empty compiled texture");
-            require(task.output(2).getPath().endsWith("minimal_lightmap_preview.png"),
+            require(task.output(2).getPath().endsWith("cornell_lightmap_preview.png"),
                     "Unexpected preview output path: " + task.output(2).getPath());
             byte[] preview = task.output(2).getContent();
             require(preview != null && preview.length > 8
@@ -1147,7 +1147,7 @@ public final class LightmapPluginVerifier {
                             && preview[2] == 'N'
                             && preview[3] == 'G',
                     "Builder emitted an invalid PNG preview");
-            require(task.output(3).getPath().endsWith("minimal_lightmap_diagnostics.json"),
+            require(task.output(3).getPath().endsWith("cornell_lightmap_diagnostics.json"),
                     "Unexpected diagnostics output path: " + task.output(3).getPath());
             String diagnostics = new String(
                     task.output(3).getContent(), java.nio.charset.StandardCharsets.UTF_8);
@@ -1166,7 +1166,7 @@ public final class LightmapPluginVerifier {
             Object runtime = parseFrom.invoke(null, (Object) output);
             require(((Integer) lightmapClass.getMethod("getFormatVersion").invoke(runtime)) == 2,
                     "Runtime metadata has the wrong format version");
-            require("/fixtures/minimal/minimal_lightmap.texturec".equals(
+            require("/examples/cornell/cornell_lightmap.texturec".equals(
                             lightmapClass.getMethod("getTexture").invoke(runtime)),
                     "Runtime metadata references the wrong compiled atlas");
             int runtimeWidth = (Integer) lightmapClass.getMethod("getWidth").invoke(runtime);

@@ -1,0 +1,41 @@
+name: "lightbaker_traversal_root"
+scale_along_z: 0
+collection_instances {
+  id: "nested"
+  collection: "/utils/testdata/traversal/child.collection"
+  position {
+    x: 10.0
+  }
+}
+embedded_instances {
+  id: "test_lights"
+  data: "embedded_components {\n"
+  "  id: \"ambient\"\n"
+  "  type: \"ambient_light\"\n"
+  "  data: \"data { struct {\\n"
+  "    fields { key: \\\"color\\\" value { list { values { number: 1 } values { number: 1 } values { number: 1 } } } }\\n"
+  "    fields { key: \\\"intensity\\\" value { number: 0.1 } }\\n"
+  "  } }\\n\"\n"
+  "}\n"
+  "embedded_components {\n"
+  "  id: \"sun\"\n"
+  "  type: \"directional_light\"\n"
+  "  data: \"data { struct {\\n"
+  "    fields { key: \\\"color\\\" value { list { values { number: 1 } values { number: 1 } values { number: 1 } } } }\\n"
+  "    fields { key: \\\"intensity\\\" value { number: 0.5 } }\\n"
+  "  } }\\n\"\n"
+  "}\n"
+  "embedded_components {\n"
+  "  id: \"spot\"\n"
+  "  type: \"spot_light\"\n"
+  "  data: \"data { struct {\\n"
+  "    fields { key: \\\"color\\\" value { list { values { number: 1 } values { number: 1 } values { number: 1 } } } }\\n"
+  "    fields { key: \\\"intensity\\\" value { number: 2 } }\\n"
+  "    fields { key: \\\"range\\\" value { number: 10 } }\\n"
+  "    fields { key: \\\"inner_cone_angle\\\" value { number: 15 } }\\n"
+  "    fields { key: \\\"outer_cone_angle\\\" value { number: 45 } }\\n"
+  "  } }\\n\"\n"
+  "}\n"
+  ""
+  position { x: 12.0 y: 3.0 }
+}

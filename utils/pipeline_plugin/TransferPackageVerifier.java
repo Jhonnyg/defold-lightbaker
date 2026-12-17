@@ -125,7 +125,7 @@ public final class TransferPackageVerifier {
         check(g.get(16) == lookup && g.get(17) == records && g.get(lookup) == 0 &&
                 g.get(records-1) == g.get(27) && g.get(28) == surface, "vertex lookup");
         // A vertex tag is the inverse of an edge length rounded up to
-        // 1/32 cell. The minimal scene contains both dense and coarse faces.
+        // 1/32 cell. The Cornell scene contains both dense and coarse faces.
         int hints = 0;
         for (int i = records; i < surface; i += 3) {
             int tag = g.get(i+2) >>> 24;

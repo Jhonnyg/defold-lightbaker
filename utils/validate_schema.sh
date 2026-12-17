@@ -8,15 +8,15 @@ BAKE_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightbaker_ddf.proto"
 LIGHTMAP_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/lightmap_ddf.proto"
 PROBEVOLUME_SCHEMA="${REPO_ROOT}/lightbaker/commonsrc/probevolume_ddf.proto"
 EXTENSION_MANIFEST="${REPO_ROOT}/lightbaker/ext.manifest"
-BAKE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_bake_scene.textproto"
-PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto"
-OBSTRUCTED_PROBE_FIXTURE="${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto"
-PROBEVOLUME_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.probevolume"
-LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.lightmap"
-OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/denoising/minimal_oidn.lightmap"
-NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/denoising/minimal_no_denoise.lightmap"
-DENSITY_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/traversal/traversal.lightmap"
-MULTI_ATLAS_LIGHTMAP_FIXTURE="${REPO_ROOT}/fixtures/traversal/multi_atlas.lightmap"
+BAKE_FIXTURE="${REPO_ROOT}/utils/testdata/schema/cornell_bake_scene.textproto"
+PROBE_FIXTURE="${REPO_ROOT}/utils/testdata/schema/cornell_probe_request.textproto"
+OBSTRUCTED_PROBE_FIXTURE="${REPO_ROOT}/utils/testdata/schema/obstructed_probe_request.textproto"
+PROBEVOLUME_FIXTURE="${REPO_ROOT}/examples/cornell/cornell.probevolume"
+LIGHTMAP_FIXTURE="${REPO_ROOT}/examples/cornell/cornell.lightmap"
+OIDN_LIGHTMAP_FIXTURE="${REPO_ROOT}/utils/testdata/denoising/cornell_oidn.lightmap"
+NO_DENOISE_LIGHTMAP_FIXTURE="${REPO_ROOT}/utils/testdata/denoising/cornell_no_denoise.lightmap"
+DENSITY_LIGHTMAP_FIXTURE="${REPO_ROOT}/utils/testdata/traversal/traversal.lightmap"
+MULTI_ATLAS_LIGHTMAP_FIXTURE="${REPO_ROOT}/utils/testdata/traversal/multi_atlas.lightmap"
 
 SDK_ROOT="${1:-${DYNAMO_HOME:-}}"
 if [[ -z "${SDK_ROOT}" ]]; then
@@ -209,19 +209,19 @@ round_trip() {
 round_trip dmLightbakerDDF.BakeScene \
     "${BAKE_SCHEMA}" "${BAKE_FIXTURE}" bake-scene
 round_trip dmLightbakerDDF.SurfaceGIDesc \
-    "${BAKE_SCHEMA}" "${REPO_ROOT}/fixtures/minimal/minimal.surfacegi" minimal-surfacegi
+    "${BAKE_SCHEMA}" "${REPO_ROOT}/examples/cornell/cornell.surfacegi" cornell-surfacegi
 round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${PROBE_FIXTURE}" probe-request
 round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${OBSTRUCTED_PROBE_FIXTURE}" obstructed-probe-request
 round_trip dmLightbakerDDF.ProbeVolumeDesc \
-    "${PROBEVOLUME_SCHEMA}" "${PROBEVOLUME_FIXTURE}" minimal-probevolume
+    "${PROBEVOLUME_SCHEMA}" "${PROBEVOLUME_FIXTURE}" cornell-probevolume
 round_trip dmLightbakerDDF.LightmapDesc \
-    "${LIGHTMAP_SCHEMA}" "${LIGHTMAP_FIXTURE}" minimal-lightmap
+    "${LIGHTMAP_SCHEMA}" "${LIGHTMAP_FIXTURE}" cornell-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
-    "${LIGHTMAP_SCHEMA}" "${OIDN_LIGHTMAP_FIXTURE}" minimal-oidn-lightmap
+    "${LIGHTMAP_SCHEMA}" "${OIDN_LIGHTMAP_FIXTURE}" cornell-oidn-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
-    "${LIGHTMAP_SCHEMA}" "${NO_DENOISE_LIGHTMAP_FIXTURE}" minimal-no-denoise-lightmap
+    "${LIGHTMAP_SCHEMA}" "${NO_DENOISE_LIGHTMAP_FIXTURE}" cornell-no-denoise-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \
     "${LIGHTMAP_SCHEMA}" "${DENSITY_LIGHTMAP_FIXTURE}" density-lightmap
 round_trip dmLightbakerDDF.LightmapDesc \

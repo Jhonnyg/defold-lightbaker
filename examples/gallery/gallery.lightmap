@@ -1,0 +1,8 @@
+format_version: 1
+collection: "/examples/gallery/gallery.collection"
+bake {
+  samples_per_texel: 48
+  max_bounces: 3
+  denoise_iterations: 4
+}
+include_component_paths: "/gallery#model"

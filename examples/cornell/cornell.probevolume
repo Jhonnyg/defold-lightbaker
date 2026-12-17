@@ -1,0 +1,34 @@
+format_version: 1
+collection: "/examples/cornell/cornell.collection"
+settings {
+  bounds_min: -2.0
+  bounds_min: 0.0
+  bounds_min: -3.5
+  bounds_max: 2.0
+  bounds_max: 3.3
+  bounds_max: -0.5
+  grid_x: 5
+  grid_y: 5
+  grid_z: 5
+  boundary_margin: 0.1
+  sh_order: 2
+}
+exclude_component_paths: "/probe_receiver#model"
+exclude_component_paths: "/tone_mapping#model"
+runtime {
+  fallback_irradiance: 0.03
+  fallback_irradiance: 0.03
+  fallback_irradiance: 0.03
+}
+editor {
+  show_grid: false
+  show_probe_diagnostics: false
+  preview_normal: 0.0
+  preview_normal: 1.0
+  preview_normal: 0.0
+  receiver_preview_position: -1.592806
+  receiver_preview_position: 2.610157
+  receiver_preview_position: -2.085909
+  probe_point_size: 6.0
+  receiver_point_size: 15.0
+}

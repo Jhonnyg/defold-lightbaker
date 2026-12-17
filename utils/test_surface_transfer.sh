@@ -9,7 +9,7 @@ trap 'rm -rf "$project"' EXIT
 mkdir -p "$project/lightbaker/plugins/share"
 cp "$root/lightbaker/ext.manifest" "$project/lightbaker/"
 cp "$root/lightbaker/plugins/share/pluginLightbakerExt.jar" "$project/lightbaker/plugins/share/"
-cp "$root/fixtures/minimal/minimal.gltf" "$project/room.gltf"
+cp "$root/examples/cornell/cornell.gltf" "$project/room.gltf"
 printf '[project]\ntitle = Transfer test\n' > "$project/game.project"
 printf 'mesh: "/room.gltf"\n' > "$project/room.model"
 cat > "$project/room.collection" <<'SCENE'
@@ -36,7 +36,7 @@ verifier="$root/utils/pipeline_plugin/TransferPackageVerifier.java"
 java "$verifier" --fixture "$project"
 sed -e 's/"metallicFactor": 0,/"metallicFactor": 0.5,/' \
     -e 's/"name": "GreenWall",/"name": "GreenWall", "alphaMode": "MASK",/' \
-    "$root/fixtures/minimal/minimal.gltf" > "$project/room.gltf"
+    "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
 cat >> "$project/room.model" <<'MODEL'
 materials {
   name: "RedWall"

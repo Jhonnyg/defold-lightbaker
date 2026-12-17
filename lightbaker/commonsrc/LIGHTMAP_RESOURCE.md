@@ -122,7 +122,7 @@ collection graph. The Editor resource type instead republishes the metadata
 and all atlas textures from the most recent explicit **Bake Lightmaps** result,
 so an ordinary Build never starts a long bake unexpectedly.
 
-See `fixtures/minimal/minimal.lightmap` for a fixed-atlas example and
-`fixtures/traversal/traversal.lightmap` for a texel-density example.
-`fixtures/traversal/multi_atlas.lightmap` forces two model components into two
+See `examples/cornell/cornell.lightmap` for a fixed-atlas example and
+`utils/testdata/traversal/traversal.lightmap` for a texel-density example.
+`utils/testdata/traversal/multi_atlas.lightmap` forces two model components into two
 64×64 atlases for a fast pipeline test.

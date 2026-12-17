@@ -38,7 +38,7 @@ SKIP_BUILD=1 ./utils/test_pipeline_plugin.sh "$DYNAMO_HOME"
 ```
 
 The editor script test checks commands with a simulated editor. For a visual
-check, run the [Cornell room](../fixtures/minimal/README.md) in Defold.
+check, run the [Cornell room](../examples/cornell/README.md) in Defold.
 The [Surface GI reference](../tools/lightmap-bake/SURFACE_TRANSFER.md)
 describes the local bake command, lighting groups and package format.
 
@@ -118,9 +118,9 @@ For probes, use the original mesh. The preview shows light, validity,
 relocation distance and variance in four panels.
 
 ```sh
-"$TOOL" --bake-probes fixtures/minimal/minimal.gltf \
-    --output build/minimal.probevol --preview build/minimal-probes.png \
-    --diagnostics build/minimal-probes.json \
+"$TOOL" --bake-probes examples/cornell/cornell.gltf \
+    --output build/cornell.probevol --preview build/cornell-probes.png \
+    --diagnostics build/cornell-probes.json \
     --bounds-min -1.5,0.3,-3.5 --bounds-max 1.5,3.3,-0.5 \
     --grid 5,5,5 --margin 0.1 --samples 64 --bounces 2 --sh-order 2 \
     --repair-iterations 4 --filter-iterations 1 --filter-strength 0.35
@@ -149,6 +149,6 @@ all five host packages in `build/releases/`, run the following.
 
 Check the combined `defold-lightbaker-<version>.zip` in a clean game.
 Its root `game.project` exposes only `lightbaker/`. The sample project,
-fixtures and Java source stay out of the game dependency. Keep the
+test data and Java source stay out of the game dependency. Keep the
 [third-party notices](../THIRD_PARTY_NOTICES.md) and host licenses with
 the release. The workflow creates artifacts and leaves publication to you.

@@ -48,9 +48,9 @@
         project (test-util/setup-project! workspace)
 
         collection
-        (test-util/resource-node project "/fixtures/minimal/minimal.collection")
+        (test-util/resource-node project "/examples/cornell/cornell.collection")
 
-        path "/fixtures/minimal/minimal.surfacegi"
+        path "/examples/cornell/cornell.surfacegi"
         setup (test-util/resource-node project path)
 
         objects

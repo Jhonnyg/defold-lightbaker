@@ -123,6 +123,6 @@ packages the most recent explicit bake through `.probevolumec` and
 grid now needs a different number of bricks, Build Errors asks the author to
 run **Bake Probe Volume** first.
 
-See `fixtures/minimal/minimal.probevolume` for the Cornell-box example.
+See `examples/cornell/cornell.probevolume` for the Cornell-box example.
 
 An included model can emit light without blocking shadow rays. Add its collection-relative component path to `shadow_exclude_component_paths`, using the same path patterns as the contributor filters. This lets sunlight pass through an emissive sky dome during baking. Radiance rays can still hit the dome.

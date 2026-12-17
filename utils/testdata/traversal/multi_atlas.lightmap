@@ -1,0 +1,18 @@
+format_version: 1
+collection: "/utils/testdata/traversal/root.collection"
+atlas {
+  sizing_mode: ATLAS_SIZING_MODE_FIXED
+  width: 64
+  height: 64
+  padding_texels: 2
+  max_models_per_atlas: 1
+}
+bake {
+  samples_per_texel: 1
+  max_bounces: 0
+  denoise_iterations: 0
+  random_seed: 7
+}
+uv_generation: UV_GENERATION_MODE_REQUIRE_EXISTING
+include_component_paths: "/nested/**#model"
+exclude_component_paths: "/nested/ignored#model"

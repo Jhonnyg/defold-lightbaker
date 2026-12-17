@@ -24,9 +24,9 @@ Surface GI** to refresh the data. A normal build skips both operations.
 
 ### Configure a selection
 
-Try this in [the Cornell room](../../fixtures/minimal/minimal.collection).
+Try this in [the Cornell room](../../examples/cornell/cornell.collection).
 Right-click `point_light` and choose **Surface GI → Bake into B**. Preview
-[minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi) to check that
+[cornell.surfacegi](../../examples/cornell/cornell.surfacegi) to check that
 the light moved from **Warm lamp** to **B**. Undo restores the previous group.
 
 | Selection | What the menu changes |
@@ -48,7 +48,7 @@ without inadvertently changing other instances.
 
 ### Read the preview
 
-For the minimal scene, look for `/fixture#model` under **Bake** and
+For the Cornell scene, look for `/fixture#model` under **Bake** and
 `/point_light#light` in **Warm lamp**. **Skip** explains which models fell
 outside the include list or matched an exclusion. Exclusions take priority.
 **Live (no rule)** means the light stays in the game and contributes no
@@ -84,7 +84,7 @@ This uses the local plugin and requires no native baker.
 
 ```sh
 java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    com.defold.extension.pipeline.SurfaceGIBake --inspect . /fixtures/minimal/minimal.surfacegi
+    com.defold.extension.pipeline.SurfaceGIBake --inspect . /examples/cornell/cornell.surfacegi
 ```
 
 Use `--enable` and `--restore` for the corresponding editor commands.
@@ -140,7 +140,7 @@ For CI, invoke the same local bake from the project root. It uses cached depende
 
 ```sh
 java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    com.defold.extension.pipeline.SurfaceGIBake . /fixtures/minimal/minimal.surfacegi
+    com.defold.extension.pipeline.SurfaceGIBake . /examples/cornell/cornell.surfacegi
 ```
 
 ## Export a transfer scene separately

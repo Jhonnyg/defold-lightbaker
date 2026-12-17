@@ -1,0 +1,76 @@
+format_version: 1
+scene {
+  format_version: 1
+  source_collection: "/utils/testdata/schema/cornell_probe_request"
+  materials {
+    id: "emissive-ceiling"
+    base_color: 0.8
+    base_color: 0.8
+    base_color: 0.8
+    base_color: 1.0
+    emissive_color: 2.0
+    emissive_color: 1.0
+    emissive_color: 0.5
+  }
+  meshes {
+    id: "triangle-without-lightmap-uv"
+    positions: -1.0
+    positions: 1.0
+    positions: -1.0
+    positions: 1.0
+    positions: 1.0
+    positions: -1.0
+    positions: 0.0
+    positions: 1.0
+    positions: 1.0
+    normals: 0.0
+    normals: -1.0
+    normals: 0.0
+    normals: 0.0
+    normals: -1.0
+    normals: 0.0
+    normals: 0.0
+    normals: -1.0
+    normals: 0.0
+    indices: 0
+    indices: 1
+    indices: 2
+    material_index: 0
+  }
+  mesh_instances {
+    component_path: "/emissive#model"
+    mesh_index: 0
+    world_transform: 1.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 1.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 1.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 0.0
+    world_transform: 1.0
+    receives_lightmap: false
+  }
+}
+settings {
+  bounds_min: -0.75
+  bounds_min: 0.0
+  bounds_min: -0.75
+  bounds_max: 0.75
+  bounds_max: 0.75
+  bounds_max: 0.75
+  cell_spacing: 1.0
+  boundary_margin: 0.25
+  samples_per_probe: 32
+  # PV-008 direct-only reference: emissive radiance must still be captured.
+  max_bounces: 0
+  random_seed: 7
+  firefly_clamp: 8.0
+}

@@ -36,8 +36,8 @@ fi
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/defold-lightbaker-first-cut.XXXXXX")"
 trap 'rm -rf "${TEST_DIR}"' EXIT
 
-FIXTURE="${REPO_ROOT}/fixtures/minimal/minimal.gltf"
-GENERATED="${TEST_DIR}/minimal-lightmapped.glb"
+FIXTURE="${REPO_ROOT}/examples/cornell/cornell.gltf"
+GENERATED="${TEST_DIR}/cornell-lightmapped.glb"
 
 SELF_TEST_OUTPUT="$("${TOOL}" --self-test)"
 echo "${SELF_TEST_OUTPUT}"
@@ -152,7 +152,7 @@ grep -F '"sh_basis": "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2
     "${TEST_DIR}/probes-l2_diagnostics.json" >/dev/null
 
 # Test probe requests without lightmap UVs.
-"${TOOL}" --bake-probes "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" \
+"${TOOL}" --bake-probes "${REPO_ROOT}/utils/testdata/schema/cornell_probe_request.textproto" \
     --output "${TEST_DIR}/request.probevol" \
     --preview "${TEST_DIR}/request.png"
 REQUEST_INSPECTION="$("${TOOL}" --inspect-probe-volume "${TEST_DIR}/request.probevol")"
@@ -162,7 +162,7 @@ echo "${REQUEST_INSPECTION}" | grep -F '"has_lighting":true' >/dev/null
 # The fixture contains only an emitter and allows zero bounces. With runtime
 # direct lighting enabled, neither primary emitter sampling strategy may light a probe.
 sed 's/max_bounces: 0/max_bounces: 0 exclude_direct_emission: true/' \
-    "${REPO_ROOT}/fixtures/schema/minimal_probe_request.textproto" > "${TEST_DIR}/bounce-only.textproto"
+    "${REPO_ROOT}/utils/testdata/schema/cornell_probe_request.textproto" > "${TEST_DIR}/bounce-only.textproto"
 "${TOOL}" --bake-probes "${TEST_DIR}/bounce-only.textproto" \
     --output "${TEST_DIR}/bounce-only.probevol" --preview "${TEST_DIR}/bounce-only.png"
 "${TOOL}" --inspect-probe-volume "${TEST_DIR}/bounce-only.probevol" \
@@ -170,7 +170,7 @@ sed 's/max_bounces: 0/max_bounces: 0 exclude_direct_emission: true/' \
 
 # Classify three obstructed sample positions and relocate them without changing the grid.
 OBSTRUCTED_DIAGNOSTICS="$("${TOOL}" --bake-probes \
-    "${REPO_ROOT}/fixtures/schema/obstructed_probe_request.textproto" \
+    "${REPO_ROOT}/utils/testdata/schema/obstructed_probe_request.textproto" \
     --output "${TEST_DIR}/obstructed.probevol" \
     --preview "${TEST_DIR}/obstructed.png")"
 echo "${OBSTRUCTED_DIAGNOSTICS}"

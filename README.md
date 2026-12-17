@@ -30,26 +30,26 @@ For a source checkout, [build the tools locally](docs/DEVELOPMENT.md) first.
 
 Fetch libraries for the official Vantage 0.4.0 camera. Hold the right mouse button to look around, use WASD to fly and Q/E to descend or rise.
 
-The project opens [the gallery](fixtures/gallery/gallery.collection).
-In `fixtures/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
+The project opens [the gallery](examples/gallery/gallery.collection).
+In `examples/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
 Then right-click `gallery.probevolume`, choose **Bake Probe Volume**, and run the game.
 Click to switch views as the sphere moves between the rooms, or press
-**Space** to launch a ball through the arch. The [gallery walkthrough](fixtures/gallery/README.md)
+**Space** to launch a ball through the arch. The [gallery walkthrough](examples/gallery/README.md)
 covers aiming, controls and selecting the scene from Bob.
 
 ## Try the Cornell box
 
 In `game.project`, set **Bootstrap → Main Collection** to
-[the Cornell box](fixtures/minimal/minimal.collection).
+[the Cornell box](examples/cornell/cornell.collection).
 The walls, floor and props use a baked lightmap. A white sphere moves across
 the same room and samples the baked probes along its path.
 
-1. In `fixtures/minimal`, right-click `minimal.lightmap` and choose **Bake Lightmaps**.
-2. Right-click `minimal.probevolume` and choose **Bake Probe Volume**.
+1. In `examples/cornell`, right-click `cornell.lightmap` and choose **Bake Lightmaps**.
+2. Right-click `cornell.probevolume` and choose **Bake Probe Volume**.
 3. Build and run. Watch the moving white sphere pick up red and green light
    as it crosses the room.
 
-See the [room walkthrough](fixtures/minimal/README.md) to compare denoising
+See the [room walkthrough](examples/cornell/README.md) to compare denoising
 and probe sampling, or [set up your own collection](lightbaker/README.md).
 For a rotating sun, start with the [Surface GI guide](tools/lightmap-bake/SURFACE_TRANSFER.md).
 

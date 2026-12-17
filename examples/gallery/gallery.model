@@ -1,0 +1,102 @@
+mesh: "/examples/gallery/gallery.gltf"
+name: "Gallery"
+materials {
+  name: "Orbit"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+  textures {
+    sampler: "PbrMetallicRoughness_baseColorTexture"
+    texture: "/examples/gallery/orbit.png"
+  }
+}
+materials {
+  name: "Plaster"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+}
+materials {
+  name: "Terracotta"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+}
+materials {
+  name: "Lagoon"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+}
+materials {
+  name: "Limestone"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+  textures {
+    sampler: "PbrMetallicRoughness_baseColorTexture"
+    texture: "/examples/gallery/limestone.png"
+  }
+}
+materials {
+  name: "Oak"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+  textures {
+    sampler: "PbrMetallicRoughness_baseColorTexture"
+    texture: "/examples/gallery/oak.png"
+  }
+}
+materials {
+  name: "Graphite"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+}
+materials {
+  name: "Solstice"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+  textures {
+    sampler: "PbrMetallicRoughness_baseColorTexture"
+    texture: "/examples/gallery/solstice.png"
+  }
+}
+materials {
+  name: "Tide"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+  textures {
+    sampler: "PbrMetallicRoughness_baseColorTexture"
+    texture: "/examples/gallery/tide.png"
+  }
+}
+materials {
+  name: "Ochre"
+  material: "/lightbaker/assets/lightmapped.material"
+  textures {
+    sampler: "lightmap"
+    texture: "/examples/gallery/gallery_lightmap_preview.png"
+  }
+}
