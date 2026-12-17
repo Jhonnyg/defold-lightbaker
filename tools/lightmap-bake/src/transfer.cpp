@@ -136,7 +136,8 @@ namespace lightbaker::transfer
             Vec3 diagonal = graph.upper - graph.origin;
             float extent = std::max({ diagonal.x, diagonal.y, diagonal.z });
             double total = 0;
-            faces.SetCapacity(scene.triangles.size());
+            // transfer::Load already limits the input to 36 million indices.
+            faces.SetCapacity(uint32_t(scene.triangles.size()));
             for (const Triangle& triangle : scene.triangles)
             {
                 if (triangle.material >= (1u << 21) / 6)
@@ -523,8 +524,8 @@ namespace lightbaker::transfer
             double Next()
             {
                 constexpr uint64_t multiplier = 0x4385df649fccf645ULL;
-                uint64_t a = lo >> 32, b = uint32_t(lo);
-                uint64_t c = multiplier >> 32, d = uint32_t(multiplier);
+                uint64_t a = lo >> 32, b = lo & UINT32_MAX;
+                uint64_t c = multiplier >> 32, d = multiplier & UINT32_MAX;
                 uint64_t mid = a * d + ((b * d) >> 32);
                 uint64_t high = a * c + (mid >> 32) + ((uint32_t(mid) + b * c) >> 32);
                 uint64_t next = lo * multiplier + add_lo;

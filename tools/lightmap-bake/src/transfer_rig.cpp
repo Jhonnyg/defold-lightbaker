@@ -174,7 +174,7 @@ namespace lightbaker::transfer
         dmArray<char> text;
         text.SetCapacity((uint32_t)bytes + 1);
         text.SetSize(text.Capacity());
-        text[bytes] = 0;
+        text[text.Size() - 1] = 0;
         if (!input.seekg(0).read(text.Begin(), bytes))
         {
             return RigError(error, path, "Cannot read rig");
@@ -312,7 +312,9 @@ namespace lightbaker::transfer
             return RigError(error, 0, "Invalid detail box or spacing (use finer spacing than the outer grid and under 8191 cells per axis)");
         }
 
-        rig.excluded.EnsureSize(scene.materials.size());
+        if (scene.materials.size() > UINT32_MAX)
+            return RigError(error, 0, "Too many materials for surface transfer");
+        rig.excluded.EnsureSize(uint32_t(scene.materials.size()));
         std::fill(rig.excluded.Begin(), rig.excluded.End(), 0);
         for (const auto& slot : settings.shadow_exclude())
         {

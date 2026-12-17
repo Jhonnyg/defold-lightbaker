@@ -160,7 +160,7 @@ namespace lightbaker::transfer
             }
 
             std::sort(rows.Begin(), rows.End(), ByteOrder);
-            rows.SetSize(std::unique(rows.Begin(), rows.End()) - rows.Begin());
+            rows.SetSize(uint32_t(std::unique(rows.Begin(), rows.End()) - rows.Begin()));
 
             records.SetCapacity(graph.vertices.Size());
             for (const Vertex* v = graph.vertices.Begin(); v != graph.vertices.End(); ++v)
@@ -170,7 +170,8 @@ namespace lightbaker::transfer
                     continue;
                 }
 
-                uint32_t row = std::lower_bound(rows.Begin(), rows.End(), 0xffff0000u | v->patch, ByteOrder) - rows.Begin();
+                const uint32_t* match = std::lower_bound(rows.Begin(), rows.End(), 0xffff0000u | v->patch, ByteOrder);
+                uint32_t row = uint32_t(match - rows.Begin());
                 Vec3 p = (v->position - origin) * scale;
                 // Encode the maximum edge in 1/32-cell steps in the spare
                 // normal byte. 128..254 are tagged, zero keeps the full path.
@@ -199,7 +200,7 @@ namespace lightbaker::transfer
             }
 
             std::sort(records.Begin(), records.End(), CompareRecords);
-            records.SetSize(std::unique(records.Begin(), records.End(), EqualRecords) - records.Begin());
+            records.SetSize(uint32_t(std::unique(records.Begin(), records.End(), EqualRecords) - records.Begin()));
         }
 
         // Count each bucket, then insert backwards to preserve the original
@@ -389,7 +390,7 @@ namespace lightbaker::transfer
             }
 
             dmArray<uint8_t> block;
-            block.SetCapacity(compressBound(BLOCK_SIZE));
+            block.SetCapacity(uint32_t(compressBound(BLOCK_SIZE)));
             bool ok = std::fwrite(prefix, 1, sizeof(prefix), file) == sizeof(prefix);
             const uint8_t* src = reinterpret_cast<const uint8_t*>(words.Begin());
             while (ok && bytes)
