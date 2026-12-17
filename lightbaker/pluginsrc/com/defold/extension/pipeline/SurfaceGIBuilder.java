@@ -32,7 +32,7 @@ import com.dynamo.bob.pipeline.ProtoUtil;
 /** Export an explicit bake request. Only the editor command or CLI launches the host. */
 @BuilderParams(name = "SurfaceGI", inExts = { ".surfacegi" }, outExt = ".surfacegirequest")
 public final class SurfaceGIBuilder extends TransferSceneBuilder {
-    private static SurfaceGIDesc descriptor(IResource input) throws IOException, CompileExceptionError {
+    static SurfaceGIDesc descriptor(IResource input) throws IOException, CompileExceptionError {
         SurfaceGIDesc.Builder settings = SurfaceGIDesc.newBuilder();
         ProtoUtil.merge(input, settings);
         if (!settings.isInitialized() || settings.getFormatVersion() != 1 ||
@@ -61,8 +61,8 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
     }
 
     // Resolve once by component instance, before converting the expensive meshes.
-    private static int[] assignments(IResource input, SurfaceGIDesc settings,
-                                     List<SceneDiscovery.LightInstance> lights) throws CompileExceptionError {
+    static int[] assignments(IResource input, SurfaceGIDesc settings,
+                             List<SceneDiscovery.LightInstance> lights) throws CompileExceptionError {
         List<String> paths = new ArrayList<>();
         for (SurfaceLightRule rule : settings.getLightsList()) {
             if (Integer.compareUnsigned(rule.getGroup(), 2) > 0 ||

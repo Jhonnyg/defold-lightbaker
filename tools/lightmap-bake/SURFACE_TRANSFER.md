@@ -12,10 +12,55 @@ or changing the static materials requires another bake.
 project's libraries. If working from source, [build the tools](../../docs/DEVELOPMENT.md)
 before opening Defold. You do not need a lightmap UV set or probes.
 
-1. Create a **Surface GI** resource, or open [minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi). Choose the collection containing the static models and fixed lights. Leave Include Models empty to include all models, or filter by component address. Exclude moving actors.
-2. Set the patch spacing (zero for automatic), sky, and light rules. Transfer Rays controls sampling quality. Every patch retains up to 128 links.
-3. With a compatible DRP installed, right-click the resource and select **Bake and Enable Surface GI in DRP**. This saves the project, runs the native bake and connects the result to your game. Wait for the console to confirm that the bake succeeded.
-4. Build and play normally. Keep editing the original collection. After changing it, a material or a light rule, use **Check Surface GI Bake** to check freshness or **Bake Surface GI** to refresh the data. A normal build skips both operations.
+1. Open the **source collection** in Defold. Select a model, light or game object in the Scene or Outline. Right-click the selection and choose **Surface GI**. If this is your first bake, choose **Create Surface GI for Collection…**, save the file, then open the menu again.
+2. Choose which models to bake and which lights to keep live. You can select several objects at once. See [Configure a selection](#configure-a-selection) below.
+3. Choose **Open** in the same menu to adjust the sky, group names and patch spacing in the `.surfacegi` file. Zero spacing lets the baker choose. Transfer Rays controls sampling quality. Each patch keeps up to 128 links.
+4. Right-click the `.surfacegi` file in Assets and choose **Preview Surface GI Setup**. This saves pending edits and lists the included models, skipped models and light groups in the Console. Check the list before baking.
+5. With a compatible DRP installed, right-click the file and choose **Bake and Enable Surface GI in DRP**. This saves the project, runs the native bake and connects the result to your game. Wait for the Console to confirm success, then build and play.
+
+Keep editing the source collection. After changing it, a material or a
+light rule, use **Check Surface GI Bake** to check freshness or **Bake
+Surface GI** to refresh the data. A normal build skips both operations.
+
+### Configure a selection
+
+Try this in [the Cornell room](../../fixtures/minimal/minimal.collection).
+Right-click `point_light` and choose **Surface GI → Bake into B**. Preview
+[minimal.surfacegi](../../fixtures/minimal/minimal.surfacegi) to check that
+the light moved from **Warm lamp** to **B**. Undo restores the previous group.
+
+| Selection | What the menu changes |
+| --- | --- |
+| Models | **Include** adds to the current selection of models. An empty Include Models list already includes everything. **Exclude** skips models such as moving actors. **Bake Only Selected Models** replaces the include list. |
+| Point or spot lights | **Bake into** assigns the selected lights to a named group. **Keep Lights Live** leaves them under runtime control. **Disable Lights** omits them from the bake and DRP’s playable copy. **Remove Light Rules** restores the live default. |
+| Sun or ambient lights | These can stay live or be disabled. Only point and spot lights can go into a baked group. |
+
+Selecting a game object targets its own components. Select child objects
+separately. For a nested collection, select the instance’s components in
+the parent collection to change just that instance. If several GI files
+target the collection, choose one from the submenu.
+
+**(current)** marks a setting shared by the selection. Each edit changes
+only the GI file and takes one Undo step. Changes take effect on the next
+bake. If a wildcard light rule or model exclusion covers your selection,
+the menu opens the setup for review so you can edit the shared pattern
+without inadvertently changing other instances.
+
+### Read the preview
+
+For the minimal scene, look for `/fixture#model` under **Bake** and
+`/point_light#light` in **Warm lamp**. **Skip** explains which models fell
+outside the include list or matched an exclusion. Exclusions take priority.
+**Live (no rule)** means the light stays in the game and contributes no
+fixed lighting. The totals at the end help check large groups.
+
+A model filter that matches nothing gives a warning. Selecting no models,
+overlapping light rules or naming a missing light gives an error. Check
+the listed addresses, including the path through any nested collections.
+Objects created during play do not appear in the preview.
+
+Preview only reads the setup. It skips mesh import and ray tracing.
+The bake still checks material slots, geometry and the patch limit.
 
 ## Connect a collection to DRP
 
@@ -34,7 +79,15 @@ own render script are only active when using that renderer.
 
 ## Command line and CI
 
-Use `--enable` and `--restore` for the same operations on the command line.
+Run the preview from the Lightbaker checkout after fetching libraries.
+This uses the local plugin and requires no native baker.
+
+```sh
+java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    com.defold.extension.pipeline.SurfaceGIBake --inspect . /fixtures/minimal/minimal.surfacegi
+```
+
+Use `--enable` and `--restore` for the corresponding editor commands.
 To keep project settings under manual control, set only `gi_source` inside
 `[drp]` to the descriptor path, for example `/main/room.surfacegi`. Use
 **Bake Surface GI** to generate `main/room_gi/main.collection` and the Bob

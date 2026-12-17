@@ -16,6 +16,7 @@ package com.defold.lightbaker.verify;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.dynamo.bob.Builder;
 import com.dynamo.bob.BuilderParams;
@@ -1080,7 +1082,9 @@ public final class LightmapPluginVerifier {
                 root,
                 "build/lightbaker-verifier")) {
             project.loadProjectFile();
-            // Build against Bob's builtins without mounting any project libraries.
+            // The Gallery camera uses Vantage. Mount the same cached libraries as the bake and preview.
+            String[] libraries = project.getProjectProperties().getStringArrayValue("project", "dependencies");
+            project.setLibUrls(Arrays.stream(libraries).map(URI::create).collect(Collectors.toList()));
             project.mount(new ClassLoaderResourceScanner());
             project.scanJavaClasses();
 

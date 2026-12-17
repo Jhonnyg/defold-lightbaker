@@ -16,10 +16,13 @@
   (:require [clojure.string :as string]
             [dynamo.graph :as g]
             [editor.app-view :as app-view]
+            [editor.collection :as collection]
             [editor.console :as console]
             [editor.defold-project :as project]
+            [editor.dialogs :as dialogs]
             [editor.disk :as disk]
             [editor.disk-availability :as disk-availability]
+            [editor.game-object :as game-object]
             [editor.handler :as handler]
             [editor.localization :as localization]
             [editor.progress :as progress]
@@ -29,7 +32,9 @@
             [editor.ui :as ui]
             [editor.workspace :as workspace]
             [util.coll :as coll])
-  (:import [java.lang.reflect InvocationTargetException Method]))
+  (:import [java.io File IOException]
+           [java.lang.reflect InvocationTargetException Method]
+           [java.nio.file FileAlreadyExistsException Files OpenOption StandardOpenOption]))
 
 (set! *warn-on-reflection* true)
 
@@ -49,7 +54,7 @@
               :type :resource
               :filter "collection"
               :label "Collection"
-              :help "Use a bake collection containing the static models and fixed light rig."}
+              :help "Open this collection and right-click a model or light in the Scene or Outline to configure Surface GI. Use Preview Surface GI Setup on this file to check the result."}
              {:path [:spacing]
               :type :number
               :minimum 0.0
@@ -93,7 +98,7 @@
               :type :table
               :label "Light Rules"
               :full-width true
-              :help "Use /object#component or /rig/*#light. Unmatched lights stay live. Keep static lights out of the running collection. Mixed requires a direct-only runtime light."
+              :help "Select lights in the collection or enter a pattern such as /rig/*#light. Unmatched lights stay live. DRP removes Static and Disabled lights from the playable copy. Mixed requires manual setup."
               :columns [{:path [:component] :type :string :label "Component" :default "/lamp#light"}
                         {:path [:mode]
                          :type :choicebox
@@ -113,7 +118,7 @@
     :fields [{:path [:include-component-paths]
               :type :list
               :label "Include Models"
-              :help "Leave empty to include all models."
+              :help "Leave empty to include all models. Exclude Models takes priority."
               :element {:type :string :default "/static/**"}}
              {:path [:exclude-component-paths]
               :type :list
@@ -186,6 +191,251 @@
 
 (defonce ^:private baking (atom false))
 
+;; Component URLs include nested collection instances and unsaved ID changes.
+;; Selecting a game object targets its own components, never its child objects.
+(defn- selected-components [selection active-resource evaluation-context]
+  (when (= "collection" (some-> active-resource resource/ext))
+    (let [basis (:basis evaluation-context)
+          node-ids (handler/selection->node-ids selection evaluation-context)
+
+          component-nodes
+          (fn component-nodes [node-id]
+            (if (g/node-instance? basis collection/GameObjectInstanceNode node-id)
+              (let [outline
+                    (g/node-value node-id :node-outline evaluation-context)]
+                (mapv :node-id (:children outline)))
+              [node-id]))
+
+          component-entry
+          (fn component-entry [node-id]
+            (let [source
+                  (g/node-value node-id :source-resource evaluation-context)
+
+                  kind
+                  (when (resource/resource? source) (resource/ext source))
+
+                  path (g/node-value node-id :url evaluation-context)]
+              (when (and (#{"model" "point_light" "spot_light" "directional_light" "ambient_light"} kind)
+                         (string? path)
+                         (string/starts-with? path "/")
+                         (not (string/includes? path "*")))
+                [path kind])))]
+      (coll/into-> node-ids (sorted-map)
+        (filter #(= active-resource (resource-node/owner-resource basis %)))
+        (mapcat component-nodes)
+        (filter #(g/node-instance? basis game-object/ComponentNode %))
+        (keep component-entry)))))
+
+(defn- matching-setups [project active-resource evaluation-context]
+  (let [basis (:basis evaluation-context)
+        collection-path (resource/proj-path active-resource)
+        nodes (g/node-value project :nodes-by-resource-path evaluation-context)]
+    (coll/into-> nodes (sorted-map)
+      (filter (fn [[path node-id]]
+                (and (string/ends-with? path ".surfacegi")
+                     (g/node-instance? basis SurfaceGINode node-id)
+                     (let [file (resource-node/resource basis node-id)]
+                       (and (resource/editable-resource? file)
+                            (not (resource/read-only? file))))
+                     (= collection-path (:collection (g/node-value node-id :descriptor evaluation-context)))))))))
+
+;; Use the baker's segment-aware * and ** matching for shared rules.
+(def ^:private matches-method
+  (delay
+    (let [^Class discovery
+          (workspace/load-class! "com.defold.extension.pipeline.SceneDiscovery")]
+      (.getMethod discovery "matches" (into-array Class [String String])))))
+
+(defn- matches-path? [pattern path]
+  (or (= pattern path)
+      (and (string? pattern)
+           (string/includes? pattern "*")
+           (.invoke ^Method @matches-method nil (object-array [pattern path])))))
+
+(defn- matching-wildcard [patterns paths]
+  (coll/first-where
+    (fn [pattern]
+      (and (string? pattern)
+           (string/includes? pattern "*")
+           (coll/any? #(matches-path? pattern %) paths)))
+    patterns))
+
+(defn- add-paths [patterns paths]
+  (coll/into-> paths (vec patterns)
+    (remove (fn [path] (coll/any? #(matches-path? % path) patterns)))))
+
+(defn- include-models [descriptor paths only]
+  (let [includes (:include-component-paths descriptor)
+        excludes (:exclude-component-paths descriptor)]
+    ;; An empty include list already means all models.
+    (cond-> descriptor
+      (coll/not-empty excludes)
+      (assoc :exclude-component-paths (coll/into-> excludes [] (remove (set paths))))
+
+      only
+      (assoc :include-component-paths paths)
+
+      (and (not only) (coll/not-empty includes))
+      (assoc :include-component-paths (add-paths includes paths)))))
+
+(defn- set-light-rules [rules paths mode group]
+  (let [selected (set paths)
+        existing (coll/into-> rules #{} (map :component))
+
+        assign
+        (fn assign [rule]
+          (cond-> (assoc rule :mode mode)
+            (some? group) (assoc :group group)))]
+    (if-not mode
+      (coll/into-> rules [] (remove #(selected (:component %))))
+      (let [updated (mapv #(if (selected (:component %)) (assign %) %) rules)]
+        (coll/into-> paths updated
+          (remove existing)
+          (map #(assign {:component % :group 0 :near-clip 0.01})))))))
+
+(defn- apply-selection [descriptor {:keys [action paths mode group]}]
+  (case action
+    :include (include-models descriptor paths false)
+    :only (include-models descriptor paths true)
+    :exclude (update descriptor :exclude-component-paths add-paths paths)
+    :light (update descriptor :lights set-light-rules paths mode group)))
+
+(defn- edit-option [label node-id edit]
+  ;; Context menus do not refresh check marks like the main menu does.
+  {:label (if (:selected edit) (str label " (current)") label)
+   :command ::edit-selection
+   :user-data (assoc edit :node-id node-id :label label)})
+
+(defn- model-options [node-id descriptor paths]
+  (let [includes (:include-component-paths descriptor)
+        excludes (:exclude-component-paths descriptor)
+        shared-exclusion (matching-wildcard excludes paths)
+
+        included
+        (fn included [path]
+          (and (or (coll/empty? includes)
+                   (coll/any? #(matches-path? % path) includes))
+               (coll/not-any? #(matches-path? % path) excludes)))]
+    (if shared-exclusion
+      [(edit-option (str "Edit Exclusion " shared-exclusion "…") node-id {:action :open})]
+      [(edit-option "Include Models in Bake" node-id
+                    {:action :include :paths paths :selected (coll/every? included paths)})
+       (edit-option "Exclude Models from Bake" node-id
+                    {:action :exclude :paths paths :selected (coll/not-any? included paths)})
+       (edit-option "Bake Only Selected Models" node-id {:action :only :paths paths})])))
+
+(defn- light-options [node-id descriptor components paths]
+  (let [rules (:lights descriptor)
+        shared-rule (matching-wildcard (mapv :component rules) paths)
+        rules-by-path (coll/pair-map-by :component identity rules)
+
+        option
+        (fn option [label mode group]
+          (let [selected
+                (coll/every?
+                  (fn [path]
+                    (let [rule (rules-by-path path)]
+                      (and (= mode (:mode rule :surface-light-dynamic))
+                           (or (nil? group) (= group (:group rule))))))
+                  paths)]
+            (edit-option label node-id
+                         {:action :light :paths paths :mode mode :group group :selected selected})))]
+    (if shared-rule
+      [(edit-option (str "Edit Shared Light Rule " shared-rule "…") node-id {:action :open})]
+      (let [groups ((juxt :base-name :group-a-name :group-b-name) descriptor)
+
+            static-options
+            (if (coll/every? #(#{"point_light" "spot_light"} (components %)) paths)
+              (coll/into-> groups []
+                (map-indexed (fn [group label]
+                               (option (str "Bake into " label) :surface-light-static group))))
+              [])]
+        (cond-> (conj static-options
+                      (option "Keep Lights Live" :surface-light-dynamic nil)
+                      (option "Disable Lights" :surface-light-disabled nil))
+          (coll/any? rules-by-path paths)
+          (conj (edit-option "Remove Light Rules" node-id {:action :light :paths paths})))))))
+
+(defn- setup-options [path node-id components evaluation-context]
+  (let [descriptor (g/node-value node-id :descriptor evaluation-context)
+        paths (coll/keys components)
+        models (filterv #(= "model" (components %)) paths)
+        lights (filterv #(not= "model" (components %)) paths)]
+    (cond-> []
+      (coll/not-empty models) (into (model-options node-id descriptor models))
+      (coll/not-empty lights) (into (light-options node-id descriptor components lights))
+      true (conj (edit-option (str "Open " path) node-id {:action :open})))))
+
+(handler/defhandler ::configure :workbench
+  (active? [selection active-resource evaluation-context]
+    (coll/not-empty (selected-components selection active-resource evaluation-context)))
+  (options [selection active-resource project evaluation-context]
+    (let [components
+          (selected-components selection active-resource evaluation-context)
+
+          setups (matching-setups project active-resource evaluation-context)]
+      (case (count setups)
+        0 [{:label "Create Surface GI for Collection…" :command ::create-setup}]
+        1 (let [[path node-id] (first setups)]
+            (setup-options path node-id components evaluation-context))
+        (mapv (fn [[path node-id]]
+                {:label path
+                 :children (setup-options path node-id components evaluation-context)})
+              setups)))))
+
+(defn- create-setup! [workspace active-resource ^File file]
+  (let [directory (workspace/project-directory workspace)
+        target (.toPath (.getCanonicalFile file))
+
+        source
+        {:format-version 1 :collection (resource/proj-path active-resource)}]
+    (when-not (.startsWith target (.toPath (.getCanonicalFile directory)))
+      (throw (IOException. "Choose a location inside this project.")))
+    (Files/writeString target
+                       ^String (protobuf/map->str @descriptor-class source)
+                       (into-array OpenOption [StandardOpenOption/CREATE_NEW]))
+    (workspace/resource-sync! workspace)))
+
+(handler/defhandler ::create-setup :workbench
+  (active? [active-resource] (= "collection" (some-> active-resource resource/ext)))
+  (enabled? [] (and (not @baking) (disk-availability/available?)))
+  (run [workspace active-resource localization]
+    (let [directory (workspace/project-directory workspace)
+
+          folder
+          (if-let [path (resource/abs-path active-resource)]
+            (.getParentFile (File. ^String path))
+            directory)]
+      (when-let [file (dialogs/make-new-file-dialog directory folder "Surface GI" "surfacegi" localization)]
+        (try
+          (create-setup! workspace active-resource file)
+          (catch IOException error
+            (dialogs/make-info-dialog
+              localization
+              {:title "Surface GI"
+               :header "Could not create the Surface GI resource"
+               :content (if (instance? FileAlreadyExistsException error)
+                          "This file already exists. Choose another name."
+                          (ex-message error))})))))))
+
+(handler/defhandler ::edit-selection :workbench
+  (active? [user-data] (:node-id user-data))
+  (enabled? [] (and (not @baking) (disk-availability/available?)))
+  (run [user-data app-view prefs localization project]
+    (let [{:keys [node-id action label]} user-data]
+      (if (= :open action)
+        (app-view/open-resource! app-view prefs localization project (resource-node/resource node-id))
+        (let [descriptor (g/node-value node-id :descriptor)
+              updated (apply-selection descriptor user-data)]
+          (when (not= descriptor updated)
+            (g/transact
+              [(g/operation-label (str "Surface GI – " label))
+               (g/set-property node-id :descriptor updated)])))))))
+
+(handler/register! ::selection-menus
+  :menus {:editor.outline-view/context-menu-end [{:label "Surface GI" :command ::configure}]
+          :editor.scene-selection/context-menu-end [{:label "Surface GI" :command ::configure}]})
+
 (defn- run-operation! [workspace changes-view path {:keys [operation progress-label]}]
   (let [directory (.getAbsolutePath (workspace/project-directory workspace))
 
@@ -198,11 +448,14 @@
       (try
         (let [report (invoke-operation! directory path operation)]
           (run! console/append-console-line! (string/split-lines report))
-          (ui/run-later
-            (disk/async-reload! (app-view/make-render-task-progress :resource-sync)
-                                workspace [] changes-view)))
+          (when-not (= "--inspect" operation)
+            (ui/run-later
+              (disk/async-reload! (app-view/make-render-task-progress :resource-sync)
+                                  workspace [] changes-view))))
         (catch Throwable error
-          (console/append-console-entry! :extension-error (str "Surface GI " path " — " error)))
+          (let [message (or (ex-message error) (str error))]
+            (run! (partial console/append-console-entry! :extension-error)
+                  (string/split-lines (str "Surface GI " path " — " message)))))
         (finally
           (app-view/render-main-task-progress! progress/done)
           (reset! baking false))))))
@@ -228,7 +481,10 @@
               (reset! baking false))))))))
 
 (handler/register-menu! ::bake-menu :editor.asset-browser/context-menu-end
-  [{:label "Bake Surface GI"
+  [{:label "Preview Surface GI Setup"
+    :command ::bake
+    :user-data {:operation "--inspect" :progress-label "Previewing Surface GI"}}
+   {:label "Bake Surface GI"
     :command ::bake
     :user-data {:operation "--bake" :progress-label "Baking Surface GI"}}
    {:label "Bake and Enable Surface GI in DRP"

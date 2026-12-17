@@ -51,14 +51,18 @@ public final class SurfaceGIBake {
         task.getBuilder().build(task);
     }
 
+    private static void mount(Project project) throws Exception {
+        project.loadProjectFile(false);
+        String[] libraries = project.getProjectProperties().getStringArrayValue("project", "dependencies");
+        project.setLibUrls(Arrays.stream(libraries).map(URI::create).collect(Collectors.toList()));
+        // Mount the project's already fetched libraries. No resolve or bundle.
+        project.mount(new ClassLoaderResourceScanner());
+    }
+
     // Close Bob and release its scene buffers before launching the native bake.
     private static File export(Path root, String path, SurfaceGIProject runtime, boolean check, boolean enable) throws Exception {
         try (Project project = new Project(new DefaultFileSystem(), root.toString(), "build/surfacegi")) {
-            project.loadProjectFile(false);
-            String[] libraries = project.getProjectProperties().getStringArrayValue("project", "dependencies");
-            project.setLibUrls(Arrays.stream(libraries).map(URI::create).collect(Collectors.toList()));
-            // Mount the project's already fetched libraries. No resolve or bundle.
-            project.mount(new ClassLoaderResourceScanner());
+            mount(project);
             project.scanJavaClasses();
             File host = HostBaker.findExecutable(project);
             if (!check && (!host.isFile() || (!host.canExecute() && !host.setExecutable(true)))) {
@@ -94,8 +98,9 @@ public final class SurfaceGIBake {
         boolean check = operation.equals("--check");
         boolean enable = operation.equals("--enable");
         boolean restore = operation.equals("--restore");
-        if (!check && !enable && !restore && !operation.equals("--bake")) {
-            throw new IllegalArgumentException("Expected --bake, --check, --enable or --restore");
+        boolean inspect = operation.equals("--inspect");
+        if (!inspect && !check && !enable && !restore && !operation.equals("--bake")) {
+            throw new IllegalArgumentException("Expected --inspect, --bake, --check, --enable or --restore");
         }
         Path root = Path.of(directory).toRealPath();
         String path = descriptor.startsWith("/") ? descriptor.substring(1) : descriptor;
@@ -107,6 +112,12 @@ public final class SurfaceGIBake {
         }
         String stem = root.relativize(input).toString().replace(File.separatorChar, '/');
         stem = stem.substring(0, stem.length() - ".surfacegi".length());
+        if (inspect) {
+            try (Project project = new Project(new DefaultFileSystem(), root.toString(), "build/surfacegi")) {
+                mount(project);
+                return SurfaceGIPreview.describe(project, project.getResource("/" + stem + ".surfacegi"));
+            }
+        }
         SurfaceGISettings settings = enable || restore ? new SurfaceGISettings(root, stem) : null;
         if (restore) return settings.restore();
         if (enable) settings.validateEnable();
@@ -127,6 +138,6 @@ public final class SurfaceGIBake {
     public static void main(String[] args) throws Exception {
         if (args.length == 2) System.out.println(bake(args[0], args[1]));
         else if (args.length == 3) System.out.println(run(args[1], args[2], args[0]));
-        else throw new IllegalArgumentException("Expected [--enable|--check|--restore] project root and /path/to/level.surfacegi");
+        else throw new IllegalArgumentException("Expected [--inspect|--enable|--check|--restore] project root and /path/to/level.surfacegi");
     }
 }

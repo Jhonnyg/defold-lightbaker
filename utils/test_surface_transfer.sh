@@ -149,6 +149,42 @@ export_surface() {
 bake_surface() {
     "$tool" --bake-surface "$request" --output "$authored"
 }
+project_gi() {
+    java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+        com.defold.extension.pipeline.SurfaceGIBake "$@" "$project" /gi/test.surfacegi
+}
+# Preview uses the actual component addresses without requiring a host or exporting meshes.
+cp "$desc" "$project/before-preview"
+cp "$project/game.project" "$project/preview-settings"
+project_gi --inspect > "$project/preview"
+grep -Fq 'Models: 1 of 1 included' "$project/preview"
+grep -Fq '/rig/green#light (point_light)  Static, baked into A' "$project/preview"
+grep -Fq '/rig/blue#light (spot_light)  Static, baked into B' "$project/preview"
+grep -Fq '/rig/live#light (point_light)  Live' "$project/preview"
+grep -Fq '/rig/off#light (point_light)  Disabled' "$project/preview"
+cmp "$desc" "$project/before-preview"
+sed '/SURFACE_LIGHT_DYNAMIC/d' "$project/before-preview" > "$desc"
+echo 'exclude_component_paths: "/typo#model"' >> "$desc"
+project_gi --inspect > "$project/preview"
+grep -Fq 'Live (no rule)' "$project/preview"
+grep -Fq 'Exclude Models matched no model: /typo#model' "$project/preview"
+echo 'exclude_component_paths: "/room#*"' >> "$desc"
+echo 'lights { component: "/missing#light" }' >> "$desc"
+if project_gi --inspect > "$project/preview" 2>&1; then exit 1; fi
+grep -Fq '/room#model (excluded)' "$project/preview"
+grep -Fq 'No models selected' "$project/preview"
+grep -Fq '/rig/green#light' "$project/preview"
+grep -Fq 'light rule matched no component: /missing#light' "$project/preview"
+sed 's/fixed_rays: 0/fixed_rays: 3/' "$project/before-preview" > "$desc"
+if project_gi --inspect > "$project/preview" 2>&1; then exit 1; fi
+grep -Fq 'multiple of eight' "$project/preview"
+cmp "$project/game.project" "$project/preview-settings"
+test ! -e "$authored"
+test ! -e "$request"
+test ! -e "$project/gi/test_gi"
+test ! -e "$project/build/surfacegi/gi/test.surfacegirequest"
+cp "$project/before-preview" "$desc"
+
 export_surface
 test ! -f "$authored"
 bake_surface | tee "$project/report"
@@ -197,10 +233,6 @@ mkdir -p "$project/lightbaker/plugins/bin"
 ln -s "$(cd "$(dirname "$tool")" && pwd)" "$project/lightbaker/plugins/bin/$(basename "$(dirname "$tool")")"
 cp "$project/fixtures.collection" "$project/original"
 runtime="$project/gi/test_gi"
-project_gi() {
-    java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
-        com.defold.extension.pipeline.SurfaceGIBake "$@" "$project" /gi/test.surfacegi
-}
 project_gi
 project_gi --check
 cmp "$project/original" "$project/fixtures.collection"

@@ -508,7 +508,7 @@ public final class SceneDiscovery {
             }
 
             if (type.equals("model")) {
-                if (!isIncludedModel(componentPath)) {
+                if (!isIncludedModel(componentPath, includes, excludes)) {
                     return;
                 }
                 modelReferences.add(new ModelReference(
@@ -532,11 +532,6 @@ public final class SceneDiscovery {
                     type,
                     light,
                     worldTransform));
-        }
-
-        private boolean isIncludedModel(String componentPath) {
-            boolean included = includes.isEmpty() || matchesAny(includes, componentPath);
-            return included && !matchesAny(excludes, componentPath);
         }
 
         private IResource requireResource(String path, String field) throws CompileExceptionError {
@@ -739,6 +734,11 @@ public final class SceneDiscovery {
         }
         regex.append('$');
         return Pattern.compile(regex.toString());
+    }
+
+    static boolean isIncludedModel(String componentPath, List<Pattern> includes, List<Pattern> excludes) {
+        boolean included = includes.isEmpty() || matchesAny(includes, componentPath);
+        return included && !matchesAny(excludes, componentPath);
     }
 
     static boolean matchesAny(List<Pattern> patterns, String path) {

@@ -1,0 +1,95 @@
+;; Copyright 2020-2026 The Defold Foundation
+;; Copyright 2014-2020 King
+;; Copyright 2009-2014 Ragnar Svensson, Christian Murray
+;; Licensed under the Defold License version 1.0 (the "License"); you may not use
+;; this file except in compliance with the License.
+;;
+;; You may obtain a copy of the License, together with FAQs at
+;; https://www.defold.com/license
+;;
+;; Unless required by applicable law or agreed to in writing, software distributed
+;; under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+;; CONDITIONS OF ANY KIND, either express or implied. See the License for the
+;; specific language governing permissions and limitations under the License.
+
+(ns verify-surface-gi
+  (:require [clojure.test :refer [deftest is use-fixtures]]
+            [dynamo.graph :as g]
+            [editor.handler :as handler]
+            [editor.outline-view :as outline-view]
+            [editor.scene-selection :as scene-selection]
+            [integration.test-util :as test-util]
+            [support.test-support :as test-support]
+            [util.coll :as coll])
+  (:import [java.io File]))
+
+(def ^:private project-directory
+  (-> (File. ^String *file*) .getCanonicalFile .getParentFile .getParentFile .getParent))
+
+(defn- selection-options [contexts]
+  (when-let [menu (handler/active :surface-gi/configure contexts)]
+    (coll/pair-map-by :label identity (handler/options menu))))
+
+(defn- choose! [contexts label]
+  (let [{:keys [command user-data]} (get (selection-options contexts) label)
+        item (handler/active command contexts user-data)]
+    (is (handler/enabled? item))
+    (handler/run item)))
+
+(use-fixtures :once
+  (fn run-in-test-system [run-tests!]
+    (test-support/with-clean-system {}
+      (run-tests!))))
+
+;; Check edits through the menu handlers. A selection containing
+;; both a game object and its component must produce one rule and one undo step.
+(deftest collection-selection
+  (let [workspace (test-util/setup-workspace! project-directory)
+        project (test-util/setup-project! workspace)
+
+        collection
+        (test-util/resource-node project "/fixtures/minimal/minimal.collection")
+
+        path "/fixtures/minimal/minimal.surfacegi"
+        setup (test-util/resource-node project path)
+
+        objects
+        (coll/pair-map-by :node-outline-key identity (:children (g/node-value collection :node-outline)))
+
+        contexts
+        (fn contexts [selection]
+          [(handler/->context :workbench {:selection (mapv :node-id selection)
+                                          :active-resource (g/node-value collection :resource)
+                                          :prefs nil
+                                          :app-view nil
+                                          :localization nil
+                                          :project project})])
+
+        fixture (objects "fixture")
+        lamp (objects "point_light")
+        light (contexts [lamp (first (:children lamp))])
+
+        models
+        (contexts [fixture (first (:children fixture)) (objects "probe_receiver")])
+
+        read-setup (fn read-setup [] (g/node-value setup :descriptor))
+        original (read-setup)]
+    (doseq [location [::outline-view/outline-menu ::scene-selection/scene-context-menu]]
+      (is (coll/any? #(= :surface-gi/configure (:command %)) (handler/realize-menu location))))
+    (is (nil? (selection-options (contexts [(objects "camera")]))))
+    (is (not (contains? (selection-options (contexts [(objects "ambient_light")])) "Bake into Base")))
+    (is (contains? (selection-options light) "Bake into Warm lamp (current)"))
+    (choose! light "Bake into B")
+    (is (= (assoc-in original [:lights 0 :group] 2) (read-setup)))
+    (is (= #{path} (set (test-util/dirty-proj-paths project))))
+    (g/undo! :undo/global)
+    (is (= original (read-setup)))
+    (choose! models "Bake Only Selected Models")
+    (is (= ["/fixture#model" "/probe_receiver#model"] (:include-component-paths (read-setup))))
+    (choose! models "Exclude Models from Bake")
+    (is (= ["/fixture#model" "/probe_receiver#model"] (:exclude-component-paths (read-setup))))
+    (choose! models "Include Models in Bake")
+    (is (coll/empty? (:exclude-component-paths (read-setup))))
+    (g/transact (g/set-property setup :descriptor (assoc-in original [:lights 0 :component] "/*#light")))
+    (is (contains? (selection-options light) "Edit Shared Light Rule /*#light…"))
+    (is (not (contains? (selection-options light) "Disable Lights")))))

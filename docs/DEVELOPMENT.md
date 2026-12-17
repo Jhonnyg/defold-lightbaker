@@ -42,6 +42,19 @@ check, run the [Cornell room](../fixtures/minimal/README.md) in Defold.
 The [Surface GI reference](../tools/lightmap-bake/SURFACE_TRANSFER.md)
 describes the local bake command, lighting groups and package format.
 
+To check the Surface GI menus, run the following in a Defold editor
+development REPL with the editor tests on the classpath. Use an absolute
+path to this checkout. The test edits the Cornell room in memory and checks
+both menus, model filters, light groups, wildcard rules and undo.
+
+```clojure
+(load-file "/path/to/defold-lightbaker/utils/editor_plugin/verify_surface_gi.clj.test")
+(clojure.test/run-tests 'verify-surface-gi)
+```
+
+The test uses the `.clj.test` suffix because Defold loads every `.clj` in
+a game project as an editor plugin.
+
 ## Reuse a bake
 
 Bob caches results under `.lightbaker-cache` in the active build directory.
