@@ -8,6 +8,37 @@ Start with the [collection setup guide](../README.md) to create and bake resourc
 | `.probevolume` | Grid bounds, spacing, placement and sampling | [Probe settings and Lua API](PROBEVOLUME_RESOURCE.md) |
 | `.surfacegi` | Static geometry, sky and rules for adjustable lights | [Surface GI setup](../README.md#surface-gi-for-changing-lights) |
 
+## Surface GI settings
+
+The editor shows the same controls for both versions. Version 2 uses the
+same map type as Defold Data for five settings. The collection, component
+paths, light rules, groups, bounds and sky stay in their original fields.
+
+This example uses the transfer links for fixed lighting and turns off
+smooth falloff. Omitting `fixed_rays` would select 256 rays.
+
+```protobuf
+format_version: 2
+collection: "/examples/cornell/cornell.collection"
+settings {
+  fields { key: "fixed_rays" value { number: 0 } }
+  fields { key: "smooth_falloff" value { bool: false } }
+}
+```
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `transfer_rays` | Whole number | 512 |
+| `fixed_rays` | Whole number | 256 |
+| `smooth_falloff` | Boolean | true |
+| `exposed_receivers` | Boolean | false |
+| `distant_bounce` | Boolean | false |
+
+In version 1 these fields belong at the top level. In version 2 put them
+only inside `settings`. The form preserves unknown settings during edits.
+Preview and bake report unknown keys so a typo cannot silently change the
+result. Check spelling or upgrade the extension if you see that message.
+
 ## For tool developers
 
 `lightbaker_ddf.proto` defines the scene that Bob sends to the native

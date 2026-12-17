@@ -34,7 +34,8 @@
             [editor.util :as util]
             [editor.workspace :as workspace]
             [util.defonce :as defonce])
-  (:import [com.jogamp.opengl GL3]
+  (:import [clojure.lang Reflector]
+           [com.jogamp.opengl GL3]
            [java.io File]
            [java.nio.file Files]
            [javax.vecmath Point3d]))
@@ -57,7 +58,20 @@
   (delay (workspace/load-class!
            "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeBrick")))
 
-(def ^:private supported-format-version 1)
+(def ^:private authoring-class
+  (delay (workspace/load-class! "com.defold.extension.pipeline.BakeAuthoring")))
+
+;; Reject unsupported versions while reading. A form that can't understand a
+;; newer descriptor must never be able to save over it.
+(defn- read-descriptor [descriptor-class _read-options _resource source]
+  (let [message (protobuf/map->pb descriptor-class source)
+
+        normalized
+        (Reflector/invokeStaticMethod
+          ^Class @authoring-class
+          "read"
+          (object-array [message]))]
+    (protobuf/pb->map-without-defaults normalized)))
 
 (def ^:private atlas-sizing-options
   [[:atlas-sizing-mode-fixed "Fixed dimensions"]
@@ -93,9 +107,6 @@
         sizing-mode (:sizing-mode atlas)]
     (g/package-errors
       node-id
-      (setting-error node-id pb
-                     (not= supported-format-version (:format-version pb))
-                     (str "Unsupported lightmap format version; expected " supported-format-version "."))
       (setting-error node-id pb
                      (or (nil? collection-resource)
                          (not (resource/exists? collection-resource))
@@ -429,9 +440,6 @@
         receiver-position (:receiver-preview-position editor)]
     (g/package-errors
       node-id
-      (setting-error node-id pb
-                     (not= supported-format-version (:format-version pb))
-                     (str "Unsupported probe-volume format version; expected " supported-format-version "."))
       (setting-error node-id pb
                      (or (nil? collection-resource)
                          (not (resource/exists? collection-resource))
@@ -1264,6 +1272,7 @@
       :label "Lightmap"
       :node-type LightmapNode
       :ddf-type @lightmap-desc-cls
+      :sanitize-fn (partial read-descriptor @lightmap-desc-cls)
       :load-fn load-lightmap
       :icon "icons/32/Icons_21-Light.png"
       :category (localization/message "resource.category.lights")
@@ -1278,6 +1287,7 @@
       :label "Probe Volume"
       :node-type ProbeVolumeNode
       :ddf-type @probe-volume-desc-cls
+      :sanitize-fn (partial read-descriptor @probe-volume-desc-cls)
       :load-fn load-probe-volume
       :icon "icons/32/Icons_21-Light.png"
       :category (localization/message "resource.category.lights")

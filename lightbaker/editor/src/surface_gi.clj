@@ -32,7 +32,8 @@
             [editor.ui :as ui]
             [editor.workspace :as workspace]
             [util.coll :as coll])
-  (:import [java.io File IOException]
+  (:import [clojure.lang Reflector]
+           [java.io File IOException]
            [java.lang.reflect InvocationTargetException Method]
            [java.nio.file FileAlreadyExistsException Files OpenOption StandardOpenOption]))
 
@@ -40,6 +41,28 @@
 
 (def ^:private descriptor-class
   (delay (workspace/load-class! "com.defold.lightbaker.proto.LightbakerDDF$SurfaceGIDesc")))
+
+(def ^:private authoring-class
+  (delay (workspace/load-class! "com.defold.extension.pipeline.BakeAuthoring")))
+
+;; The form and selection handlers always edit typed settings. Only the
+;; resource reader and writer translate between them and the on-disk format.
+(defn- convert-descriptor [^String operation descriptor]
+  (let [message-class @descriptor-class
+        message (protobuf/map->pb message-class descriptor)
+
+        converted
+        (Reflector/invokeStaticMethod
+          ^Class @authoring-class
+          operation
+          (object-array [message]))]
+    (protobuf/pb->map-without-defaults converted)))
+
+(defn- read-descriptor [_read-options _resource source]
+  (convert-descriptor "read" source))
+
+(defn- write-descriptor [descriptor]
+  (convert-descriptor "writeSurface" descriptor))
 
 (defn- set-field [{:keys [node-id]} path value]
   (let [stored-value
@@ -388,7 +411,7 @@
         target (.toPath (.getCanonicalFile file))
 
         source
-        {:format-version 1 :collection (resource/proj-path active-resource)}]
+        (write-descriptor {:format-version 1 :collection (resource/proj-path active-resource)})]
     (when-not (.startsWith target (.toPath (.getCanonicalFile directory)))
       (throw (IOException. "Choose a location inside this project.")))
     (Files/writeString target
@@ -506,6 +529,8 @@
       :label "Surface GI"
       :node-type SurfaceGINode
       :ddf-type @descriptor-class
+      :sanitize-fn read-descriptor
+      :pb-encode-fn write-descriptor
       :load-fn load-surface-gi
       :template "/lightbaker/editor/resources/templates/template.surfacegi"
       :icon "icons/32/Icons_21-Light.png"

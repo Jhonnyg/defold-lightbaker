@@ -51,7 +51,6 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         outExt = ".lightmapc",
         isCacheble = true)
 public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
-    private static final int SUPPORTED_DESCRIPTOR_FORMAT_VERSION = 1;
     private static final int RUNTIME_FORMAT_VERSION = 2;
     // Bob does not include extension builder bytecode in task signatures.
     // Bump this whenever bake-scene assembly or output semantics change.
@@ -59,7 +58,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
-        LightmapDesc descriptor = getSrcBuilder(input).build();
+        LightmapDesc descriptor = BakeAuthoring.forBake(input, getSrcBuilder(input).build());
         SceneDiscovery.Result discovery = SceneDiscovery.scan(project, input, descriptor);
 
         Task.TaskBuilder taskBuilder = Task.newBuilder(this)
@@ -133,7 +132,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
     @Override
     public void build(Task task) throws IOException, CompileExceptionError {
         IResource resource = task.firstInput();
-        LightmapDesc descriptor = getSrcBuilder(resource).build();
+        LightmapDesc descriptor = BakeAuthoring.forBake(resource, getSrcBuilder(resource).build());
         validate(resource, descriptor);
 
         SceneDiscovery.Result discovery = SceneDiscovery.scan(project, resource, descriptor);
@@ -184,16 +183,6 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
 
     private static void validate(IResource resource, LightmapDesc builder)
             throws CompileExceptionError {
-        if (builder.getFormatVersion() != SUPPORTED_DESCRIPTOR_FORMAT_VERSION) {
-            throw new CompileExceptionError(
-                    resource,
-                    0,
-                    String.format(
-                            "Unsupported lightmap format_version %d; expected %d",
-                            builder.getFormatVersion(),
-                            SUPPORTED_DESCRIPTOR_FORMAT_VERSION));
-        }
-
         String collection = builder.getCollection();
         if (!collection.toLowerCase(Locale.ROOT).endsWith(".collection")) {
             throw new CompileExceptionError(

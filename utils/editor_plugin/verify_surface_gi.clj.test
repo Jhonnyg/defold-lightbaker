@@ -17,11 +17,12 @@
             [dynamo.graph :as g]
             [editor.handler :as handler]
             [editor.outline-view :as outline-view]
+            [editor.resource :as resource]
             [editor.scene-selection :as scene-selection]
             [integration.test-util :as test-util]
             [support.test-support :as test-support]
             [util.coll :as coll])
-  (:import [java.io File]))
+  (:import [java.io File StringReader]))
 
 (def ^:private project-directory
   (-> (File. ^String *file*) .getCanonicalFile .getParentFile .getParentFile .getParent))
@@ -74,6 +75,35 @@
 
         read-setup (fn read-setup [] (g/node-value setup :descriptor))
         original (read-setup)]
+    ;; Exercise the registered readers and writer. Opening v1 must not mark the
+    ;; resource dirty. A later form edit must survive a v2 save and reload.
+    (is (coll/empty? (test-util/dirty-proj-paths project)))
+    (let [owner (g/node-value setup :resource)
+          {:keys [read-fn write-fn]} (resource/resource-type owner)
+
+          read-source
+          (fn read-source [^String source]
+            (read-fn nil owner (StringReader. source)))
+
+          save-value (g/node-value setup :save-value)
+          saved (write-fn save-value)
+
+          dynamic
+          (read-source
+            (str "format_version: 2 collection: \"/examples/cornell/cornell.collection\" "
+                 "settings { fields { key: \"fixed_rays\" value { number: 0 } } "
+                 "fields { key: \"smooth_falloff\" value { bool: false } } "
+                 "fields { key: \"future\" value { struct { fields { key: \"on\" value { bool: false } } } } } }"))
+
+          edited (assoc dynamic :group-a-name "Changed")]
+      (is (re-find #"format_version: 2" saved))
+      (is (= save-value (read-source saved)))
+      (is (zero? (:fixed-rays dynamic)))
+      (is (false? (:smooth-falloff dynamic)))
+      (is (false? (get-in dynamic [:settings :fields "future" :struct :fields "on" :bool])))
+      (is (= edited (read-source (write-fn edited))))
+      (is (thrown-with-msg? IllegalArgumentException #"format_version 3"
+                            (read-source "format_version: 3 collection: \"/future.collection\""))))
     (doseq [location [::outline-view/outline-menu ::scene-selection/scene-context-menu]]
       (is (coll/any? #(= :surface-gi/configure (:command %)) (handler/realize-menu location))))
     (is (nil? (selection-options (contexts [(objects "camera")]))))

@@ -59,6 +59,23 @@ both menus, model filters, light groups, wildcard rules and undo.
 The test uses the `.clj.test` suffix because Defold loads every `.clj` in
 a game project as an editor plugin.
 
+## Changing a source format
+
+[BakeAuthoring.java](../lightbaker/pluginsrc/com/defold/extension/pipeline/BakeAuthoring.java)
+is shared by Bob and the editor. It converts source files to typed settings
+in memory. The editor writes the current source format when saving edits.
+The native request and the compiled resources have independent versions.
+
+Keep existing field names, numbers, types, enum values and defaults stable.
+Use a new source version and an explicit conversion for a change in meaning.
+For new projects you can change the editor template without changing how
+older projects interpret omitted fields. See the [version 2 example](../lightbaker/commonsrc/README.md#surface-gi-settings).
+
+The surface transfer test checks the original plugin's schema in
+`utils/pipeline_plugin/authoring-v1.txt`, round-trips the example files and
+compares the two versions' requests and baked packages byte for byte.
+Keep that baseline fixed and add a test case for each migration.
+
 ## Reuse a bake
 
 Bob caches results under `.lightbaker-cache` in the active build directory.

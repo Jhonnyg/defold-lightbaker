@@ -50,6 +50,12 @@ Use this option with a compatible **Defold Render Pipeline** project.
 It stores how light travels between small pieces of static geometry.
 It needs neither a lightmap nor a probe volume.
 
+**Upgrading an existing project?** You can open and bake version 1 files
+without converting them. Creating a Surface GI resource or saving edits to
+one writes version 2. Update Lightbaker for everyone on the project before
+sharing those edits. Older plugins cannot read version 2. Lightmaps and
+probe volumes still use version 1.
+
 1. Create a **Surface GI** resource and select your collection. Leave
    spacing at zero to start. Add rules for any fixed point or spot lights.
    Leave a rotating sun under runtime control.

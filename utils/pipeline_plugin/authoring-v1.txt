@@ -1,0 +1,129 @@
+AtlasSettings.height 3 OPTIONAL UINT32 = 1024
+AtlasSettings.max_height 6 OPTIONAL UINT32 = 4096
+AtlasSettings.max_models_per_atlas 8 OPTIONAL UINT32 = 0
+AtlasSettings.max_width 5 OPTIONAL UINT32 = 4096
+AtlasSettings.padding_texels 7 OPTIONAL UINT32 = 4
+AtlasSettings.sizing_mode 1 OPTIONAL ENUM AtlasSizingMode = ATLAS_SIZING_MODE_FIXED
+AtlasSettings.texels_per_world_unit 4 OPTIONAL FLOAT = 32
+AtlasSettings.width 2 OPTIONAL UINT32 = 1024
+AtlasSizingMode.ATLAS_SIZING_MODE_FIXED 0
+AtlasSizingMode.ATLAS_SIZING_MODE_TEXEL_DENSITY 1
+LightmapBakeSettings.denoise_iterations 4 OPTIONAL UINT32 = 2
+LightmapBakeSettings.firefly_clamp 5 OPTIONAL FLOAT = 32
+LightmapBakeSettings.indirect_intensity 6 OPTIONAL FLOAT = 1
+LightmapBakeSettings.indirect_saturation 7 OPTIONAL FLOAT = 1
+LightmapBakeSettings.max_bounces 2 OPTIONAL UINT32 = 2
+LightmapBakeSettings.random_seed 3 OPTIONAL UINT32 = 1
+LightmapBakeSettings.samples_per_texel 1 OPTIONAL UINT32 = 64
+LightmapDesc.atlas 3 OPTIONAL MESSAGE AtlasSettings
+LightmapDesc.bake 4 OPTIONAL MESSAGE LightmapBakeSettings
+LightmapDesc.collection 2 REQUIRED STRING
+LightmapDesc.exclude_component_paths 8 REPEATED STRING
+LightmapDesc.format_version 1 REQUIRED UINT32
+LightmapDesc.include_component_paths 7 REPEATED STRING
+LightmapDesc.material_overrides 9 REPEATED MESSAGE MaterialOverride
+LightmapDesc.uv_generation 6 OPTIONAL ENUM UvGenerationMode = UV_GENERATION_MODE_REQUIRE_EXISTING
+MaterialAlphaMode.MATERIAL_ALPHA_MODE_MASK 1
+MaterialAlphaMode.MATERIAL_ALPHA_MODE_OPAQUE 0
+MaterialOverride.alpha_cutoff 8 OPTIONAL FLOAT
+MaterialOverride.alpha_mode 7 OPTIONAL ENUM MaterialAlphaMode
+MaterialOverride.base_color 3 REPEATED FLOAT
+MaterialOverride.base_color_texture 4 OPTIONAL STRING
+MaterialOverride.component_path 1 REQUIRED STRING
+MaterialOverride.double_sided 9 OPTIONAL BOOL
+MaterialOverride.emissive_color 5 REPEATED FLOAT
+MaterialOverride.emissive_strength 6 OPTIONAL FLOAT
+MaterialOverride.material_slot 2 OPTIONAL STRING
+ProbeBakeSettings.backface_threshold 14 OPTIONAL FLOAT = 0.75
+ProbeBakeSettings.boundary_margin 11 OPTIONAL FLOAT = 0
+ProbeBakeSettings.bounds_max 2 REPEATED FLOAT
+ProbeBakeSettings.bounds_min 1 REPEATED FLOAT
+ProbeBakeSettings.cell_spacing 10 OPTIONAL FLOAT = 0
+ProbeBakeSettings.classification_rays 13 OPTIONAL UINT32 = 64
+ProbeBakeSettings.exclude_direct_emission 26 OPTIONAL BOOL = false
+ProbeBakeSettings.filter_iterations 19 OPTIONAL UINT32 = 1
+ProbeBakeSettings.filter_strength 20 OPTIONAL FLOAT = 0.35
+ProbeBakeSettings.firefly_clamp 9 OPTIONAL FLOAT = 32
+ProbeBakeSettings.grid_x 3 OPTIONAL UINT32 = 0
+ProbeBakeSettings.grid_y 4 OPTIONAL UINT32 = 0
+ProbeBakeSettings.grid_z 5 OPTIONAL UINT32 = 0
+ProbeBakeSettings.indirect_intensity 23 OPTIONAL FLOAT = 1
+ProbeBakeSettings.indirect_saturation 24 OPTIONAL FLOAT = 1
+ProbeBakeSettings.max_bounces 7 OPTIONAL UINT32 = 2
+ProbeBakeSettings.max_relocation_distance 16 OPTIONAL FLOAT = 0
+ProbeBakeSettings.minimum_clearance 12 OPTIONAL FLOAT = 0
+ProbeBakeSettings.random_seed 8 OPTIONAL UINT32 = 1
+ProbeBakeSettings.relocate_obstructed 15 OPTIONAL BOOL = true
+ProbeBakeSettings.relocation_attempts 17 OPTIONAL UINT32 = 64
+ProbeBakeSettings.repair_iterations 18 OPTIONAL UINT32 = 4
+ProbeBakeSettings.samples_per_probe 6 OPTIONAL UINT32 = 64
+ProbeBakeSettings.sh_order 22 OPTIONAL UINT32 = 1
+ProbeBakeSettings.variance_warning_threshold 21 OPTIONAL FLOAT = 0.25
+ProbeBakeSettings.visibility_resolution 25 OPTIONAL UINT32 = 0
+ProbeEditorSettings.preview_direction 4 OPTIONAL ENUM ProbePreviewDirection = PROBE_PREVIEW_DIRECTION_AMBIENT
+ProbeEditorSettings.preview_normal 5 REPEATED FLOAT
+ProbeEditorSettings.probe_point_size 7 OPTIONAL FLOAT = 5
+ProbeEditorSettings.receiver_point_size 8 OPTIONAL FLOAT = 11
+ProbeEditorSettings.receiver_preview_position 6 REPEATED FLOAT
+ProbeEditorSettings.show_bounds 1 OPTIONAL BOOL = true
+ProbeEditorSettings.show_grid 2 OPTIONAL BOOL = true
+ProbeEditorSettings.show_probe_diagnostics 3 OPTIONAL BOOL = true
+ProbeOutsideVolumeMode.PROBE_OUTSIDE_VOLUME_MODE_CLAMP_TO_EDGE 1
+ProbeOutsideVolumeMode.PROBE_OUTSIDE_VOLUME_MODE_FALLBACK 0
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_AMBIENT 0
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_CUSTOM 7
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_NEGATIVE_X 4
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_NEGATIVE_Y 5
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_NEGATIVE_Z 6
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_POSITIVE_X 1
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_POSITIVE_Y 2
+ProbePreviewDirection.PROBE_PREVIEW_DIRECTION_POSITIVE_Z 3
+ProbeRuntimeSettings.fallback_irradiance 1 REPEATED FLOAT
+ProbeRuntimeSettings.intensity 2 OPTIONAL FLOAT = 1
+ProbeRuntimeSettings.outside_volume_mode 3 OPTIONAL ENUM ProbeOutsideVolumeMode = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK
+ProbeVolumeDesc.collection 2 REQUIRED STRING
+ProbeVolumeDesc.editor 7 OPTIONAL MESSAGE ProbeEditorSettings
+ProbeVolumeDesc.exclude_component_paths 5 REPEATED STRING
+ProbeVolumeDesc.format_version 1 REQUIRED UINT32
+ProbeVolumeDesc.include_component_paths 4 REPEATED STRING
+ProbeVolumeDesc.runtime 6 OPTIONAL MESSAGE ProbeRuntimeSettings
+ProbeVolumeDesc.settings 3 REQUIRED MESSAGE ProbeBakeSettings
+ProbeVolumeDesc.shadow_exclude_component_paths 8 REPEATED STRING
+SurfaceGIDesc.base_name 14 OPTIONAL STRING = Base
+SurfaceGIDesc.collection 2 REQUIRED STRING
+SurfaceGIDesc.contact_range 6 OPTIONAL FLOAT = 4
+SurfaceGIDesc.detail_spacing 21 OPTIONAL DOUBLE = 0
+SurfaceGIDesc.distant_bounce 13 OPTIONAL BOOL = false
+SurfaceGIDesc.exclude_component_paths 19 REPEATED STRING
+SurfaceGIDesc.exposed_receivers 12 OPTIONAL BOOL = false
+SurfaceGIDesc.fixed_rays 5 OPTIONAL UINT32 = 256
+SurfaceGIDesc.format_version 1 REQUIRED UINT32
+SurfaceGIDesc.group_a_name 15 OPTIONAL STRING = A
+SurfaceGIDesc.group_b_name 16 OPTIONAL STRING = B
+SurfaceGIDesc.include_component_paths 18 REPEATED STRING
+SurfaceGIDesc.lights 17 REPEATED MESSAGE SurfaceLightRule
+SurfaceGIDesc.max_x 25 OPTIONAL FLOAT = 1
+SurfaceGIDesc.max_y 26 OPTIONAL FLOAT = 1
+SurfaceGIDesc.max_z 27 OPTIONAL FLOAT = 1
+SurfaceGIDesc.min_x 22 OPTIONAL FLOAT = -1
+SurfaceGIDesc.min_y 23 OPTIONAL FLOAT = -1
+SurfaceGIDesc.min_z 24 OPTIONAL FLOAT = -1
+SurfaceGIDesc.shadow_exclude 20 REPEATED STRING
+SurfaceGIDesc.sky_blue 9 OPTIONAL FLOAT = 0
+SurfaceGIDesc.sky_green 8 OPTIONAL FLOAT = 0
+SurfaceGIDesc.sky_intensity 10 OPTIONAL FLOAT = 1
+SurfaceGIDesc.sky_red 7 OPTIONAL FLOAT = 0
+SurfaceGIDesc.smooth_falloff 11 OPTIONAL BOOL = true
+SurfaceGIDesc.spacing 3 OPTIONAL FLOAT = 0
+SurfaceGIDesc.transfer_rays 4 OPTIONAL UINT32 = 512
+SurfaceLightMode.SURFACE_LIGHT_DISABLED 3
+SurfaceLightMode.SURFACE_LIGHT_DYNAMIC 0
+SurfaceLightMode.SURFACE_LIGHT_MIXED 2
+SurfaceLightMode.SURFACE_LIGHT_STATIC 1
+SurfaceLightRule.component 1 REQUIRED STRING
+SurfaceLightRule.group 3 OPTIONAL UINT32 = 0
+SurfaceLightRule.mode 2 OPTIONAL ENUM SurfaceLightMode = SURFACE_LIGHT_STATIC
+SurfaceLightRule.near_clip 4 OPTIONAL FLOAT = 0.01
+UvGenerationMode.UV_GENERATION_MODE_GENERATE_MISSING 1
+UvGenerationMode.UV_GENERATION_MODE_REGENERATE_ALL 2
+UvGenerationMode.UV_GENERATION_MODE_REQUIRE_EXISTING 0

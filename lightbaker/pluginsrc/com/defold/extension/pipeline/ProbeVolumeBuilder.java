@@ -41,7 +41,7 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
-        ProbeVolumeDesc descriptor = getSrcBuilder(input).build();
+        ProbeVolumeDesc descriptor = BakeAuthoring.forBake(input, getSrcBuilder(input).build());
         ProbeVolumeUtil.ResolvedGrid grid = ProbeVolumeUtil.validateAndResolve(input, descriptor);
         SceneDiscovery.Result discovery = SceneDiscovery.scan(project, input, descriptor);
         Task.TaskBuilder taskBuilder = Task.newBuilder(this)
@@ -70,7 +70,7 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
     @Override
     public void build(Task task) throws IOException, CompileExceptionError {
         IResource input = task.firstInput();
-        ProbeVolumeDesc descriptor = getSrcBuilder(input).build();
+        ProbeVolumeDesc descriptor = BakeAuthoring.forBake(input, getSrcBuilder(input).build());
         ProbeVolumeUtil.ResolvedGrid grid = ProbeVolumeUtil.validateAndResolve(input, descriptor);
         SceneDiscovery.Result discovery = SceneDiscovery.scan(project, input, descriptor);
         List<ModelExtractor.ModelData> models = ModelExtractor.extract(

@@ -33,12 +33,15 @@ import com.dynamo.bob.pipeline.ProtoUtil;
 @BuilderParams(name = "SurfaceGI", inExts = { ".surfacegi" }, outExt = ".surfacegirequest")
 public final class SurfaceGIBuilder extends TransferSceneBuilder {
     static SurfaceGIDesc descriptor(IResource input) throws IOException, CompileExceptionError {
-        SurfaceGIDesc.Builder settings = SurfaceGIDesc.newBuilder();
-        ProtoUtil.merge(input, settings);
-        if (!settings.isInitialized() || settings.getFormatVersion() != 1 ||
-                !settings.getCollection().startsWith("/") || !settings.getCollection().endsWith(".collection")) {
+        SurfaceGIDesc.Builder source = SurfaceGIDesc.newBuilder();
+        ProtoUtil.merge(input, source);
+        if (!source.isInitialized()) {
             throw new CompileExceptionError(input, 0,
-                    "Surface GI requires format_version 1, a /path/to/level.collection and complete light rules");
+                    "Surface GI requires format_version, collection and complete light rules");
+        }
+        SurfaceGIDesc settings = BakeAuthoring.forBake(input, source.build());
+        if (!settings.getCollection().startsWith("/") || !settings.getCollection().endsWith(".collection")) {
+            throw new CompileExceptionError(input, 0, "Surface GI requires a /path/to/level.collection");
         }
         String base = settings.getBaseName().trim();
         String a = settings.getGroupAName().trim();
@@ -46,7 +49,7 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
         if (base.isEmpty() || a.isEmpty() || b.isEmpty() || base.equals(a) || base.equals(b) || a.equals(b)) {
             throw new CompileExceptionError(input, 0, "Surface GI group names must be distinct and nonempty");
         }
-        return settings.build();
+        return settings;
     }
 
     private SceneDiscovery.Result scan(IResource input, SurfaceGIDesc settings)

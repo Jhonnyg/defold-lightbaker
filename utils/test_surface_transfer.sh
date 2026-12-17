@@ -9,6 +9,11 @@ trap 'rm -rf "$project"' EXIT
 mkdir -p "$project/lightbaker/plugins/share"
 cp "$root/lightbaker/ext.manifest" "$project/lightbaker/"
 cp "$root/lightbaker/plugins/share/pluginLightbakerExt.jar" "$project/lightbaker/plugins/share/"
+# Check authoring compatibility even when the previous plugin is unavailable.
+classpath="$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar"
+javac --release 11 -cp "$classpath" -d "$project/classes" "$root/utils/pipeline_plugin/AuthoringVerifier.java"
+java -cp "$classpath:$project/classes" com.defold.extension.pipeline.AuthoringVerifier "$root"
+
 cp "$root/examples/cornell/cornell.gltf" "$project/room.gltf"
 printf '[project]\ntitle = Transfer test\n' > "$project/game.project"
 printf 'mesh: "/room.gltf"\n' > "$project/room.model"
@@ -190,6 +195,31 @@ test ! -f "$authored"
 bake_surface | tee "$project/report"
 grep -q 'Base=0, A=1, B=1 (0 bounce only), 1 dynamic, 1 disabled' "$project/report"
 java "$verifier" "$authored" --groups
+# The same controls in the dynamic source must yield the exact v1 host
+# request and bake. Reading and baking either version must leave it untouched.
+cmp "$desc" "$project/before-preview"
+cp "$request" "$project/v1.request"
+cp "$authored" "$project/v1.giz"
+sed -e 's/format_version: 1/format_version: 2/' -e '/^transfer_rays:/d' -e '/^fixed_rays:/d' \
+    "$project/before-preview" > "$desc"
+cat >> "$desc" <<'OPTIONS'
+settings {
+  fields { key: "fixed_rays" value { number: 0 } }
+  fields { key: "transfer_rays" value { number: 512 } }
+}
+OPTIONS
+cp "$desc" "$project/v2.source"
+export_surface
+cmp "$request" "$project/v1.request"
+bake_surface
+cmp "$authored" "$project/v1.giz"
+cmp "$desc" "$project/v2.source"
+sed 's/"fixed_rays"/"fixed_rayz"/' "$project/v2.source" > "$desc"
+if export_surface > "$project/unknown.log" 2>&1; then exit 1; fi
+grep -Fq 'fixed_rayz' "$project/unknown.log"
+cmp "$authored" "$project/v1.giz"
+cp "$project/before-preview" "$desc"
+
 # The point fixture is shared. Explicitly omitting the other instances must
 # produce exactly the same package as removing them from the scene.
 cp "$authored" "$project/static.giz"

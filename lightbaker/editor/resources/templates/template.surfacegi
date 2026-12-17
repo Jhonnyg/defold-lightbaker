@@ -1,5 +1,7 @@
-format_version: 1
+format_version: 2
 collection: ""
-transfer_rays: 512
-fixed_rays: 256
 contact_range: 4
+settings {
+  fields { key: "transfer_rays" value { number: 512 } }
+  fields { key: "fixed_rays" value { number: 256 } }
+}
