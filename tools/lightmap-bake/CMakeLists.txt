@@ -280,6 +280,12 @@ if(LIGHTBAKER_OIDN_SUPPORTED)
             INSTALL_RPATH "@loader_path"
         )
     elseif(UNIX)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            # OIDN loads its own core, CPU device and TBB from beside the tool.
+            # DT_RUNPATH only covers direct dependencies. Use DT_RPATH so
+            # the bundled libraries also inherit the executable's $ORIGIN.
+            target_link_options(lightmap-bake PRIVATE "LINKER:--disable-new-dtags")
+        endif()
         set_target_properties(lightmap-bake PROPERTIES
             BUILD_RPATH "${oidn_SOURCE_DIR}/lib"
             INSTALL_RPATH "$ORIGIN"

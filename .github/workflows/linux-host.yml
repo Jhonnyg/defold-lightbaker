@@ -53,13 +53,17 @@ jobs:
           javac --release 11 -cp "$classpath" -d build/verifier utils/pipeline_plugin/AuthoringVerifier.java
           java -cp "$classpath:build/verifier" com.defold.extension.pipeline.AuthoringVerifier .
 
-      - name: Build the Linux x86-64 baker and run native smoke tests
-        run: |
-          ./utils/build_host_tool.sh x86_64-linux
-          SKIP_BUILD=1 ./utils/test_first_cut.sh x86_64-linux
+      - name: Build and self-test the Linux x86-64 baker
+        id: baker
+        run: ./utils/build_host_tool.sh x86_64-linux
+
+      - name: Run native lightmap and probe smoke tests
+        run: SKIP_BUILD=1 ./utils/test_first_cut.sh x86_64-linux
 
       - name: Compare original and migrated lightmaps and probes in Cornell and Gallery
+        if: ${{ !cancelled() && steps.baker.outcome == 'success' }}
         run: ./utils/test_uv_pipeline.sh lightbaker/plugins/bin/x86_64-linux/lightmap-bake
 
       - name: Check Surface GI migration, bake parity and stale inputs
+        if: ${{ !cancelled() && steps.baker.outcome == 'success' }}
         run: ./utils/test_surface_transfer.sh lightbaker/plugins/bin/x86_64-linux/lightmap-bake
