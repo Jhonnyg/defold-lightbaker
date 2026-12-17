@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [master]
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+']
 
 permissions:
   contents: read
@@ -84,12 +84,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum --check --strict *.sha256
-          extension="defold-lightbaker-${GITHUB_REF_NAME#v}.zip"
+          version="${GITHUB_REF_NAME#v}"
+          flags=(--verify-tag)
+          if [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-rc\.[0-9]+$ ]]; then
+            version="${BASH_REMATCH[1]}"
+            flags+=(--prerelease --latest=false)
+          elif [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          extension="defold-lightbaker-$version.zip"
           if [[ ! -s "$extension" ]]; then
             echo "Tag $GITHUB_REF_NAME does not match the Lightbaker version" >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          url="https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME/$extension"
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" \
             --title "Defold Lightbaker $GITHUB_REF_NAME" \
-            --notes "Add the $extension asset URL to your Defold project dependencies. The individual host ZIPs are for tool builds." \
+            --notes "Add [$extension]($url) to your Defold project dependencies and fetch libraries. It includes the Bob plugin and all five host tools. Surface GI requires a compatible Defold Render Pipeline. See the [installation guide](https://github.com/$GH_REPO/blob/$GITHUB_REF_NAME/README.md#install-in-your-game)." \
             "$extension" lightbaker-host-*.zip *.sha256 *.json

@@ -191,10 +191,11 @@ dependency is `defold-lightbaker-<version>.zip`. The other ZIPs contain the
 individual tools for macOS and Linux on ARM64 and x86-64, and Windows x86-64.
 The manifest lists their sizes, SHA-256 checksums and denoisers.
 
-To publish, push a `vX.Y.Z` tag on the tested commit. Use the version from
-[`project(lightmap_bake VERSION …)`](../tools/lightmap-bake/CMakeLists.txt).
-Only a matching tag push creates a GitHub Release, after rebuilding and
-checking the packages. A branch push or manual run never publishes a release.
+To publish, use the version from [`project(lightmap_bake VERSION …)`](../tools/lightmap-bake/CMakeLists.txt).
+Push `vX.Y.Z-rc.1` for a prerelease or `vX.Y.Z` for a stable release on the
+tested commit. Candidates keep the base ZIP name and have a distinct tag URL.
+They never replace the latest stable release. Only a matching tag push creates
+a GitHub Release, after rebuilding and checking the packages.
 
 To test a host package locally, run `./utils/package_host_artifact.sh`.
 The script extracts the archive and starts the packaged tool. After collecting
