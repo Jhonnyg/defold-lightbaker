@@ -34,7 +34,7 @@ jobs:
           - platform: x86_64-win32
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.platform == 'x86_64-win32' && 90 || 60 }}
     env:
       PLATFORM: ${{ matrix.platform }}
       CMAKE_GENERATOR: Ninja
@@ -151,4 +151,5 @@ jobs:
 
       - name: Check Surface GI migration, bake parity and stale inputs
         if: ${{ !cancelled() && steps.baker.outcome == 'success' }}
+        timeout-minutes: 10
         run: ./utils/test_surface_transfer.sh "$BAKER"

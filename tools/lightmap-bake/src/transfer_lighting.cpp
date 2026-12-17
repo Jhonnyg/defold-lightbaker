@@ -80,7 +80,9 @@ namespace lightbaker::transfer
                         return true;
                     }
 
-                    near = std::nextafter(hit.distance, INFINITY);
+                    // Embree can round the returned distance one ULP below the
+                    // lower bound on SSE2. Always advance past both values.
+                    near = std::nextafter(std::max(near, hit.distance), INFINITY);
                 }
 
                 return false;

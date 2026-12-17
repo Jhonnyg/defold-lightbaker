@@ -86,6 +86,9 @@ sed '1a\
   "fixed_rays":64,"exposed_receivers":true,"distant_bounce":true,\
   "shadow_exclude":["RedWall"],"falloff":"hard",
 ' "$project/rig.json" > "$project/fixed.json"
+# Fixed rays must advance past excluded triangles even when Embree rounds
+# the intersection distance below the ray's lower bound on Intel macOS.
+echo "Checking fixed-light rays through excluded materials"
 bake_rig "$project/fixed.json"
 java "$verifier" "$project/groups.giz" --groups
 cp "$project/groups.giz" "$project/good.giz"
