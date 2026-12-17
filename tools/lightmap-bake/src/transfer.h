@@ -17,7 +17,16 @@
 
 #include "scene.h"
 #include <dmsdk/dlib/array.h>
+#ifdef _MSC_VER
+// In dmHashTable::Put the nonempty bucket branch guarantees at least
+// one iteration initializes prev_entry. MSVC misses that in the 1.14.2 SDK.
+#pragma warning(push)
+#pragma warning(disable: 4701 4703)
+#endif
 #include <dmsdk/dlib/hashtable.h>
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 namespace lightbaker::transfer
 {
