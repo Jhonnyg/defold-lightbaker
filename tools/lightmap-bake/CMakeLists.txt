@@ -117,37 +117,6 @@ FetchContent_Declare(
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 
-# The baker only needs CPU triangle intersection. Disable every unrelated
-# Embree geometry/backend and use its internal task scheduler so the packaged
-# host tool has no TBB runtime dependency.
-set(EMBREE_STATIC_LIB ON CACHE BOOL "" FORCE)
-# AppleClang can link only one instruction set with static Embree.
-if(DEFOLD_HOST_PAIR STREQUAL "x86_64-macos")
-    set(EMBREE_MAX_ISA SSE2 CACHE STRING "" FORCE)
-endif()
-set(EMBREE_TUTORIALS OFF CACHE BOOL "" FORCE)
-set(EMBREE_ISPC_SUPPORT OFF CACHE BOOL "" FORCE)
-set(EMBREE_TASKING_SYSTEM INTERNAL CACHE STRING "" FORCE)
-set(EMBREE_GEOMETRY_TRIANGLE ON CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_QUAD OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_CURVE OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_SUBDIVISION OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_USER OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_INSTANCE OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_INSTANCE_ARRAY OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_GRID OFF CACHE BOOL "" FORCE)
-set(EMBREE_GEOMETRY_POINT OFF CACHE BOOL "" FORCE)
-set(EMBREE_RAY_PACKETS OFF CACHE BOOL "" FORCE)
-set(EMBREE_FILTER_FUNCTION OFF CACHE BOOL "" FORCE)
-set(EMBREE_RAY_MASK OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(
-    embree
-    URL https://github.com/RenderKit/embree/archive/refs/tags/v4.4.1.tar.gz
-    URL_HASH SHA256=dcf338cc61b636c871ccf370e673bfd380c5ecb71ce49ad50f28e1d4ec9995dc
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
-
 # OIDN's official release archives contain the trained RTLightmap weights and
 # host runtime dependencies. Source archives require Git LFS plus ISPC/TBB at
 # build time, so consume the pinned host package instead.
@@ -178,7 +147,16 @@ if(LIGHTBAKER_OIDN_SUPPORTED)
     )
 endif()
 
-FetchContent_MakeAvailable(xatlas embree)
+FetchContent_MakeAvailable(xatlas)
+# Only use a prebuilt Embree when the caller provides our static package.
+if(LIGHTBAKER_EMBREE_ROOT)
+    find_package(embree 4.4.1 EXACT CONFIG REQUIRED PATHS "${LIGHTBAKER_EMBREE_ROOT}" NO_DEFAULT_PATH)
+    set(EMBREE_LICENSE "${EMBREE_ROOT_DIR}/LICENSE.txt")
+else()
+    add_subdirectory(embree)
+    FetchContent_GetProperties(embree)
+    set(EMBREE_LICENSE "${embree_SOURCE_DIR}/LICENSE.txt")
+endif()
 if(LIGHTBAKER_OIDN_SUPPORTED)
     FetchContent_MakeAvailable(oidn)
     find_package(OpenImageDenoise ${LIGHTBAKER_OIDN_VERSION} CONFIG REQUIRED
@@ -216,6 +194,7 @@ target_compile_definitions(lightmap-bake PRIVATE
     LIGHTBAKER_HAS_OIDN=$<BOOL:${LIGHTBAKER_OIDN_SUPPORTED}>
 )
 target_include_directories(lightmap-bake SYSTEM PRIVATE
+    "$<TARGET_PROPERTY:embree,INTERFACE_INCLUDE_DIRECTORIES>"
     "${DEFOLD_CGLTF_DIR}"
     "${DEFOLD_SDK_ROOT}/ext/include"
 )
@@ -308,7 +287,7 @@ install(TARGETS lightmap-bake
     COMPONENT lightbaker_tool
     RUNTIME DESTINATION .
 )
-install(FILES "${embree_SOURCE_DIR}/LICENSE.txt"
+install(FILES "${EMBREE_LICENSE}"
     COMPONENT lightbaker_tool
     DESTINATION licenses
     RENAME Embree-LICENSE.txt

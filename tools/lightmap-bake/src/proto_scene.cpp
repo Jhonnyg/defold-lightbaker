@@ -20,6 +20,7 @@
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
 #include "transfer_lighting.h"
 #include <charconv>
+#include <cstdlib>
 #endif
 
 #include "probe_sh.h"
@@ -183,11 +184,14 @@ namespace lightbaker
     static double TransferCoefficient(float value)
     {
         char text[48];
-        auto out = std::to_chars(text, text+sizeof(text), value, std::chars_format::general);
-        double result;
-        if (out.ec == std::errc{} && std::from_chars(text, out.ptr, result).ec == std::errc{})
-            return result;
-        return value;
+        auto out = std::to_chars(text, text + sizeof(text) - 1, value, std::chars_format::general);
+        if (out.ec != std::errc{})
+            return value;
+        // Xcode 16 has floating-point to_chars but lacks its from_chars overload.
+        *out.ptr = '\0';
+        char* end;
+        double result = std::strtod(text, &end);
+        return end == out.ptr ? result : value;
     }
 
 #endif

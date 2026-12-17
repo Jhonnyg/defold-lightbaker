@@ -76,6 +76,11 @@ if [[ -z "${SDK_ROOT}" ]]; then
     exit 2
 fi
 CMAKE_ARGS+=("-DDEFOLD_SDK_ROOT=${SDK_ROOT}")
+if [[ -n "${LIGHTBAKER_EMBREE_ROOT:-}" ]]; then
+    CMAKE_ARGS+=("-DLIGHTBAKER_EMBREE_ROOT=${LIGHTBAKER_EMBREE_ROOT}")
+else
+    CMAKE_ARGS+=(-ULIGHTBAKER_EMBREE_ROOT)
+fi
 
 case "${PLATFORM}" in
     arm64-macos)

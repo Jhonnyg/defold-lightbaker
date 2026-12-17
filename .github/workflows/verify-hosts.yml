@@ -67,6 +67,7 @@ jobs:
           echo Path=%PATH%>> "%GITHUB_ENV%"
           echo CC=cl>> "%GITHUB_ENV%"
           echo CXX=cl>> "%GITHUB_ENV%"
+          echo MSVC_VERSION=%VCToolsVersion%>> "%GITHUB_ENV%"
 
       - uses: actions/cache@v5
         with:
@@ -108,10 +109,37 @@ jobs:
           path: build/host-deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
 
+      # Compiling all Windows CPU variants can take over half an hour.
+      - name: Restore static Embree for MSVC
+        if: runner.os == 'Windows'
+        id: embree
+        uses: actions/cache/restore@v5
+        with:
+          path: build/embree-dist
+          key: embree-${{ matrix.platform }}-${{ env.MSVC_VERSION }}-${{ hashFiles('tools/lightmap-bake/embree/CMakeLists.txt') }}
+
+      - name: Build static Embree for MSVC
+        if: runner.os == 'Windows' && steps.embree.outputs.cache-hit != 'true'
+        run: |
+          cmake -S tools/lightmap-bake/embree -B build/embree-only \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build/embree-only --config Release
+          cmake --install build/embree-only --config Release --component devel --prefix "$PWD/build/embree-dist"
+
+      - name: Cache static Embree for MSVC
+        if: runner.os == 'Windows' && steps.embree.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: build/embree-dist
+          key: ${{ steps.embree.outputs.cache-primary-key }}
+
       - name: Build and self-test the host baker
         id: baker
         run: |
           export CMAKE_PREFIX_PATH="$PWD/build/host-deps"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export LIGHTBAKER_EMBREE_ROOT="$PWD/build/embree-dist"
+          fi
           ./utils/build_host_tool.sh "$PLATFORM"
 
       - name: Run native lightmap and probe smoke tests

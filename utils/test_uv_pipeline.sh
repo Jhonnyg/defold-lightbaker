@@ -32,7 +32,7 @@ check_example() {
     local output="$project/build/default/examples/$name/$name"
     # Also exercise a source that has no lightmap coordinates at all.
     if [[ "$name" == cornell ]]; then
-        sed -e '/"TEXCOORD_1":/d' -e '/"TEXCOORD_0":/s/,$//' "$root/examples/$name/$name.gltf" > "$base.gltf"
+        sed -e '/"TEXCOORD_1":/d' -e '/"TEXCOORD_0":/s/,[[:space:]]*$//' "$root/examples/$name/$name.gltf" > "$base.gltf"
     fi
     "$tool" --generate-uv "$base.gltf" "$base.glb" --resolution "$resolution" --padding 4
     "$tool" --generate-uv "$base.gltf" "$project/repeat.glb" --resolution "$resolution" --padding 4

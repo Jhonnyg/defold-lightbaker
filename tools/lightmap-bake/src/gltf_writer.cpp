@@ -77,9 +77,15 @@ namespace lightbaker
             for (int i = 0; i < views->values_size(); ++i)
             {
                 const cgltf_buffer_view& source = data.buffer_views[i];
+                size_t buffer_index = cgltf_buffer_index(&data, source.buffer);
+                if (buffer_index >= offsets.Size() || source.offset > source.buffer->size ||
+                    source.size > source.buffer->size - source.offset)
+                    return false;
+                // Append checked that the whole buffer fits in a 32-bit GLB.
+                uint32_t offset = offsets[(uint32_t)buffer_index] + (uint32_t)source.offset;
                 Value& view = *views->mutable_values(i);
                 Field(view, "buffer").set_number_value(0);
-                Field(view, "byteOffset").set_number_value(offsets[cgltf_buffer_index(&data, source.buffer)] + source.offset);
+                Field(view, "byteOffset").set_number_value(offset);
             }
             return true;
         }
@@ -129,8 +135,8 @@ namespace lightbaker
                 Field(accessor, "bufferView").set_number_value(m_Views->values_size());
                 Value& view = *m_Views->add_values();
                 Field(view, "buffer").set_number_value(0);
-                Field(view, "byteOffset").set_number_value(dst - m_Bytes.Begin());
-                Field(view, "byteLength").set_number_value(size);
+                Field(view, "byteOffset").set_number_value((uint32_t)(dst - m_Bytes.Begin()));
+                Field(view, "byteLength").set_number_value((uint32_t)size);
                 Field(view, "target").set_number_value(indices ? 34963 : 34962);
                 if (!indices)
                     Field(view, "byteStride").set_number_value(stride);
