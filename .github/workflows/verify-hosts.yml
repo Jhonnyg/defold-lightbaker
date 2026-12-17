@@ -24,7 +24,7 @@ jobs:
       matrix:
         include:
           - platform: arm64-macos
-            runner: macos-15
+            runner: macos-26
           - platform: x86_64-macos
             runner: macos-15-intel
           - platform: x86_64-linux
@@ -75,6 +75,7 @@ jobs:
 
       - name: Prepare the Defold SDK and Bob
         run: |
+          uname -sm
           sdk="$PWD/build/defold-sdk"
           ./utils/provision_host_sdk.sh "$PLATFORM" "$sdk"
           echo "DYNAMO_HOME=$sdk" >> "$GITHUB_ENV"
@@ -85,9 +86,8 @@ jobs:
       - name: Verify frozen defaults, source migrations and invalid settings
         run: |
           ./utils/build_pipeline_plugin.sh
-          classpath="$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar"
-          javac --release 11 -cp "$classpath" -d build/verifier utils/pipeline_plugin/AuthoringVerifier.java
-          java -cp "$classpath:build/verifier" com.defold.extension.pipeline.AuthoringVerifier .
+          classpath="$(./utils/compile_authoring_verifier.sh "$PWD" "$PWD/build/verifier")"
+          java -cp "$classpath" com.defold.extension.pipeline.AuthoringVerifier .
 
       - name: Restore native dependencies
         if: runner.os != 'Linux'

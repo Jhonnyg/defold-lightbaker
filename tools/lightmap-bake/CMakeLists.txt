@@ -121,6 +121,10 @@ FetchContent_Declare(
 # Embree geometry/backend and use its internal task scheduler so the packaged
 # host tool has no TBB runtime dependency.
 set(EMBREE_STATIC_LIB ON CACHE BOOL "" FORCE)
+# AppleClang can link only one instruction set with static Embree.
+if(DEFOLD_HOST_PAIR STREQUAL "x86_64-macos")
+    set(EMBREE_MAX_ISA SSE2 CACHE STRING "" FORCE)
+endif()
 set(EMBREE_TUTORIALS OFF CACHE BOOL "" FORCE)
 set(EMBREE_ISPC_SUPPORT OFF CACHE BOOL "" FORCE)
 set(EMBREE_TASKING_SYSTEM INTERNAL CACHE STRING "" FORCE)

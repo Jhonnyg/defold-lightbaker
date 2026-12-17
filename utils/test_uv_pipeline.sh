@@ -15,8 +15,7 @@ cp -R "$root/examples" "$project/"
 cp -R "$root/lightbaker/"{plugins,assets,ext.manifest} "$project/lightbaker/"
 printf '[project]\ntitle = UV round trip\n' > "$project/game.project"
 
-classpath="$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar"
-javac --release 11 -cp "$classpath" -d "$project/classes" "$root/utils/pipeline_plugin/AuthoringVerifier.java"
+classpath="$("$root/utils/compile_authoring_verifier.sh" "$project" "$project/classes")"
 
 bake_example() {
     local name="$1"
@@ -53,7 +52,7 @@ check_example() {
     # scratch. Compare the HDR texture and each brick as well as the metadata.
     local ext
     for ext in lightmap probevolume; do
-        java -cp "$classpath:$project/classes" com.defold.extension.pipeline.AuthoringVerifier \
+        java -cp "$classpath" com.defold.extension.pipeline.AuthoringVerifier \
             --convert "$base.$ext" > "$project/migrated"
         mv "$project/migrated" "$base.$ext"
     done

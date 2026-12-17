@@ -12,9 +12,8 @@ mkdir -p "$project/lightbaker/plugins/share"
 cp "$root/lightbaker/ext.manifest" "$project/lightbaker/"
 cp "$root/lightbaker/plugins/share/pluginLightbakerExt.jar" "$project/lightbaker/plugins/share/"
 # Check authoring compatibility even when the previous plugin is unavailable.
-classpath="$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar"
-javac --release 11 -cp "$classpath" -d "$project/classes" "$root/utils/pipeline_plugin/AuthoringVerifier.java"
-java -cp "$classpath:$project/classes" com.defold.extension.pipeline.AuthoringVerifier "$root"
+classpath="$("$root/utils/compile_authoring_verifier.sh" "$project" "$project/classes")"
+java -cp "$classpath" com.defold.extension.pipeline.AuthoringVerifier "$root"
 
 cp "$root/examples/cornell/cornell.gltf" "$project/room.gltf"
 printf '[project]\ntitle = Transfer test\n' > "$project/game.project"
@@ -157,7 +156,7 @@ bake_surface() {
     "$tool" --bake-surface "$request" --output "$authored"
 }
 project_gi() {
-    java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    java -cp "$classpath" \
         com.defold.extension.pipeline.SurfaceGIBake "$@" "$project" /gi/test.surfacegi
 }
 # Preview uses the actual component addresses without requiring a host or exporting meshes.
@@ -299,7 +298,7 @@ cp "$project/game.project" "$project/enabled"
 project_gi --enable
 cmp "$project/enabled" "$project/game.project"
 cp "$desc" "$project/gi/other.surfacegi"
-if java -cp "$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+if java -cp "$classpath" \
         com.defold.extension.pipeline.SurfaceGIBake --enable "$project" /gi/other.surfacegi; then exit 1; fi
 test ! -e "$project/gi/other.giz"
 cmp "$project/enabled" "$project/game.project"
