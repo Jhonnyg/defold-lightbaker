@@ -8,6 +8,58 @@ Start with the [collection setup guide](../README.md) to create and bake resourc
 | `.probevolume` | Grid bounds, spacing, placement and sampling | [Probe settings and Lua API](PROBEVOLUME_RESOURCE.md) |
 | `.surfacegi` | Static geometry, sky and rules for adjustable lights | [Surface GI setup](../README.md#surface-gi-for-changing-lights) |
 
+## Lightmap and probe bake options
+
+The editor controls are the same in both versions. Bob reads either
+format and passes the same typed settings to the baker. Version 2 moves
+adjustable bake controls into a Defold Data map named `bake_options`.
+Use the original key names. A missing key keeps its version 1 default.
+An explicit zero or `false` overrides that default.
+
+For example, this lightmap uses 48 samples per texel and disables denoising.
+
+```protobuf
+format_version: 2
+collection: "/examples/gallery/gallery.collection"
+include_component_paths: "/gallery#model"
+bake_options {
+  fields { key: "samples_per_texel" value { number: 48 } }
+  fields { key: "denoise_iterations" value { number: 0 } }
+}
+```
+
+A probe volume still needs bounds and a grid in `settings`. This example
+samples every metre and disables probe relocation.
+
+```protobuf
+format_version: 2
+collection: "/examples/gallery/gallery.collection"
+settings {
+  bounds_min: -3 bounds_min: 0.2 bounds_min: -5
+  bounds_max: 3 bounds_max: 4 bounds_max: 5
+  cell_spacing: 1
+}
+bake_options {
+  fields { key: "samples_per_probe" value { number: 128 } }
+  fields { key: "relocate_obstructed" value { bool: false } }
+}
+```
+
+| Resource | Keys in `bake_options` |
+| --- | --- |
+| Both | `max_bounces`, `random_seed`, `firefly_clamp`, `indirect_intensity`, `indirect_saturation` |
+| Lightmap | `samples_per_texel`, `denoise_iterations` |
+| Probe sampling | `samples_per_probe`, `exclude_direct_emission` |
+| Probe placement | `minimum_clearance`, `classification_rays`, `backface_threshold`, `relocate_obstructed`, `max_relocation_distance`, `relocation_attempts` |
+| Probe repair | `repair_iterations`, `filter_iterations`, `filter_strength`, `variance_warning_threshold` |
+
+For version 1, keep these keys in `bake` for lightmaps and `settings`
+for probes. For version 2, put them only in `bake_options`. Unknown keys
+survive form edits and block a bake until you correct the spelling or
+update Lightbaker. Atlas layout, UV settings, material overrides, probe
+bounds, grid spacing, boundary margin, SH order, visibility resolution
+and the runtime and editor sections stay in their original fields.
+
 ## Surface GI settings
 
 The editor shows the same controls for both versions. Version 2 uses the

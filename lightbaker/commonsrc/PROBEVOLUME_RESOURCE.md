@@ -5,9 +5,11 @@ results in a `.probevolumec` resource and one or more probe bricks.
 
 ## Bake settings
 
-The descriptor embeds `ProbeBakeSettings` from `lightbaker_ddf.proto` rather
-than defining another placement or transport message. This keeps the
-authoring resource and `ProbeBakeRequest` aligned. It covers:
+Version 1 keeps all probe controls in `settings`. In version 2, the grid
+and data layout stay there. Sampling, relocation and filtering move into
+[`bake_options`](README.md#lightmap-and-probe-bake-options). Bob converts
+either version to the same `ProbeBakeSettings` for the native baker.
+The form lets you control the following.
 
 - Collection-root-space bounds.
 - Explicit `grid_x/grid_y/grid_z` dimensions or `cell_spacing`.
@@ -17,7 +19,7 @@ authoring resource and `ProbeBakeRequest` aligned. It covers:
 - SH order 1 (four coefficients/channel) or order 2 (nine/channel).
 - Invalid-probe repair, geometry-aware filtering, and variance warnings.
 
-Set `settings.exclude_direct_emission = true` when runtime lights represent the scene's mesh emitters.
+Enable `exclude_direct_emission` when runtime lights represent the scene's mesh emitters.
 This skips the direct path from every emissive surface to a probe. Emission reflected from another
 surface still contributes. Keep lights that approximate those same mesh emitters in the playable
 collection and out of the bake. The default is `false` for scenes lit entirely by baked emission.

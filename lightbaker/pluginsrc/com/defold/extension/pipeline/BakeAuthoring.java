@@ -21,6 +21,7 @@ import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.fs.IResource;
 import com.dynamo.proto.DdfStruct.Struct;
 import com.dynamo.proto.DdfStruct.Value;
+import com.google.protobuf.Descriptors.Descriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Message;
 
@@ -32,50 +33,118 @@ import com.google.protobuf.Message;
 public final class BakeAuthoring {
     private BakeAuthoring() {}
 
-    private static final int LIGHTMAP_VERSION = 1;
-    public static final int PROBE_VERSION = 1;
-    private static final int SURFACE_VERSION = 2;
+    static final int TYPED_VERSION = 1;
+    public static final int PROBE_VERSION = 2;
 
-    // These are the only controls moved to the dynamic payload in v2. Keep the
-    // v1 field numbers, names and defaults forever, including on omitted fields.
-    private static final String[] SURFACE_KEYS = {
-        "transfer_rays", "fixed_rays", "smooth_falloff", "exposed_receivers", "distant_bounce"
-    };
+    // Only the listed controls migrate. A new field in the native schema cannot
+    // silently become a source option. Keep the v1 fields and defaults intact.
+    private static final Format LIGHTMAP = new Format(".lightmap", 2, LightmapDesc.getDescriptor(),
+            "bake_options", "bake",
+            "samples_per_texel", "max_bounces", "random_seed", "denoise_iterations",
+            "firefly_clamp", "indirect_intensity", "indirect_saturation");
 
-    private static void requireVersion(String extension, int actual, int latest) {
-        if (actual < 1 || actual > latest) {
-            throw new IllegalArgumentException("Unsupported " + extension + " format_version "
-                    + Integer.toUnsignedString(actual) + ". This Lightbaker supports "
-                    + (latest == 1 ? "version 1" : "versions 1 to " + latest)
-                    + ". Check the source version or update Lightbaker.");
+    private static final Format PROBE = new Format(".probevolume", PROBE_VERSION, ProbeVolumeDesc.getDescriptor(),
+            "bake_options", "settings",
+            "samples_per_probe", "max_bounces", "random_seed", "firefly_clamp",
+            "minimum_clearance", "classification_rays", "backface_threshold", "relocate_obstructed",
+            "max_relocation_distance", "relocation_attempts", "repair_iterations", "filter_iterations",
+            "filter_strength", "variance_warning_threshold", "indirect_intensity", "indirect_saturation",
+            "exclude_direct_emission");
+
+    private static final Format SURFACE = new Format(".surfacegi", 2, SurfaceGIDesc.getDescriptor(),
+            "settings", null,
+            "transfer_rays", "fixed_rays", "smooth_falloff", "exposed_receivers", "distant_bounce");
+
+    private static final class Format {
+        final String extension;
+        final int version;
+        final FieldDescriptor formatVersion;
+        final FieldDescriptor options;
+        final FieldDescriptor group;
+        final FieldDescriptor[] controls;
+
+        Format(String extension, int version, Descriptor root, String options, String group, String... keys) {
+            this.extension = extension;
+            this.version = version;
+            this.formatVersion = root.findFieldByName("format_version");
+            this.options = root.findFieldByName(options);
+            this.group = group == null ? null : root.findFieldByName(group);
+            Descriptor typed = this.group == null ? root : this.group.getMessageType();
+            controls = new FieldDescriptor[keys.length];
+            for (int i = 0; i < keys.length; ++i) {
+                controls[i] = typed.findFieldByName(keys[i]);
+                if (controls[i] == null) throw new IllegalStateException("Missing " + extension + " field " + keys[i]);
+            }
         }
+
+        Struct options(Message source) {
+            return (Struct) source.getField(options);
+        }
+
+        Message controls(Message source) {
+            return group == null ? source : (Message) source.getField(group);
+        }
+
+        Message.Builder controls(Message.Builder target) {
+            return group == null ? target : target.getFieldBuilder(group);
+        }
+    }
+
+    private static Format format(Message source) {
+        if (source instanceof LightmapDesc) return LIGHTMAP;
+        if (source instanceof ProbeVolumeDesc) return PROBE;
+        if (source instanceof SurfaceGIDesc) return SURFACE;
+        throw new IllegalArgumentException("Expected a Lightbaker authoring descriptor");
     }
 
     /** Normalize a parsed source for the form, without modifying the input or writing a file. */
     public static Message read(Message source) {
-        if (source instanceof LightmapDesc) {
-            requireVersion(".lightmap", ((LightmapDesc) source).getFormatVersion(), LIGHTMAP_VERSION);
-        } else if (source instanceof ProbeVolumeDesc) {
-            requireVersion(".probevolume", ((ProbeVolumeDesc) source).getFormatVersion(), PROBE_VERSION);
-        } else if (source instanceof SurfaceGIDesc) {
-            return readSurface((SurfaceGIDesc) source);
-        } else {
-            throw new IllegalArgumentException("Expected a Lightbaker authoring descriptor");
+        Format format = format(source);
+        int version = (Integer) source.getField(format.formatVersion);
+        if (version < 1 || version > format.version) {
+            throw new IllegalArgumentException("Unsupported " + format.extension + " format_version "
+                    + Integer.toUnsignedString(version) + ". This Lightbaker supports versions 1 to "
+                    + format.version + ". Check the source version or update Lightbaker.");
         }
-        return source;
+        if (version == TYPED_VERSION) {
+            if (source.hasField(format.options)) {
+                throw new IllegalArgumentException(format.extension + " " + format.options.getName()
+                        + " requires format_version 2");
+            }
+            return source;
+        }
+
+        Message.Builder typed = source.toBuilder().setField(format.formatVersion, TYPED_VERSION)
+                .clearField(format.options);
+        Message original = format.controls(source);
+        Struct.Builder extra = format.options(source).toBuilder();
+        for (FieldDescriptor field : format.controls) {
+            String key = field.getName();
+            if (original.hasField(field)) {
+                throw new IllegalArgumentException("Move " + key + " into " + format.options.getName()
+                        + " for " + format.extension + " version 2");
+            }
+            Value value = extra.getFieldsMap().get(key);
+            if (value != null) {
+                format.controls(typed).setField(field, decode(field, value));
+                extra.removeFields(key);
+            }
+        }
+        // Unrecognized keys survive form edits. They never reach a native request.
+        if (extra.getFieldsCount() != 0) typed.setField(format.options, extra.build());
+        return typed.build();
     }
 
     /** Refuse an incomplete bake if a newer editor wrote controls this baker cannot evaluate. */
     static <T extends Message> T forBake(IResource owner, T source) throws CompileExceptionError {
         try {
             Message normalized = read(source);
-            if (normalized instanceof SurfaceGIDesc) {
-                Struct extra = ((SurfaceGIDesc) normalized).getSettings();
-                if (extra.getFieldsCount() != 0) {
-                    throw new IllegalArgumentException("Unknown .surfacegi settings: "
-                            + String.join(", ", extra.getFieldsMap().keySet())
-                            + ". Check spelling or update Lightbaker before baking.");
-                }
+            Format format = format(source);
+            Struct extra = format.options(normalized);
+            if (extra.getFieldsCount() != 0) {
+                throw new IllegalArgumentException("Unknown " + format.extension + " settings: "
+                        + String.join(", ", extra.getFieldsMap().keySet())
+                        + ". Check spelling or update Lightbaker before baking.");
             }
             // read() normalizes in the same schema as the source.
             @SuppressWarnings("unchecked")
@@ -86,70 +155,80 @@ public final class BakeAuthoring {
         }
     }
 
-    private static SurfaceGIDesc readSurface(SurfaceGIDesc source) {
-        requireVersion(".surfacegi", source.getFormatVersion(), SURFACE_VERSION);
-        if (source.getFormatVersion() == 1) {
-            if (source.hasSettings()) {
-                throw new IllegalArgumentException(".surfacegi settings require format_version 2");
-            }
-            return source;
+    private static Object decode(FieldDescriptor field, Value value) {
+        double n = value.getNumber();
+        switch (field.getType()) {
+            case BOOL:
+                if (value.getKindCase() != Value.KindCase.BOOL) {
+                    throw new IllegalArgumentException("Expected a boolean for " + field.getName());
+                }
+                return value.getBool();
+            case UINT32:
+                if (value.getKindCase() != Value.KindCase.NUMBER || n < 0 || n > 0xffffffffL || n != Math.rint(n)) {
+                    throw new IllegalArgumentException("Expected an unsigned integer for " + field.getName());
+                }
+                return (int) (long) n;
+            case FLOAT:
+                float f = (float) n;
+                if (value.getKindCase() != Value.KindCase.NUMBER || !Float.isFinite(f) || (n != 0 && f == 0)) {
+                    throw new IllegalArgumentException("Expected a finite float for " + field.getName());
+                }
+                return f;
+            default:
+                throw new IllegalStateException("Unsupported bake control " + field.getFullName());
         }
-
-        // Preserve unrecognized keys on form edits. Only the five known controls
-        // are unpacked. This also keeps false and zero distinct from absence.
-        SurfaceGIDesc.Builder typed = source.toBuilder().setFormatVersion(1).clearSettings();
-        Struct.Builder extra = source.getSettings().toBuilder();
-        for (String key : SURFACE_KEYS) {
-            FieldDescriptor field = SurfaceGIDesc.getDescriptor().findFieldByName(key);
-            if (source.hasField(field)) {
-                throw new IllegalArgumentException("Move " + key + " into settings for .surfacegi version 2");
-            }
-            Value value = extra.getFieldsMap().get(key);
-            if (value != null) {
-                typed.setField(field, decode(field, value));
-                extra.removeFields(key);
-            }
-        }
-        if (extra.getFieldsCount() != 0) typed.setSettings(extra);
-        return typed.build();
     }
 
-    private static Object decode(FieldDescriptor field, Value value) {
-        if (field.getJavaType() == FieldDescriptor.JavaType.BOOLEAN) {
-            if (value.getKindCase() != Value.KindCase.BOOL) {
-                throw new IllegalArgumentException("Expected a boolean for settings." + field.getName());
-            }
-            return value.getBool();
+    private static Value encode(FieldDescriptor field, Object setting) {
+        Value.Builder value = Value.newBuilder();
+        switch (field.getType()) {
+            case BOOL:
+                return value.setBool((Boolean) setting).build();
+            case UINT32:
+                return value.setNumber(Integer.toUnsignedLong((Integer) setting)).build();
+            case FLOAT:
+                if (!Float.isFinite((Float) setting)) {
+                    throw new IllegalArgumentException("Expected a finite float for " + field.getName());
+                }
+                // Keep 0.35 readable in the double-valued Data map and round-trip the exact float.
+                return value.setNumber(Double.parseDouble(setting.toString())).build();
+            default:
+                throw new IllegalStateException("Unsupported bake control " + field.getFullName());
         }
-        double n = value.getNumber();
-        if (value.getKindCase() != Value.KindCase.NUMBER || !(n >= 0 && n <= 0xffffffffL) || n != Math.rint(n)) {
-            throw new IllegalArgumentException("Expected an unsigned integer for settings." + field.getName());
-        }
-        return (int) (long) n;
     }
 
     /** Convert the typed form to the current source representation on an explicit save. */
-    public static SurfaceGIDesc writeSurface(SurfaceGIDesc typed) {
-        requireVersion(".surfacegi form", typed.getFormatVersion(), 1);
-        SurfaceGIDesc.Builder source = typed.toBuilder().setFormatVersion(SURFACE_VERSION).clearSettings();
-        Struct.Builder settings = typed.getSettings().toBuilder();
-        for (String key : SURFACE_KEYS) {
-            FieldDescriptor field = SurfaceGIDesc.getDescriptor().findFieldByName(key);
-            if (settings.containsFields(key)) {
-                throw new IllegalArgumentException("Duplicate .surfacegi setting: " + key);
+    public static Message write(Message typed) {
+        Format format = format(typed);
+        if ((Integer) typed.getField(format.formatVersion) != TYPED_VERSION) {
+            throw new IllegalArgumentException("Expected normalized " + format.extension + " settings");
+        }
+        Message.Builder source = typed.toBuilder().setField(format.formatVersion, format.version)
+                .clearField(format.options);
+        Struct.Builder options = format.options(typed).toBuilder();
+        Message controls = format.controls(typed);
+        for (FieldDescriptor field : format.controls) {
+            String key = field.getName();
+            if (options.containsFields(key)) {
+                throw new IllegalArgumentException("Duplicate " + format.extension + " setting: " + key);
             }
-            if (typed.hasField(field)) {
-                Value.Builder value = Value.newBuilder();
-                if (field.getJavaType() == FieldDescriptor.JavaType.BOOLEAN) {
-                    value.setBool((Boolean) typed.getField(field));
-                } else {
-                    value.setNumber(Integer.toUnsignedLong((Integer) typed.getField(field)));
-                }
-                settings.putFields(key, value.build());
-                source.clearField(field);
+            if (controls.hasField(field)) {
+                options.putFields(key, encode(field, controls.getField(field)));
+                format.controls(source).clearField(field);
             }
         }
-        if (settings.getFieldsCount() != 0) source.setSettings(settings);
+        // The probe group is required and keeps its bounds and grid. The optional
+        // lightmap group can disappear once the last control moves into the map.
+        if (format.group != null && !format.group.isRequired() && !controls.getAllFields().isEmpty()
+                && format.controls(source).getAllFields().isEmpty()) {
+            source.clearField(format.group);
+        }
+        if (options.getFieldsCount() != 0) source.setField(format.options, options.build());
         return source.build();
+    }
+
+    /** Typed entry point retained for existing Surface GI editor integrations. */
+    public static SurfaceGIDesc writeSurface(SurfaceGIDesc typed) {
+        return (SurfaceGIDesc) write(typed);
     }
 }

@@ -4,6 +4,13 @@ Start with the collection containing your static models and Defold lights.
 Exclude moving characters, effects and screen quads from the bake. A baked
 character would leave its shadow behind when it moves.
 
+**Upgrading an existing project?** You can open and bake version 1
+lightmaps, probe volumes and Surface GI resources without converting them.
+The editor writes version 2 when you create a resource or save edits to it.
+Update Lightbaker for the whole team before sharing those changes. Older
+plugins cannot read version 2. See [source formats](commonsrc/README.md)
+if you edit these files by hand.
+
 ## Lightmaps for static surfaces
 
 1. Give each model a second, non-overlapping set of texture coordinates
@@ -49,12 +56,6 @@ doesn't change the light on other objects.
 Use this option with a compatible **Defold Render Pipeline** project.
 It stores how light travels between small pieces of static geometry.
 It needs neither a lightmap nor a probe volume.
-
-**Upgrading an existing project?** You can open and bake version 1 files
-without converting them. Creating a Surface GI resource or saving edits to
-one writes version 2. Update Lightbaker for everyone on the project before
-sharing those edits. Older plugins cannot read version 2. Lightmaps and
-probe volumes still use version 1.
 
 1. Create a **Surface GI** resource and select your collection. Leave
    spacing at zero to start. Add rules for any fixed point or spot lights.

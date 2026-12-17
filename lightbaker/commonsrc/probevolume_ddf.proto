@@ -1,7 +1,22 @@
+// Copyright 2020-2026 The Defold Foundation
+// Copyright 2014-2020 King
+// Copyright 2009-2014 Ragnar Svensson, Christian Murray
+// Licensed under the Defold License version 1.0 (the "License"); you may not use
+// this file except in compliance with the License.
+//
+// You may obtain a copy of the License, together with FAQs at
+// https://www.defold.com/license
+//
+// Unless required by applicable law or agreed to in writing, software distributed
+// under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+// CONDITIONS OF ANY KIND, either express or implied. See the License for the
+// specific language governing permissions and limitations under the License.
+
 syntax = "proto2";
 
 package dmLightbakerDDF;
 
+import "ddf/ddf_struct.proto";
 import "ddf/ddf_extensions.proto";
 // Extender invokes protoc with the project root as its local import root.
 // Keep extension-owned imports project-relative so native cloud builds and
@@ -105,6 +120,9 @@ message ProbeVolumeDesc
     // Included meshes matching these paths remain visible to bounce rays and
     // emit light, but do not occlude a light sample. Uses the contributor path syntax.
     repeated string shadow_exclude_component_paths = 8;
+
+    // Authoring v2 only. BakeAuthoring restores typed controls before export.
+    optional dmStructDDF.Struct bake_options = 9;
 }
 
 enum ProbeCoefficientFormat

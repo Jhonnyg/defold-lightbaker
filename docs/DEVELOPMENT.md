@@ -69,12 +69,15 @@ The native request and the compiled resources have independent versions.
 Keep existing field names, numbers, types, enum values and defaults stable.
 Use a new source version and an explicit conversion for a change in meaning.
 For new projects you can change the editor template without changing how
-older projects interpret omitted fields. See the [version 2 example](../lightbaker/commonsrc/README.md#surface-gi-settings).
+older projects interpret omitted fields. See the [version 2 examples](../lightbaker/commonsrc/README.md#lightmap-and-probe-bake-options).
 
 The surface transfer test checks the original plugin's schema in
 `utils/pipeline_plugin/authoring-v1.txt`, round-trips the example files and
 compares the two versions' requests and baked packages byte for byte.
-Keep that baseline fixed and add a test case for each migration.
+The UV test also bakes Gallery and Cornell from both source versions with
+the lighting cache disabled. It compares compiled metadata, HDR textures
+and every probe brick. Keep the baseline fixed and add a regression test
+for each migration.
 
 ## Reuse a bake
 

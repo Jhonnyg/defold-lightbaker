@@ -61,17 +61,20 @@
 (def ^:private authoring-class
   (delay (workspace/load-class! "com.defold.extension.pipeline.BakeAuthoring")))
 
-;; Reject unsupported versions while reading. A form that can't understand a
-;; newer descriptor must never be able to save over it.
-(defn- read-descriptor [descriptor-class _read-options _resource source]
+;; The form always edits typed values. The shared converter reads either
+;; source version and only writes the current version when an edit is saved.
+(defn- convert-descriptor [descriptor-class ^String operation source]
   (let [message (protobuf/map->pb descriptor-class source)
 
-        normalized
+        converted
         (Reflector/invokeStaticMethod
           ^Class @authoring-class
-          "read"
+          operation
           (object-array [message]))]
-    (protobuf/pb->map-without-defaults normalized)))
+    (protobuf/pb->map-without-defaults converted)))
+
+(defn- read-descriptor [descriptor-class _read-options _resource source]
+  (convert-descriptor descriptor-class "read" source))
 
 (def ^:private atlas-sizing-options
   [[:atlas-sizing-mode-fixed "Fixed dimensions"]
@@ -1273,6 +1276,8 @@
       :node-type LightmapNode
       :ddf-type @lightmap-desc-cls
       :sanitize-fn (partial read-descriptor @lightmap-desc-cls)
+      :pb-encode-fn (partial convert-descriptor @lightmap-desc-cls "write")
+      :template "/lightbaker/editor/resources/templates/template.lightmap"
       :load-fn load-lightmap
       :icon "icons/32/Icons_21-Light.png"
       :category (localization/message "resource.category.lights")
@@ -1288,6 +1293,8 @@
       :node-type ProbeVolumeNode
       :ddf-type @probe-volume-desc-cls
       :sanitize-fn (partial read-descriptor @probe-volume-desc-cls)
+      :pb-encode-fn (partial convert-descriptor @probe-volume-desc-cls "write")
+      :template "/lightbaker/editor/resources/templates/template.probevolume"
       :load-fn load-probe-volume
       :icon "icons/32/Icons_21-Light.png"
       :category (localization/message "resource.category.lights")

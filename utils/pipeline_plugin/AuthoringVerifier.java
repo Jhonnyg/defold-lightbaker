@@ -95,10 +95,82 @@ public final class AuthoringVerifier {
             builder.setField(builder.getDescriptorForType().findFieldByName("format_version"), version);
             reject(builder.build(), "format_version");
         }
-        if (!(original instanceof SurfaceGIDesc)) {
-            builder.setField(builder.getDescriptorForType().findFieldByName("format_version"), 2);
-            reject(builder.build(), "format_version");
+        migrate(path);
+    }
+
+    // Convert only a scratch copy. The native integration test uses this same
+    // save path as the editor, then asks Bob to compile the resulting text.
+    private static String migrate(Path path) throws Exception {
+        Message.Builder builder;
+        String name = path.getFileName().toString();
+        if (name.endsWith(".lightmap")) builder = LightmapDesc.newBuilder();
+        else if (name.endsWith(".probevolume")) builder = ProbeVolumeDesc.newBuilder();
+        else if (name.endsWith(".surfacegi")) builder = SurfaceGIDesc.newBuilder();
+        else throw new IllegalArgumentException("Unrecognized descriptor " + path);
+        TextFormat.merge(Files.readString(path), builder);
+        Message original = BakeAuthoring.forBake(null, builder.build());
+        String text = TextFormat.printer().printToString(BakeAuthoring.write(original));
+        builder.clear();
+        TextFormat.merge(text, builder);
+        check(original.equals(BakeAuthoring.forBake(null, builder.build())), "Migration changed " + path);
+        return text;
+    }
+
+    private static void verifyBakeOptions(Path root) throws Exception {
+        Path templates = root.resolve("lightbaker/editor/resources/templates");
+        LightmapDesc.Builder lightmap = LightmapDesc.newBuilder();
+        TextFormat.merge(Files.readString(templates.resolve("template.lightmap")), lightmap);
+        LightmapDesc defaults = BakeAuthoring.forBake(null, lightmap.build());
+        check(defaults.getBake().getSamplesPerTexel() == 64 && defaults.getBake().getMaxBounces() == 2,
+                "Lightmap template drift");
+
+        ProbeVolumeDesc.Builder probes = ProbeVolumeDesc.newBuilder();
+        TextFormat.merge(Files.readString(templates.resolve("template.probevolume")), probes);
+        ProbeVolumeDesc volume = BakeAuthoring.forBake(null, probes.build());
+        check(volume.getSettings().getSamplesPerProbe() == 64 && volume.getSettings().getMaxBounces() == 2
+                && volume.getSettings().getFilterStrength() == 0.35f && volume.getSettings().getRelocateObstructed(),
+                "Probe template drift");
+
+        // Explicit defaults, zero and false must retain presence. Unknown map
+        // entries survive saving but cannot influence a bake silently.
+        for (Message typed : new Message[]{defaults, volume}) {
+            Descriptor type = typed.getDescriptorForType();
+            boolean isLightmap = typed instanceof LightmapDesc;
+            FieldDescriptor options = type.findFieldByName("bake_options");
+            FieldDescriptor group = type.findFieldByName(isLightmap ? "bake" : "settings");
+            Message.Builder all = typed.toBuilder();
+            Message.Builder controls = all.getFieldBuilder(group);
+            for (FieldDescriptor field : group.getMessageType().getFields()) {
+                if (field.isRepeated()) continue;
+                switch (field.getType()) {
+                    case UINT32: controls.setField(field, field.getName().equals("random_seed") ? -1 : 0); break;
+                    case FLOAT: controls.setField(field, 0.175f); break;
+                    case BOOL: controls.setField(field, false); break;
+                    default: throw new AssertionError(field.getFullName());
+                }
+            }
+            Message source = BakeAuthoring.write(all.build());
+            Struct map = (Struct) source.getField(options);
+            check(map.getFieldsCount() == (isLightmap ? 7 : 17), "Unexpected options in " + type.getName());
+            check(all.build().equals(BakeAuthoring.forBake(null, source)), "Lost controls in " + type.getName());
+            check(!isLightmap || !source.hasField(group), "Left an empty bake group");
+            check(isLightmap || source.hasField(group), "Dropped probe geometry");
+            reject(typed.toBuilder().setField(options, map).build(), "version 2");
+            reject(source.toBuilder().setField(group, controls.build()).build(), "Move ");
+            Value unknown = Value.newBuilder().setStruct(Struct.newBuilder().putFields("off",
+                    Value.newBuilder().setBool(false).build())).build();
+            Message future = source.toBuilder().setField(options,
+                    map.toBuilder().putFields("future", unknown).build()).build();
+            check(BakeAuthoring.write(BakeAuthoring.read(future)).equals(future), "Lost nested settings");
+            reject(future, "future");
+            for (Value bad : new Value[]{unknown, Value.newBuilder().setNumber(Double.NaN).build(),
+                    Value.newBuilder().setNumber(Double.MAX_VALUE).build(),
+                    Value.newBuilder().setNumber(Double.MIN_VALUE).build()}) {
+                reject(source.toBuilder().setField(options,
+                        map.toBuilder().putFields("firefly_clamp", bad).build()).build(), "firefly_clamp");
+            }
         }
+        check(!BakeAuthoring.forBake(null, lightmap.clearBakeOptions().build()).hasBake(), "Invented bake group");
     }
 
     private static SurfaceGIDesc saveAndReload(SurfaceGIDesc form) throws Exception {
@@ -149,6 +221,10 @@ public final class AuthoringVerifier {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[0].equals("--convert")) {
+            System.out.print(migrate(Path.of(args[1])));
+            return;
+        }
         Path root = Path.of(args[0]);
         verifyDefaults(root.resolve("utils/pipeline_plugin/authoring-v1.txt"));
         for (String scene : new String[]{"gallery", "cornell"}) {
@@ -157,6 +233,7 @@ public final class AuthoringVerifier {
             verifyV1(ProbeVolumeDesc.newBuilder(), dir.resolve(scene + ".probevolume"));
         }
         verifyV1(SurfaceGIDesc.newBuilder(), root.resolve("examples/cornell/cornell.surfacegi"));
+        verifyBakeOptions(root);
         verifySurface(root);
         System.out.println("Verified v1 defaults, source migrations and invalid or future settings");
     }

@@ -1,0 +1,6 @@
+format_version: 2
+collection: ""
+bake_options {
+  fields { key: "samples_per_texel" value { number: 64 } }
+  fields { key: "max_bounces" value { number: 2 } }
+}

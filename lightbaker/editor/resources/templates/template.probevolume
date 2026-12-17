@@ -1,4 +1,4 @@
-format_version: 1
+format_version: 2
 collection: ""
 
 settings {
@@ -10,19 +10,11 @@ settings {
   bounds_max: 5.0
 
   cell_spacing: 1.0
-  samples_per_probe: 64
-  max_bounces: 2
-  random_seed: 1
-  firefly_clamp: 32.0
+}
 
-  classification_rays: 64
-  backface_threshold: 0.75
-  relocate_obstructed: true
-  relocation_attempts: 64
-  repair_iterations: 4
-  filter_iterations: 1
-  filter_strength: 0.35
-  variance_warning_threshold: 0.25
+bake_options {
+  fields { key: "samples_per_probe" value { number: 64 } }
+  fields { key: "max_bounces" value { number: 2 } }
 }
 
 runtime {

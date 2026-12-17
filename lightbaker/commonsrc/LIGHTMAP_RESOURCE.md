@@ -3,6 +3,10 @@
 The `.lightmap` file describes what to bake. Bob compiles it into a
 `.lightmapc` resource that maps models to textures.
 
+Use the editor form for both source versions. If you edit files directly,
+version 1 keeps sampling and denoising controls in `bake`. Version 2 puts
+them in [`bake_options`](README.md#lightmap-and-probe-bake-options).
+
 ## Paths and filtering
 
 Component paths are canonical, collection-relative Defold URLs. A component on
@@ -69,10 +73,10 @@ when `GENERATE_MISSING` or `REGENERATE_ALL` is selected.
 
 ## Indirect lighting
 
-`bake.indirect_intensity` multiplies diffuse-indirect illumination without
+`indirect_intensity` multiplies diffuse-indirect illumination without
 changing direct light. `1.0` preserves the physically based result, `0.0`
 removes bounced illumination, and values above one boost GI. The baker applies
-`bake.indirect_saturation` in linear space around indirect luminance: `0.0`
+`indirect_saturation` in linear space around indirect luminance: `0.0`
 removes color bleeding, `1.0` preserves it, and values above one exaggerate it.
 Both controls are applied after the ordinary firefly clamp, so intentional GI
 boosts are not silently capped. They affect the baked HDR atlas and therefore

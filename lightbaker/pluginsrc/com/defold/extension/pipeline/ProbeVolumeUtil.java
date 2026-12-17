@@ -26,7 +26,7 @@ import com.dynamo.bob.fs.IResource;
 
 /** Validation and deterministic grid/brick resolution for the editor and Bob. */
 public final class ProbeVolumeUtil {
-    public static final int DESCRIPTOR_FORMAT_VERSION = BakeAuthoring.PROBE_VERSION;
+    public static final int DESCRIPTOR_FORMAT_VERSION = BakeAuthoring.TYPED_VERSION;
     public static final int RUNTIME_FORMAT_VERSION = 1;
     public static final int BRICK_FORMAT_VERSION = 1;
     public static final int BRICK_DEPTH = 4;

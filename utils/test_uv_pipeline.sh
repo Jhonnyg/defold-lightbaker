@@ -13,6 +13,17 @@ cp -R "$root/examples" "$project/"
 cp -R "$root/lightbaker/"{plugins,assets,ext.manifest} "$project/lightbaker/"
 printf '[project]\ntitle = UV round trip\n' > "$project/game.project"
 
+classpath="$bob:$project/lightbaker/plugins/share/pluginLightbakerExt.jar"
+javac --release 11 -cp "$classpath" -d "$project/classes" "$root/utils/pipeline_plugin/AuthoringVerifier.java"
+
+bake_example() {
+    local name="$1"
+    LIGHTBAKER_CACHE_DISABLE=1 java -jar "$bob" --root "$project" \
+        --build-input /builtins/graphics/default.texture_profiles \
+        --build-input "/examples/$name/$name.lightmap" \
+        --build-input "/examples/$name/$name.probevolume" build
+}
+
 # The generated GLB must import with all material slots and usable lightmap UVs.
 check_example() {
     local name="$1" resolution="$2" triangles="$3"
@@ -31,13 +42,29 @@ check_example() {
     sed "s/$name\\.gltf/$name.glb/" "$root/examples/$name/$name.model" > "$base.model"
     sed 's/samples_per_texel: [0-9]*/samples_per_texel: 4/' "$root/examples/$name/$name.lightmap" > "$base.lightmap"
     printf '\natlas { width: %d height: %d }\n' "$resolution" "$resolution" >> "$base.lightmap"
-    java -jar "$bob" --root "$project" \
-        --build-input /builtins/graphics/default.texture_profiles \
-        --build-input "/examples/$name/$name.lightmap" build
+    bake_example "$name"
     test -s "$output.lightmapc"
     test -s "${output}_lightmap.texturec"
     test -s "${output}_lightmap_preview.png"
     grep -F '"overlap_texels":0' "${output}_lightmap_diagnostics.json"
+    # Save both v1 resources through the editor codec, then rebuild from
+    # scratch. Compare the HDR texture and each brick as well as the metadata.
+    local ext
+    for ext in lightmap probevolume; do
+        java -cp "$classpath:$project/classes" com.defold.extension.pipeline.AuthoringVerifier \
+            --convert "$base.$ext" > "$project/migrated"
+        mv "$project/migrated" "$base.$ext"
+    done
+    mv "$project/build/default" "$project/v1-$name"
+    bake_example "$name"
+    local old="$project/v1-$name/examples/$name/$name"
+    cmp "$old.lightmapc" "$output.lightmapc"
+    cmp "${old}_lightmap.texturec" "${output}_lightmap.texturec"
+    cmp "$old.probevolumec" "$output.probevolumec"
+    local brick
+    for brick in "${old}_probe_brick_"*.probebrickc; do
+        cmp "$brick" "$(dirname "$output")/$(basename "$brick")"
+    done
 }
 
 check_example cornell 128 246

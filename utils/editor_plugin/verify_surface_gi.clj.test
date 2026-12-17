@@ -78,6 +78,37 @@
     ;; Exercise the registered readers and writer. Opening v1 must not mark the
     ;; resource dirty. A later form edit must survive a v2 save and reload.
     (is (coll/empty? (test-util/dirty-proj-paths project)))
+    ;; Source v1 opens cleanly. The same form must save v2, retain structural
+    ;; data and preserve settings that this version of the form cannot edit.
+    (doseq [scene ["cornell" "gallery"]
+            extension ["lightmap" "probevolume"]]
+      (let [source-path (str "/examples/" scene "/" scene "." extension)
+            node (test-util/resource-node project source-path)
+            resource (g/node-value node :resource)
+            {:keys [read-fn write-fn]} (resource/resource-type resource)
+
+            read-source
+            (fn read-source [^String text]
+              (read-fn nil resource (StringReader. text)))
+
+            value (g/node-value node :save-value)
+            saved (write-fn value)
+
+            edited
+            (if (= "lightmap" extension)
+              (assoc-in value [:bake :denoise-iterations] 0)
+              (-> value
+                  (assoc-in [:settings :filter-strength] 0.125)
+                  (assoc-in [:settings :relocate-obstructed] false)))
+
+            future
+            (assoc-in edited [:bake-options :fields "future"] {:bool false})]
+        (is (= 1 (:format-version value)))
+        (is (re-find #"format_version: 2" saved))
+        (is (re-find #"bake_options" (write-fn edited)))
+        (is (= edited (read-source (write-fn edited))))
+        (is (= value (read-source saved)))
+        (is (= future (read-source (write-fn future))))))
     (let [owner (g/node-value setup :resource)
           {:keys [read-fn write-fn]} (resource/resource-type owner)
 
