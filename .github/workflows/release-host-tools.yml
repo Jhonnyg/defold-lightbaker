@@ -83,6 +83,7 @@ jobs:
         shell: bash
         run: |
           SKIP_BUILD=1 ./utils/test_first_cut.sh "${{ matrix.platform }}"
+          ./utils/test_uv_pipeline.sh lightbaker/plugins/bin/${{ matrix.platform }}/lightmap-bake
           ./utils/test_surface_transfer.sh lightbaker/plugins/bin/${{ matrix.platform }}/lightmap-bake
 
       - name: Upload Bob pipeline plugin

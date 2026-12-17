@@ -7,7 +7,7 @@ character would leave its shadow behind when it moves.
 ## Lightmaps for static surfaces
 
 1. Give each model a second, non-overlapping set of texture coordinates
-   (`TEXCOORD_1`). For a GLB without one, right-click the GLB in Assets,
+   (`TEXCOORD_1`). Right-click a static .glb or .gltf file in Assets,
    choose **Generate Lightmap UVs**, then point the model at the new
    `_lightmapped.glb`. The original stays untouched.
 2. Create a **Lightmap** resource, select the collection and save. Start

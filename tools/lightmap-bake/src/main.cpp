@@ -44,11 +44,11 @@ namespace
         stream
             << "Usage:\n"
             << "  " << TOOL_NAME << " --help | --version | --self-test\n"
-            << "  " << TOOL_NAME << " --inspect-glb <scene.glb>\n"
-            << "  " << TOOL_NAME << " --generate-uv <input.glb> <output.glb> [--resolution N] [--padding N]\n"
-            << "  " << TOOL_NAME << " --validate-uv <scene.glb> [--resolution N]\n"
-            << "  " << TOOL_NAME << " --bake <scene.glb> --output <atlas.hdr> --preview <atlas.png> [options]\n"
-            << "  " << TOOL_NAME << " --bake-probes <scene.glb|request.pb|request.textproto>\n"
+            << "  " << TOOL_NAME << " --inspect-glb <scene.glb|scene.gltf>\n"
+            << "  " << TOOL_NAME << " --generate-uv <input.glb|input.gltf> <output.glb|output.gltf> [--resolution N] [--padding N]\n"
+            << "  " << TOOL_NAME << " --validate-uv <scene.glb|scene.gltf> [--resolution N]\n"
+            << "  " << TOOL_NAME << " --bake <scene.glb|scene.gltf> --output <atlas.hdr> --preview <atlas.png> [options]\n"
+            << "  " << TOOL_NAME << " --bake-probes <scene.glb|scene.gltf|request.pb|request.textproto>\n"
             << "      --output <volume.probevol> --preview <slices.png> [--diagnostics <report.json>] [options]\n"
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER

@@ -68,16 +68,37 @@ target_include_directories(lightbaker_proto SYSTEM PUBLIC
 )
 
 set(FETCHCONTENT_QUIET OFF)
-set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
-set(TINYGLTF_HEADER_ONLY ON CACHE BOOL "" FORCE)
-set(TINYGLTF_INSTALL OFF CACHE BOOL "" FORCE)
+# Bob's model importer builds this header directly into modelc. The public
+# SDK does not expose a compatible modelc C++ ABI. Use the same parser here
+# so the standalone UV command works without starting a JVM.
+set(DEFOLD_CGLTF_DIR "$ENV{DEFOLD_CGLTF_DIR}" CACHE PATH "Directory containing Defold's modelc cgltf.h")
+if(NOT DEFOLD_CGLTF_DIR)
+    set(DEFOLD_CGLTF_REV 7ba07cd0253d5551e622d34e187da1c71e5bd046)
+    set(DEFOLD_CGLTF_SHA256 a3af768f7d1efa4548d2277a54c4bf26fb6ae8f721c5faaf852d7a2c81d3fea6)
+    # A locally built SDK normally lives in <defold>/tmp/dynamo_home.
+    set(MODELC_DIR "${DEFOLD_SDK_ROOT}/../../engine/modelc/src/cgltf")
+    if(EXISTS "${MODELC_DIR}/cgltf.h")
+        file(SHA256 "${MODELC_DIR}/cgltf.h" MODELC_SHA256)
+    endif()
+    if(MODELC_SHA256 STREQUAL DEFOLD_CGLTF_SHA256)
+        set(DEFOLD_CGLTF_DIR "${MODELC_DIR}")
+    else()
+        set(DEFOLD_CGLTF_DIR "${CMAKE_CURRENT_BINARY_DIR}/_deps/defold-cgltf")
+        file(MAKE_DIRECTORY "${DEFOLD_CGLTF_DIR}")
+        file(DOWNLOAD
+            "https://raw.githubusercontent.com/defold/defold/${DEFOLD_CGLTF_REV}/engine/modelc/src/cgltf/cgltf.h"
+            "${DEFOLD_CGLTF_DIR}/cgltf.h"
+            EXPECTED_HASH SHA256=${DEFOLD_CGLTF_SHA256} TLS_VERIFY ON)
+    endif()
+endif()
+file(READ "${DEFOLD_CGLTF_DIR}/cgltf.h" CGLTF_HEADER)
+string(FIND "${CGLTF_HEADER}" "/* cgltf is distributed under MIT license:" NOTICE_START)
+if(NOTICE_START LESS 0)
+    message(FATAL_ERROR "Missing Defold cgltf license notice")
+endif()
+string(SUBSTRING "${CGLTF_HEADER}" ${NOTICE_START} -1 CGLTF_LICENSE)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cgltf-LICENSE.txt" "${CGLTF_LICENSE}")
 
-FetchContent_Declare(
-    tinygltf
-    URL https://github.com/syoyo/tinygltf/archive/refs/tags/v2.9.6.tar.gz
-    URL_HASH SHA256=93e4dc0d2db81dcb8624379796244088e77c26252c73f2e50e4ff6e665af2f11
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
 FetchContent_Declare(
     xatlas
     URL https://github.com/jpcy/xatlas/archive/f700c7790aaa030e794b52ba7791a05c085faf0c.tar.gz
@@ -142,7 +163,7 @@ if(LIGHTBAKER_OIDN_SUPPORTED)
     )
 endif()
 
-FetchContent_MakeAvailable(tinygltf xatlas embree)
+FetchContent_MakeAvailable(xatlas embree)
 if(LIGHTBAKER_OIDN_SUPPORTED)
     FetchContent_MakeAvailable(oidn)
     find_package(OpenImageDenoise ${LIGHTBAKER_OIDN_VERSION} CONFIG REQUIRED
@@ -163,6 +184,7 @@ add_executable(lightmap-bake
     src/baker.cpp
     src/denoiser.cpp
     src/gltf_scene.cpp
+    src/gltf_writer.cpp
     src/integrator.cpp
     src/probe_placement.cpp
     src/probe_filter.cpp
@@ -177,10 +199,9 @@ target_compile_features(lightmap-bake PRIVATE cxx_std_17)
 target_compile_definitions(lightmap-bake PRIVATE
     LIGHTMAP_BAKE_VERSION="${PROJECT_VERSION}"
     LIGHTBAKER_HAS_OIDN=$<BOOL:${LIGHTBAKER_OIDN_SUPPORTED}>
-    TINYGLTF_NOEXCEPTION
 )
 target_include_directories(lightmap-bake SYSTEM PRIVATE
-    "${tinygltf_SOURCE_DIR}"
+    "${DEFOLD_CGLTF_DIR}"
 )
 target_link_libraries(lightmap-bake PRIVATE
     embree
@@ -196,15 +217,12 @@ file(GLOB PROTOBUF_SUPPORT
     "${DEFOLD_EXT_LIB}/*utf8_*${CMAKE_STATIC_LIBRARY_SUFFIX}")
 if(PROTOBUF_SUPPORT)
     target_link_libraries(lightmap-bake PRIVATE ${PROTOBUF_SUPPORT})
-    if(APPLE)
-        target_link_libraries(lightmap-bake PRIVATE "-framework CoreFoundation" "-framework Foundation")
-    endif()
     if(MSVC)
         target_compile_options(lightbaker_proto PRIVATE /GR-)
-        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp PROPERTIES COMPILE_OPTIONS /GR-)
+        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp src/gltf_writer.cpp PROPERTIES COMPILE_OPTIONS /GR-)
     else()
         target_compile_options(lightbaker_proto PRIVATE -fno-rtti)
-        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
+        set_source_files_properties(src/proto_scene.cpp src/transfer_rig.cpp src/gltf_writer.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
     endif()
 endif()
 
@@ -214,15 +232,22 @@ if(DEFOLD_DLIB AND EXISTS "${DEFOLD_SDK_ROOT}/sdk/include/dmsdk/dlib/array.h")
     find_library(DEFOLD_PROFILE_NULL NAMES profile_null_noasan profile_null libprofile_null_noasan libprofile_null
         PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
     target_include_directories(lightmap-bake SYSTEM PRIVATE "${DEFOLD_SDK_ROOT}/sdk/include")
-    target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_HAS_DLIB=1)
     target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_DLIB}")
+    # dmCrypt::Base64Encode uses Foundation on Apple and mbedTLS elsewhere.
+    if(APPLE)
+        target_link_libraries(lightmap-bake PRIVATE "-framework CoreFoundation" "-framework Foundation")
+    else()
+        find_library(DEFOLD_MBEDTLS NAMES dmbedtls_noasan dmbedtls libdmbedtls_noasan libdmbedtls
+            PATHS "${DEFOLD_SDK_ROOT}/lib/${DEFOLD_HOST_PAIR}" NO_DEFAULT_PATH)
+        if(DEFOLD_MBEDTLS)
+            target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_MBEDTLS}")
+        endif()
+    endif()
     if(DEFOLD_PROFILE_NULL)
         target_link_libraries(lightmap-bake PRIVATE "${DEFOLD_PROFILE_NULL}")
     endif()
-elseif(LIGHTBAKER_SURFACE_TRANSFER)
-    message(FATAL_ERROR "Surface transfer requires the host Defold SDK headers and dlib. Disable with -DLIGHTBAKER_SURFACE_TRANSFER=OFF")
 else()
-    message(STATUS "Building a single-threaded host baker without dlib")
+    message(FATAL_ERROR "The native baker requires the host Defold SDK headers and dlib.")
 endif()
 
 if(LIGHTBAKER_SURFACE_TRANSFER)
@@ -264,10 +289,9 @@ install(FILES "${embree_SOURCE_DIR}/LICENSE.txt"
     DESTINATION licenses
     RENAME Embree-LICENSE.txt
 )
-install(FILES "${tinygltf_SOURCE_DIR}/LICENSE"
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cgltf-LICENSE.txt"
     COMPONENT lightbaker_tool
     DESTINATION licenses
-    RENAME tinygltf-LICENSE.txt
 )
 install(FILES "${xatlas_SOURCE_DIR}/LICENSE"
     COMPONENT lightbaker_tool

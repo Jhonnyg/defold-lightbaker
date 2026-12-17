@@ -14,16 +14,13 @@
 
 #include "bake_jobs.h"
 
-#if defined(LIGHTBAKER_HAS_DLIB)
 #include <dmsdk/dlib/atomic.h>
 #include <dmsdk/dlib/math.h>
 #include <dmsdk/dlib/thread.h>
 #include <thread> // hardware_concurrency
-#endif
 
 namespace lightbaker
 {
-#if defined(LIGHTBAKER_HAS_DLIB)
     struct BakeQueue
     {
         BakeJob        m_Job;
@@ -60,12 +57,9 @@ namespace lightbaker
         worker->m_Rays = rays;
     }
 
-#endif
-
     uint64_t RunBakeJobs(const char* name, BakeJob job, const void* context, uint32_t count, uint32_t jobs_per_worker)
     {
         uint64_t rays = 0;
-#if defined(LIGHTBAKER_HAS_DLIB)
         const uint32_t MAX_WORKERS = 32;
         const uint32_t STACK_SIZE = 512 * 1024;
         const uint32_t cores = dmMath::Max(1u, std::thread::hardware_concurrency());
@@ -94,11 +88,6 @@ namespace lightbaker
             return rays;
         }
 
-#else
-        // A tools-only SDK can build the lightmap and probe baker without dlib.
-        (void)name;
-        (void)jobs_per_worker;
-#endif
         for (uint32_t i = 0; i < count; ++i)
         {
             rays += job(context, i);

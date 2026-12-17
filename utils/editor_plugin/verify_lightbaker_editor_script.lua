@@ -135,13 +135,17 @@ execute_calls = {}
 local generate_uvs = commands[2]
 assert(generate_uvs.id == "lightbaker.generate-lightmap-uvs")
 assert(generate_uvs.label == "Generate Lightmap UVs")
-assert(not generate_uvs.active({selection = {{path = "/examples/cornell/cornell.gltf"}}}))
+assert(not generate_uvs.active({selection = {{path = "/examples/cornell/cornell.model"}}}))
+assert(not generate_uvs.active({selection = {{path = "/a/room.gltf"}, {path = "/a/room.glb"}}}))
+assert(generate_uvs.active({selection = {{path = "/examples/cornell/cornell.gltf"}}}))
 assert(generate_uvs.active({selection = {
     {path = "/z/model.glb"},
     {path = "/a/room.glb"}
 }}))
-generate_uvs.run({selection = {{path = "/props/model.glb"}}})
-assert(#execute_calls == 1)
+generate_uvs.run({selection = {{path = "/props/model.glb"}, {path = "/rooms/gallery.gltf"}}})
+assert(#execute_calls == 2)
+assert(execute_calls[2][3] == "rooms/gallery.gltf")
+assert(execute_calls[2][4] == "rooms/gallery_lightmapped.glb")
 local execute = execute_calls[1]
 assert(execute[1] == "/absolute/lightmap-bake")
 assert(execute[2] == "--generate-uv")

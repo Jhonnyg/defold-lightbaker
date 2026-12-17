@@ -8,8 +8,8 @@ assembled extension, follow the [installation steps](../README.md).
 Use a full Defold SDK for your computer. It must include Bob, protoc,
 protobuf, dmSDK headers and host dlib. Use a matching JDK (tested with
 JDK 25), CMake, a C++17 compiler and zlib development files. The scripts
-run in Bash. The initial configure downloads pinned versions of tinygltf,
-xatlas, Embree and, on supported hosts, Open Image Denoise (OIDN).
+run in Bash. The first build gets Defold’s modelc glTF parser, xatlas,
+Embree and, on supported hosts, Open Image Denoise (OIDN).
 There is no Python step in the baker.
 
 ```sh
@@ -20,6 +20,9 @@ export DYNAMO_HOME=/path/to/dynamo_home
 
 The first command rebuilds `lightbaker/plugins/share/pluginLightbakerExt.jar`.
 The second installs and tests the native baker in `lightbaker/plugins/bin/<platform>`.
+To use an existing Defold source checkout for the parser, set
+`DEFOLD_CGLTF_DIR` to its `engine/modelc/src/cgltf` directory. The default
+uses the pinned Defold source and checks its SHA-256 digest.
 Reopen the Defold project after replacing a plugin. Fetch the sample
 libraries in the editor or run `java -jar "$DYNAMO_HOME/share/java/bob.jar" resolve`
 from the repository root before testing the full pipeline.
@@ -34,6 +37,7 @@ platform. The full pipeline test uses the sample's cached libraries.
 ./utils/test_editor_plugin.sh "$DYNAMO_HOME"
 SKIP_BUILD=1 ./utils/test_first_cut.sh arm64-macos
 SKIP_BUILD=1 ./utils/test_pipeline_plugin.sh "$DYNAMO_HOME"
+./utils/test_uv_pipeline.sh lightbaker/plugins/bin/arm64-macos/lightmap-bake
 ./utils/test_surface_transfer.sh lightbaker/plugins/bin/arm64-macos/lightmap-bake
 ```
 
@@ -97,6 +101,21 @@ For lightmaps, include `/lightbaker/assets/lightmap_display.glsl` and
 default `lightmap_display_params.x` to 1. The controller switches it to
 0 after binding the compiled HDR atlas. Decode the editor PNG before
 applying the material color and display transform.
+
+## Where glTF is read
+
+Bob imports the collection models. The plugin reads their compiled
+`Rig.MeshSet` data and passes a bake scene to the host. The standalone
+UV and preview commands use the same cgltf parser as Bob’s modelc.
+They run without starting Java. The writer uses the SDK’s protobuf JSON
+utilities to preserve the scene and remaps vertex attributes through
+xatlas. External texture URIs stay relative to the output file.
+
+The UV tool accepts static, indexed triangles with float positions and
+dense, uncompressed attributes. Unwrap before compressing a mesh. Keep
+the output next to the original when it references external images.
+The UV pipeline test compares both example meshes through Bob, checks
+repeatable output and bakes the generated models in temporary collections.
 
 ## Bake individual files
 

@@ -3,6 +3,7 @@ local M = {}
 local LIGHTMAP_EXTENSION = ".lightmap"
 local PROBE_VOLUME_EXTENSION = ".probevolume"
 local GLB_EXTENSION = ".glb"
+local GLTF_EXTENSION = ".gltf"
 
 local function ends_with(value, suffix)
     return type(value) == "string"
@@ -62,16 +63,27 @@ local function selected_probe_volumes(selection)
     return paths
 end
 
-local function selected_glbs(selection)
+local function generated_glb_path(path)
+    return (path:gsub("%.[^.]+$", "_lightmapped.glb"))
+end
+
+local function selected_models(selection)
     local paths = {}
+    local outputs = {}
     for _, resource in ipairs(selection_items(selection)) do
         if not editor.can_get(resource, "path") then
             return nil
         end
         local path = editor.get(resource, "path")
-        if not ends_with(path, GLB_EXTENSION) then
+        if not ends_with(path, GLB_EXTENSION) and not ends_with(path, GLTF_EXTENSION) then
             return nil
         end
+        -- A .gltf and .glb with the same base name would overwrite each other.
+        local output = generated_glb_path(path)
+        if outputs[output] then
+            return nil
+        end
+        outputs[output] = true
         paths[#paths + 1] = bob_path(path)
     end
     if #paths == 0 then
@@ -98,10 +110,6 @@ local function host_executable()
     error(string.format(
         "Lightbaker: no host baker is packaged for %s. Run a build to extract plugins or install the missing host artifact.",
         editor.platform))
-end
-
-local function generated_glb_path(path)
-    return path:sub(1, #path - #GLB_EXTENSION) .. "_lightmapped.glb"
 end
 
 local function lightmap_output_path(path, suffix)
@@ -213,10 +221,10 @@ local GENERATE_LIGHTMAP_UVS = editor.command({
         }
     },
     active = function(opts)
-        return selected_glbs(opts.selection) ~= nil
+        return selected_models(opts.selection) ~= nil
     end,
     run = function(opts)
-        local paths = assert(selected_glbs(opts.selection))
+        local paths = assert(selected_models(opts.selection))
         local executable = host_executable()
         for _, input in ipairs(paths) do
             local output = generated_glb_path(input)

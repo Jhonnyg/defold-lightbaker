@@ -17,20 +17,27 @@
 
 #include "scene.h"
 
-namespace tinygltf { class Model; }
+struct cgltf_data;
 
 namespace lightbaker
 {
-    // Load geometry for both the UV tools and the scene importer, skipping
-    // image decoding. The caller retains the model and its buffers.
-    bool LoadGltfModel(const char* path, tinygltf::Model* model, Error* error);
+    // Own the parsed document, its source JSON and all resolved buffers together.
+    struct GltfDocument
+    {
+        cgltf_data* m_Data = 0;
 
-    // Load a static .gltf or .glb in world space. Pass false for probe-only
-    // geometry that has no lightmap UV set. Unsupported primitives fail the load.
-    bool LoadGltfScene(const char* path,
-                       Scene* scene,
-                       Error* error,
-                       bool require_lightmap_uv = true);
+        GltfDocument() = default;
+        GltfDocument(const GltfDocument&) = delete;
+        GltfDocument& operator=(const GltfDocument&) = delete;
+        ~GltfDocument();
+
+        // Load one glTF or GLB for the standalone commands. Collection bakes
+        // already receive Bob's compiled meshes through the pipeline plugin.
+        bool Load(const char* path, Error* error);
+    };
+
+    // Import the active scene in world space. Probe-only bakes may omit UV1.
+    bool LoadGltfScene(const char* path, Scene* scene, Error* error, bool require_lightmap_uv = true);
 }
 
 #endif

@@ -36,7 +36,7 @@ if [[ ! -x "${EXECUTABLE}" && ! ( "${PLATFORM}" == *-win32 && -f "${EXECUTABLE}"
     exit 2
 fi
 
-LICENSES=(Embree-LICENSE.txt tinygltf-LICENSE.txt xatlas-LICENSE.txt)
+LICENSES=(Embree-LICENSE.txt cgltf-LICENSE.txt xatlas-LICENSE.txt)
 if [[ "${PLATFORM}" != "arm64-linux" ]]; then
     LICENSES+=(OIDN-LICENSE.txt OIDN-third-party-programs.txt)
 fi

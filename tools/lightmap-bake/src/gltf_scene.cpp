@@ -12,187 +12,83 @@
 // CONDITIONS OF ANY KIND, either express or implied. See the License for the
 // specific language governing permissions and limitations under the License.
 
-#define TINYGLTF_IMPLEMENTATION
-#define STB_IMAGE_IMPLEMENTATION
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "tiny_gltf.h"
-
 #include "gltf_scene.h"
 
+#define CGLTF_IMPLEMENTATION
+#include <cgltf.h>
+
 #include <cfloat>
-#include <cstring>
-#include <functional>
-#include <limits>
+#include <dmsdk/dlib/array.h>
 
 namespace lightbaker
 {
-    namespace
+    GltfDocument::~GltfDocument()
     {
-        bool SkipImageData(tinygltf::Image*, int, std::string*, std::string*,
-                           int, int, const unsigned char*, int, void*)
-        {
-            return true;
-        }
-
+        cgltf_free(m_Data);
     }
 
-    bool LoadGltfModel(const char* path, tinygltf::Model* model, Error* error)
+    bool GltfDocument::Load(const char* path, Error* error)
     {
-        tinygltf::TinyGLTF loader;
-        loader.SetImageLoader(SkipImageData, nullptr);
-        // TinyGLTF requires std::string outputs for both messages.
-        std::string warnings;
-        std::string loader_error;
-        const bool binary = HasSuffix(path, ".glb");
-        const bool loaded = binary
-            ? loader.LoadBinaryFromFile(model, &loader_error, &warnings, path)
-            : loader.LoadASCIIFromFile(model, &loader_error, &warnings, path);
-        if (!loaded)
+        cgltf_free(m_Data);
+        m_Data = 0;
+        cgltf_options options = {};
+        cgltf_result result = cgltf_parse_file(&options, path, &m_Data);
+        if (result != cgltf_result_success)
         {
-            SetError(error, "failed to load glTF: %s (%s)", path, loader_error.c_str());
+            SetError(error, "Cannot parse glTF %s (cgltf error %d)", path, int(result));
             return false;
         }
-        if (!warnings.empty())
-            SetError(error, "%s", warnings.c_str());
+
+        // These views need Bob's decompression step. Never treat compressed
+        // data or a missing fallback buffer as raw vertex bytes.
+        for (size_t i = 0; i < m_Data->buffer_views_count; ++i)
+        {
+            const cgltf_buffer_view& view = m_Data->buffer_views[i];
+            if (view.has_meshopt_compression || !view.buffer ||
+                view.offset > view.buffer->size || view.size > view.buffer->size - view.offset)
+            {
+                SetError(error, "Expected an uncompressed, valid buffer view at index %zu", i);
+                return false;
+            }
+        }
+        for (size_t i = 0; i < m_Data->accessors_count; ++i)
+        {
+            const cgltf_accessor& a = m_Data->accessors[i];
+            size_t size = cgltf_calc_size(a.type, a.component_type);
+            size_t alignment = cgltf_component_size(a.component_type);
+            if (!size || !alignment || a.is_sparse || !a.buffer_view || !a.count || a.count > UINT32_MAX ||
+                a.stride < size || a.stride % alignment || a.offset % alignment || a.buffer_view->offset % alignment ||
+                a.offset > a.buffer_view->size || size > a.buffer_view->size - a.offset ||
+                a.count - 1 > (a.buffer_view->size - a.offset - size) / a.stride)
+            {
+                SetError(error, "Expected a dense, in-bounds glTF accessor at index %zu", i);
+                return false;
+            }
+        }
+        for (size_t i = 0; i < m_Data->meshes_count; ++i)
+        {
+            const cgltf_mesh& mesh = m_Data->meshes[i];
+            for (size_t j = 0; j < mesh.primitives_count; ++j)
+            {
+                const cgltf_primitive& p = mesh.primitives[j];
+                if (p.type != cgltf_primitive_type_triangles || p.has_draco_mesh_compression ||
+                    !p.indices || p.indices->count % 3 || p.targets_count)
+                {
+                    SetError(error, "Expected static, uncompressed indexed triangles in mesh %zu primitive %zu", i, j);
+                    return false;
+                }
+            }
+        }
+
+        result = cgltf_load_buffers(&options, m_Data, path);
+        if (result == cgltf_result_success)
+            result = cgltf_validate(m_Data);
+        if (result != cgltf_result_success)
+        {
+            SetError(error, "Cannot resolve or validate glTF buffers for %s (cgltf error %d)", path, int(result));
+            return false;
+        }
         return true;
-    }
-
-    namespace
-    {
-
-        size_t ComponentSize(int component_type)
-        {
-            switch (component_type)
-            {
-                case TINYGLTF_COMPONENT_TYPE_BYTE:
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: return 1;
-                case TINYGLTF_COMPONENT_TYPE_SHORT:
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: return 2;
-                case TINYGLTF_COMPONENT_TYPE_INT:
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
-                case TINYGLTF_COMPONENT_TYPE_FLOAT: return 4;
-                case TINYGLTF_COMPONENT_TYPE_DOUBLE: return 8;
-                default: return 0;
-            }
-        }
-
-        size_t ComponentCount(int type)
-        {
-            switch (type)
-            {
-                case TINYGLTF_TYPE_SCALAR: return 1;
-                case TINYGLTF_TYPE_VEC2: return 2;
-                case TINYGLTF_TYPE_VEC3: return 3;
-                case TINYGLTF_TYPE_VEC4:
-                case TINYGLTF_TYPE_MAT2: return 4;
-                case TINYGLTF_TYPE_MAT3: return 9;
-                case TINYGLTF_TYPE_MAT4: return 16;
-                default: return 0;
-            }
-        }
-
-        const unsigned char* AccessorElement(const tinygltf::Model& model,
-                                             const tinygltf::Accessor& accessor,
-                                             size_t index,
-                                             size_t* stride)
-        {
-            if (accessor.bufferView < 0 || static_cast<size_t>(accessor.bufferView) >= model.bufferViews.size())
-                return nullptr;
-            const tinygltf::BufferView& view = model.bufferViews[accessor.bufferView];
-            if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size())
-                return nullptr;
-            const size_t packed_stride = ComponentSize(accessor.componentType) * ComponentCount(accessor.type);
-            *stride = accessor.ByteStride(view);
-            if (*stride == 0)
-                *stride = packed_stride;
-            const size_t offset = view.byteOffset + accessor.byteOffset + index * *stride;
-            const tinygltf::Buffer& buffer = model.buffers[view.buffer];
-            if (offset + packed_stride > buffer.data.size())
-                return nullptr;
-            return buffer.data.data() + offset;
-        }
-
-        double ReadComponent(const unsigned char* data, int component_type, bool normalized)
-        {
-            switch (component_type)
-            {
-                case TINYGLTF_COMPONENT_TYPE_BYTE:
-                {
-                    int8_t value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return normalized ? std::max(-1.0, static_cast<double>(value) / 127.0) : value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
-                {
-                    uint8_t value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return normalized ? static_cast<double>(value) / 255.0 : value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_SHORT:
-                {
-                    int16_t value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return normalized ? std::max(-1.0, static_cast<double>(value) / 32767.0) : value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT:
-                {
-                    uint16_t value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return normalized ? static_cast<double>(value) / 65535.0 : value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
-                {
-                    uint32_t value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return normalized ? static_cast<double>(value) / 4294967295.0 : value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_FLOAT:
-                {
-                    float value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return value;
-                }
-                case TINYGLTF_COMPONENT_TYPE_DOUBLE:
-                {
-                    double value;
-                    std::memcpy(&value, data, sizeof(value));
-                    return value;
-                }
-                default: return 0.0;
-            }
-        }
-
-        bool ReadVector(const tinygltf::Model& model, int accessor_index, size_t index,
-                        size_t required_components, double* values)
-        {
-            if (accessor_index < 0 || static_cast<size_t>(accessor_index) >= model.accessors.size())
-                return false;
-            const tinygltf::Accessor& accessor = model.accessors[accessor_index];
-            if (index >= accessor.count || ComponentCount(accessor.type) < required_components || accessor.sparse.isSparse)
-                return false;
-            size_t stride = 0;
-            const unsigned char* data = AccessorElement(model, accessor, index, &stride);
-            (void)stride;
-            if (!data)
-                return false;
-            const size_t component_size = ComponentSize(accessor.componentType);
-            for (size_t component = 0; component < required_components; ++component)
-                values[component] = ReadComponent(data + component * component_size,
-                                                  accessor.componentType,
-                                                  accessor.normalized);
-            return true;
-        }
-
-        bool ReadIndex(const tinygltf::Model& model, int accessor_index, size_t index, uint32_t* value)
-        {
-            double number = 0.0;
-            if (!ReadVector(model, accessor_index, index, 1, &number) || number < 0.0 ||
-                number > static_cast<double>(std::numeric_limits<uint32_t>::max()))
-                return false;
-            *value = static_cast<uint32_t>(number);
-            return true;
-        }
-
     }
 
     Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -207,54 +103,6 @@ namespace lightbaker
                     result.m[column * 4 + row] += a.m[inner * 4 + row] * b.m[column * 4 + inner];
             }
         }
-        return result;
-    }
-
-    static Mat4 NodeTransform(const std::vector<double>& matrix,
-                              const std::vector<double>& translation,
-                              const std::vector<double>& rotation,
-                              const std::vector<double>& scale)
-    {
-        Mat4 result;
-        if (matrix.size() == 16)
-        {
-            for (size_t i = 0; i < 16; ++i)
-                result.m[i] = static_cast<float>(matrix[i]);
-            return result;
-        }
-        const float tx = translation.size() == 3 ? static_cast<float>(translation[0]) : 0.0f;
-        const float ty = translation.size() == 3 ? static_cast<float>(translation[1]) : 0.0f;
-        const float tz = translation.size() == 3 ? static_cast<float>(translation[2]) : 0.0f;
-        const float sx = scale.size() == 3 ? static_cast<float>(scale[0]) : 1.0f;
-        const float sy = scale.size() == 3 ? static_cast<float>(scale[1]) : 1.0f;
-        const float sz = scale.size() == 3 ? static_cast<float>(scale[2]) : 1.0f;
-        float qx = 0.0f, qy = 0.0f, qz = 0.0f, qw = 1.0f;
-        if (rotation.size() == 4)
-        {
-            qx = static_cast<float>(rotation[0]);
-            qy = static_cast<float>(rotation[1]);
-            qz = static_cast<float>(rotation[2]);
-            qw = static_cast<float>(rotation[3]);
-        }
-        const float xx = qx * qx, yy = qy * qy, zz = qz * qz;
-        const float xy = qx * qy, xz = qx * qz, yz = qy * qz;
-        const float wx = qw * qx, wy = qw * qy, wz = qw * qz;
-        result.m[0] = (1.0f - 2.0f * (yy + zz)) * sx;
-        result.m[1] = (2.0f * (xy + wz)) * sx;
-        result.m[2] = (2.0f * (xz - wy)) * sx;
-        result.m[3] = 0.0f;
-        result.m[4] = (2.0f * (xy - wz)) * sy;
-        result.m[5] = (1.0f - 2.0f * (xx + zz)) * sy;
-        result.m[6] = (2.0f * (yz + wx)) * sy;
-        result.m[7] = 0.0f;
-        result.m[8] = (2.0f * (xz + wy)) * sz;
-        result.m[9] = (2.0f * (yz - wx)) * sz;
-        result.m[10] = (1.0f - 2.0f * (xx + yy)) * sz;
-        result.m[11] = 0.0f;
-        result.m[12] = tx;
-        result.m[13] = ty;
-        result.m[14] = tz;
-        result.m[15] = 1.0f;
         return result;
     }
 
@@ -281,174 +129,132 @@ namespace lightbaker
         return Normalize((r0 * normal.x + r1 * normal.y + r2 * normal.z) / determinant);
     }
 
-    bool LoadGltfScene(const char* path,
-                       Scene* scene,
-                       Error* error,
-                       bool require_lightmap_uv)
+    static bool AddMesh(const cgltf_data* data, const cgltf_mesh& mesh, const Mat4& world,
+                        bool require_uv, Scene* scene, Error* error)
     {
-        tinygltf::Model model;
-        if (!LoadGltfModel(path, &model, error))
+        for (size_t i = 0; i < mesh.primitives_count; ++i)
+        {
+            const cgltf_primitive& primitive = mesh.primitives[i];
+            const cgltf_accessor* positions = cgltf_find_accessor(&primitive, cgltf_attribute_type_position, 0);
+            const cgltf_accessor* normals = cgltf_find_accessor(&primitive, cgltf_attribute_type_normal, 0);
+            const cgltf_accessor* uv = cgltf_find_accessor(&primitive, cgltf_attribute_type_texcoord, 1);
+            if (!positions || positions->type != cgltf_type_vec3 || (normals && normals->type != cgltf_type_vec3) ||
+                (require_uv && !uv) || (uv && uv->type != cgltf_type_vec2))
+            {
+                SetError(error, "Invalid POSITION, NORMAL or TEXCOORD_1 in mesh %zu primitive %zu",
+                         cgltf_mesh_index(data, &mesh), i);
+                return false;
+            }
+
+            for (size_t j = 0; j < primitive.indices->count; j += 3)
+            {
+                Triangle triangle;
+                triangle.material = primitive.material ? (uint32_t)cgltf_material_index(data, primitive.material) : 0;
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    size_t index = cgltf_accessor_read_index(primitive.indices, j + k);
+                    float p[3], n[3], st[2];
+                    if (index >= positions->count || !cgltf_accessor_read_float(positions, index, p, 3) ||
+                        (normals && !cgltf_accessor_read_float(normals, index, n, 3)) ||
+                        (uv && !cgltf_accessor_read_float(uv, index, st, 2)))
+                    {
+                        SetError(error, "Cannot read vertex %zu in primitive %zu", index, i);
+                        return false;
+                    }
+                    Vec3 point = TransformPoint(world, {p[0], p[1], p[2]});
+                    triangle.position[k] = point;
+                    if (uv)
+                        triangle.lightmap_uv[k] = {st[0], st[1]};
+                    if (normals)
+                        triangle.normal[k] = TransformNormal(world, {n[0], n[1], n[2]});
+                    Vec3& low = scene->bounds_min;
+                    Vec3& high = scene->bounds_max;
+                    low = {std::min(low.x, point.x), std::min(low.y, point.y), std::min(low.z, point.z)};
+                    high = {std::max(high.x, point.x), std::max(high.y, point.y), std::max(high.z, point.z)};
+                }
+                if (!normals)
+                {
+                    Vec3 face = Normalize(Cross(triangle.position[1] - triangle.position[0],
+                                                triangle.position[2] - triangle.position[0]));
+                    triangle.normal[0] = triangle.normal[1] = triangle.normal[2] = face;
+                }
+                scene->triangles.push_back(triangle);
+            }
+        }
+        return true;
+    }
+
+    bool LoadGltfScene(const char* path, Scene* scene, Error* error, bool require_lightmap_uv)
+    {
+        GltfDocument document;
+        if (!document.Load(path, error))
             return false;
+
+        const cgltf_data* data = document.m_Data;
+        if (!data->scenes_count || data->nodes_count > UINT32_MAX)
+        {
+            SetError(error, "Expected a glTF scene with a valid node count");
+            return false;
+        }
+
         scene->triangles.clear();
         scene->materials.clear();
         scene->textures.clear();
-        for (const tinygltf::Material& input : model.materials)
+        scene->bounds_min = {FLT_MAX, FLT_MAX, FLT_MAX};
+        scene->bounds_max = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (size_t i = 0; i < data->materials_count; ++i)
         {
+            const cgltf_material& input = data->materials[i];
+            const float* color = input.pbr_metallic_roughness.base_color_factor;
             Material material;
-            const std::vector<double>& color = input.pbrMetallicRoughness.baseColorFactor;
-            if (color.size() >= 3)
-                material.base_color = {
-                    static_cast<float>(color[0]),
-                    static_cast<float>(color[1]),
-                    static_cast<float>(color[2]),
-                    color.size() >= 4 ? static_cast<float>(color[3]) : 1.0f
-                };
-            if (input.emissiveFactor.size() >= 3)
-                material.emissive = {static_cast<float>(input.emissiveFactor[0]), static_cast<float>(input.emissiveFactor[1]), static_cast<float>(input.emissiveFactor[2])};
-            material.double_sided = input.doubleSided;
+            material.base_color = {color[0], color[1], color[2], color[3]};
+            material.emissive = {input.emissive_factor[0], input.emissive_factor[1], input.emissive_factor[2]};
+            material.double_sided = input.double_sided;
             scene->materials.push_back(material);
         }
         if (scene->materials.empty())
             scene->materials.push_back(Material{});
 
-        Vec3 bounds_min = {FLT_MAX, FLT_MAX, FLT_MAX};
-        Vec3 bounds_max = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
-        const int scene_index = model.defaultScene >= 0 ? model.defaultScene : (model.scenes.empty() ? -1 : 0);
-        if (scene_index < 0)
+        const cgltf_scene* active = data->scene ? data->scene : data->scenes;
+        dmArray<const cgltf_node*> pending;
+        if (active->nodes_count > data->nodes_count)
         {
-            SetError(error, "glTF has no scene");
+            SetError(error, "Invalid glTF root nodes");
             return false;
         }
-
-        std::function<bool(int, const Mat4&)> visit;
-        visit = [&](int node_index, const Mat4& parent) -> bool {
-            if (node_index < 0 || static_cast<size_t>(node_index) >= model.nodes.size())
-            {
-                SetError(error, "node index out of range");
-                return false;
-            }
-            const tinygltf::Node& node = model.nodes[node_index];
-            if (node.skin >= 0)
-            {
-                SetError(error, "only static meshes can be baked. Exclude the skinned node: %s", node.name.c_str());
-                return false;
-            }
-            const Mat4 world = Multiply(parent, NodeTransform(node.matrix, node.translation, node.rotation, node.scale));
-            if (node.mesh >= 0)
-            {
-                if (static_cast<size_t>(node.mesh) >= model.meshes.size())
-                {
-                    SetError(error, "mesh index out of range");
-                    return false;
-                }
-                const tinygltf::Mesh& mesh = model.meshes[node.mesh];
-                for (size_t primitive_index = 0; primitive_index < mesh.primitives.size(); ++primitive_index)
-                {
-                    const tinygltf::Primitive& primitive = mesh.primitives[primitive_index];
-                    if (primitive.mode != TINYGLTF_MODE_TRIANGLES && primitive.mode != -1)
-                    {
-                        SetError(error, "non-triangle primitive is unsupported: %s/mesh_%d/primitive_%zu", node.name.c_str(), node.mesh, primitive_index);
-                        return false;
-                    }
-                    const auto position_it = primitive.attributes.find("POSITION");
-                    const auto uv_it = primitive.attributes.find("TEXCOORD_1");
-                    const auto normal_it = primitive.attributes.find("NORMAL");
-                    if (position_it == primitive.attributes.end() ||
-                        (require_lightmap_uv && uv_it == primitive.attributes.end()))
-                    {
-                        SetError(error, "primitive is missing %s: %s/mesh_%d/primitive_%zu",
-                                 require_lightmap_uv ? "POSITION or TEXCOORD_1" : "POSITION",
-                                 node.name.c_str(), node.mesh, primitive_index);
-                        return false;
-                    }
-                    if (primitive.indices < 0 || static_cast<size_t>(primitive.indices) >= model.accessors.size())
-                    {
-                        SetError(error, "non-indexed primitive is unsupported: %s/mesh_%d/primitive_%zu", node.name.c_str(), node.mesh, primitive_index);
-                        return false;
-                    }
-                    const tinygltf::Accessor& index_accessor = model.accessors[primitive.indices];
-                    if (index_accessor.count % 3 != 0)
-                    {
-                        SetError(error, "triangle index count is not divisible by three");
-                        return false;
-                    }
-                    for (size_t index = 0; index < index_accessor.count; index += 3)
-                    {
-                        Triangle triangle;
-                        triangle.material = primitive.material >= 0 && static_cast<size_t>(primitive.material) < scene->materials.size()
-                            ? static_cast<uint32_t>(primitive.material) : 0;
-                        const bool has_normals = normal_it != primitive.attributes.end();
-                        for (size_t corner = 0; corner < 3; ++corner)
-                        {
-                            uint32_t vertex_index = 0;
-                            double position[3] = {};
-                            double uv[2] = {};
-                            double normal[3] = {};
-                            if (!ReadIndex(model, primitive.indices, index + corner, &vertex_index) ||
-                                !ReadVector(model, position_it->second, vertex_index, 3, position) ||
-                                (uv_it != primitive.attributes.end() &&
-                                 !ReadVector(model, uv_it->second, vertex_index, 2, uv)) ||
-                                (has_normals && !ReadVector(model, normal_it->second, vertex_index, 3, normal)))
-                            {
-                                SetError(error, "invalid accessor data in mesh %d primitive %zu", node.mesh, primitive_index);
-                                return false;
-                            }
-                            triangle.position[corner] = TransformPoint(world, {
-                                static_cast<float>(position[0]),
-                                static_cast<float>(position[1]),
-                                static_cast<float>(position[2])
-                            });
-                            if (uv_it != primitive.attributes.end())
-                            {
-                                triangle.lightmap_uv[corner] = {
-                                    static_cast<float>(uv[0]), static_cast<float>(uv[1])};
-                            }
-                            if (has_normals)
-                            {
-                                triangle.normal[corner] = TransformNormal(world, {
-                                    static_cast<float>(normal[0]),
-                                    static_cast<float>(normal[1]),
-                                    static_cast<float>(normal[2])
-                                });
-                            }
-                            bounds_min.x = std::min(bounds_min.x, triangle.position[corner].x);
-                            bounds_min.y = std::min(bounds_min.y, triangle.position[corner].y);
-                            bounds_min.z = std::min(bounds_min.z, triangle.position[corner].z);
-                            bounds_max.x = std::max(bounds_max.x, triangle.position[corner].x);
-                            bounds_max.y = std::max(bounds_max.y, triangle.position[corner].y);
-                            bounds_max.z = std::max(bounds_max.z, triangle.position[corner].z);
-                        }
-                        if (!has_normals)
-                        {
-                            const Vec3 face_normal = Normalize(Cross(triangle.position[1] - triangle.position[0],
-                                                                    triangle.position[2] - triangle.position[0]));
-                            triangle.normal[0] = triangle.normal[1] = triangle.normal[2] = face_normal;
-                        }
-                        scene->triangles.push_back(triangle);
-                    }
-                }
-            }
-            for (int child : node.children)
-            {
-                if (!visit(child, world))
-                    return false;
-            }
-            return true;
-        };
-
-        const Mat4 identity;
-        for (int root_node : model.scenes[scene_index].nodes)
+        pending.SetCapacity((uint32_t)data->nodes_count);
+        // Keep source order so triangle IDs and seeded bakes remain stable.
+        for (size_t i = active->nodes_count; i; --i)
+            pending.Push(active->nodes[i - 1]);
+        while (!pending.Empty())
         {
-            if (!visit(root_node, identity))
+            const cgltf_node* node = pending.Back();
+            pending.Pop();
+            if (node->skin)
+            {
+                SetError(error, "Exclude skinned nodes from static bakes");
                 return false;
+            }
+            if (node->mesh)
+            {
+                Mat4 world;
+                cgltf_node_transform_world(node, world.m);
+                if (!AddMesh(data, *node->mesh, world, require_lightmap_uv, scene, error))
+                    return false;
+            }
+            if (node->children_count > pending.Capacity() - pending.Size())
+            {
+                SetError(error, "Invalid glTF node hierarchy");
+                return false;
+            }
+            for (size_t i = node->children_count; i; --i)
+                pending.Push(node->children[i - 1]);
         }
         if (scene->triangles.empty())
         {
             SetError(error, "glTF scene contains no bakeable triangles");
             return false;
         }
-        scene->bounds_min = bounds_min;
-        scene->bounds_max = bounds_max;
         return true;
     }
 }
