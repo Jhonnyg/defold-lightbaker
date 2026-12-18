@@ -345,8 +345,19 @@ public final class LightmapPluginVerifier {
         IResource collection = project.getResource(path + ".collection");
         require(collection.exists(), "Missing collection: " + path);
         String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
-        require(collectionText.contains("probe_volume_receiver.script")
-                        && collectionText.contains(name + ".probevolumec")
+        // Cornell places its receiver in the collection. Gallery spawns one per ball.
+        String receiverText = collectionText;
+        if ("gallery".equals(name)) {
+            String factory = new String(project.getResource("examples/gallery/ball.factory").getContent(),
+                    StandardCharsets.UTF_8);
+            require(collectionText.contains("/examples/gallery/ball.factory")
+                            && factory.contains("/examples/gallery/ball.go"),
+                    "Gallery does not spawn the ball prototype");
+            receiverText = new String(project.getResource("examples/gallery/ball.go").getContent(),
+                    StandardCharsets.UTF_8);
+        }
+        require(receiverText.contains("probe_volume_receiver.script")
+                        && receiverText.contains(name + ".probevolumec")
                         && collectionText.contains(
                                 "component: \\\"/" + path + ".lightmap\\\"")
                         && collectionText.contains(
@@ -584,8 +595,7 @@ public final class LightmapPluginVerifier {
                         && containsPathEnding(inputs, "examples/cornell/cornell.model")
                         && containsPathEnding(inputs, "examples/cornell/cornell.meshsetc")
                         && containsPathEnding(
-                                inputs, "lightbaker/assets/lightmapped.materialc")
-                        && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
+                                inputs, "lightbaker/assets/lightmapped.materialc"),
                 "Probe volume task dependencies are incomplete: " + inputs);
         require(!containsPathEnding(inputs, "lightmap_neutral.texturec")
                         && !containsPathEnding(inputs, "lightmap_neutral.png"),
@@ -693,6 +703,62 @@ public final class LightmapPluginVerifier {
                 .invoke(null, project, source, descriptor, discovery, task);
     }
 
+    private static Object assembleScene(
+            Project project, ClassLoader pluginLoader, IResource source, List<?> models)
+            throws Exception {
+        Object descriptor = parseLightmap(pluginLoader, source);
+        Object discovery = discover(project, pluginLoader, source.getPath()).get(0);
+        Class<?> assemblerClass = Class.forName(
+                "com.defold.extension.pipeline.BakeSceneAssembler",
+                true,
+                pluginLoader);
+        Object assembled = assemblerClass
+                .getMethod(
+                        "assemble",
+                        Project.class,
+                        IResource.class,
+                        descriptor.getClass(),
+                        discovery.getClass(),
+                        List.class)
+                .invoke(null, project, source, descriptor, discovery, models);
+        return assembled.getClass().getMethod("getScene").invoke(assembled);
+    }
+
+    private static Task galleryTask(Project project, IResource source) throws Exception {
+        Builder builder = project.getBuilderFromExtension(source).getDeclaredConstructor().newInstance();
+        builder.setProject(project);
+        Task task = builder.create(source);
+        require(containsPathEnding(resourcePaths(task.getInputs()), "examples/gallery/orbit.png"),
+                source.getPath() + " must track the painting texture");
+        return task;
+    }
+
+    private static void verifyGalleryTextures(Project project, ClassLoader pluginLoader)
+            throws Exception {
+        galleryTask(project, project.getResource("examples/gallery/gallery.probevolume"));
+        IResource source = project.getResource("examples/gallery/gallery.lightmap");
+        Task lightmap = galleryTask(project, source);
+        // Both scenes share the lightmapped material already compiled for Cornell.
+        buildMeshSetDependencies(project, lightmap);
+        List<?> models = extractModels(project, pluginLoader, source, lightmap);
+        Object orbit = invokeList(models.get(0), "getMaterials").get(0);
+        require(invokeString(orbit, "getSlot").equals("Orbit")
+                        && invokeInt(orbit, "getSourceBaseColorTextureIndex") == 0,
+                "Gallery painting lost its glTF base-color texture index");
+        Object scene = assembleScene(project, pluginLoader, source, models);
+        Object painting = invokeList(scene, "getMaterialsList").get(0);
+        require((Boolean) painting.getClass().getMethod("hasBaseColorBinding").invoke(painting),
+                "Gallery painting image was not bound to the bake material");
+        Object binding = painting.getClass().getMethod("getBaseColorBinding").invoke(painting);
+        require(binding.getClass().getMethod("getWrapU").invoke(binding).toString().contains("REPEAT"),
+                "Gallery painting did not inherit the Defold material sampler settings");
+        Object texture = invokeList(scene, "getTexturesList").get(0);
+        ByteString pixels = (ByteString) texture.getClass().getMethod("getPixels").invoke(texture);
+        require(!pixels.isEmpty() && invokeInt(texture, "getWidth") == 512
+                        && invokeString(texture, "getResourcePath").endsWith("examples/gallery/orbit.png"),
+                "Gallery painting was not decoded from its Defold model assignment");
+    }
+
     private static void verifyModelExtraction(
             Project project,
             ClassLoader pluginLoader,
@@ -710,22 +776,7 @@ public final class LightmapPluginVerifier {
         Object meshSet = model.getClass().getMethod("getMeshSet").invoke(model);
         require(((Integer) meshSet.getClass().getMethod("getModelsCount").invoke(meshSet)) > 0,
                 "Compiled MeshSet contains no models");
-        Object descriptor = parseLightmap(pluginLoader, source);
-        Object discovery = discover(project, pluginLoader, source.getPath()).get(0);
-        Class<?> assemblerClass = Class.forName(
-                "com.defold.extension.pipeline.BakeSceneAssembler",
-                true,
-                pluginLoader);
-        Object assembled = assemblerClass
-                .getMethod(
-                        "assemble",
-                        Project.class,
-                        IResource.class,
-                        descriptor.getClass(),
-                        discovery.getClass(),
-                        List.class)
-                .invoke(null, project, source, descriptor, discovery, models);
-        Object bakeScene = assembled.getClass().getMethod("getScene").invoke(assembled);
+        Object bakeScene = assembleScene(project, pluginLoader, source, models);
         List<?> bakeLights = (List<?>) bakeScene.getClass()
                 .getMethod("getLightsList")
                 .invoke(bakeScene);
@@ -733,30 +784,8 @@ public final class LightmapPluginVerifier {
                         "/ambient_light#light", "/point_light#light")),
                 "Bake scene must contain only the collection's engine light components: "
                         + componentPaths(bakeLights));
-        List<?> bakeTextures = (List<?>) bakeScene.getClass()
-                .getMethod("getTexturesList")
-                .invoke(bakeScene);
-        require(bakeTextures.size() == 1,
-                "Expected the textured sphere's model-component texture only");
-        Object extractedTexture = bakeTextures.get(0);
-        ByteString extractedPixels = (ByteString) extractedTexture.getClass()
-                .getMethod("getPixels").invoke(extractedTexture);
-        require(!extractedPixels.isEmpty()
-                        && ((Integer) extractedTexture.getClass().getMethod("getWidth")
-                                .invoke(extractedTexture)) == 256
-                        && ((String) extractedTexture.getClass().getMethod("getResourcePath")
-                                .invoke(extractedTexture)).endsWith("logo/logo_256.png"),
-                "Textured sphere image was not decoded from its Defold model assignment");
-        Object texturedSphereMaterial = ((List<?>) bakeScene.getClass()
-                .getMethod("getMaterialsList").invoke(bakeScene)).get(3);
-        require((Boolean) texturedSphereMaterial.getClass()
-                        .getMethod("hasBaseColorBinding").invoke(texturedSphereMaterial),
-                "Textured sphere image was not bound to the bake material");
-        Object sphereBinding = texturedSphereMaterial.getClass()
-                .getMethod("getBaseColorBinding").invoke(texturedSphereMaterial);
-        require(sphereBinding.getClass().getMethod("getWrapU").invoke(sphereBinding)
-                        .toString().contains("REPEAT"),
-                "Textured sphere did not inherit its Defold material sampler settings");
+        require(invokeList(bakeScene, "getTexturesList").isEmpty(),
+                "The Cornell room and sphere should use solid base colors");
         Object bakeMesh = ((List<?>) bakeScene.getClass()
                 .getMethod("getMeshesList")
                 .invoke(bakeScene)).get(0);
@@ -778,23 +807,18 @@ public final class LightmapPluginVerifier {
                         && Math.abs(bakedUv.get(1) - (1.0f - compiledV)) < 0.0001f,
                 "Bake UVs did not restore Defold's source-image V convention");
         List<?> materials = invokeList(model, "getMaterials");
-        require(materials.size() == 4,
-                "Expected white, red, green, and textured fixture materials");
+        require(materials.size() == 3,
+                "Expected the Cornell sphere and box to share the white material");
         List<String> expectedSlots = Arrays.asList(
-                "FixtureMaterial", "RedWall", "GreenWall", "TexturedSphere");
+                "FixtureMaterial", "RedWall", "GreenWall");
         List<List<Float>> expectedColors = Arrays.asList(
                 Arrays.asList(0.8f, 0.8f, 0.8f, 1.0f),
                 Arrays.asList(0.63f, 0.065f, 0.05f, 1.0f),
-                Arrays.asList(0.14f, 0.45f, 0.091f, 1.0f),
-                Arrays.asList(1.0f, 1.0f, 1.0f, 1.0f));
+                Arrays.asList(0.14f, 0.45f, 0.091f, 1.0f));
         for (int materialIndex = 0; materialIndex < materials.size(); materialIndex++) {
             Object material = materials.get(materialIndex);
             require(expectedSlots.get(materialIndex).equals(invokeString(material, "getSlot")),
                     "Imported Cornell material slot was not retained");
-            if (expectedSlots.get(materialIndex).equals("TexturedSphere")) {
-                require(invokeInt(material, "getSourceBaseColorTextureIndex") == 0,
-                        "Cornell sphere lost its glTF base-color texture index");
-            }
             Object bakeMaterial = material.getClass()
                     .getMethod("getBakeMaterial")
                     .invoke(material);
@@ -1122,10 +1146,7 @@ public final class LightmapPluginVerifier {
                                     taskInputs,
                                     "lightbaker/assets/lightmapped.materialc")
                             && !containsPathEnding(taskInputs, "lightmap_neutral.texturec")
-                            && !containsPathEnding(taskInputs, "lightmap_neutral.png")
-                            && containsPathEnding(
-                                    taskInputs,
-                                    "builtins/assets/images/logo/logo_256.png"),
+                            && !containsPathEnding(taskInputs, "lightmap_neutral.png"),
                     "Lightmap task dependencies are incomplete: " + taskInputs);
 
             buildMeshSetDependencies(project, task);
@@ -1201,6 +1222,7 @@ public final class LightmapPluginVerifier {
 
             verifyDiscovery(project, pluginLoader);
             verifyComponentTextureSelection(pluginLoader);
+            verifyGalleryTextures(project, pluginLoader);
             verifyController(project);
             verifyInstancedLightmapMaterial(project);
             verifySettingsValidation(builderClass, source);

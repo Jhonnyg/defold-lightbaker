@@ -15,6 +15,7 @@
 (ns verify-surface-gi
   (:require [clojure.test :refer [deftest is use-fixtures]]
             [dynamo.graph :as g]
+            [editor.fs :as fs]
             [editor.handler :as handler]
             [editor.outline-view :as outline-view]
             [editor.resource :as resource]
@@ -26,6 +27,19 @@
 
 (def ^:private project-directory
   (-> (File. ^String *file*) .getCanonicalFile .getParentFile .getParentFile .getParent))
+
+;; Stage the legacy descriptor only for this test. The playable Lightbaker
+;; project uses lightmaps and probes and has no Surface GI configuration.
+(defn- make-test-project! []
+  (let [directory (fs/create-temp-directory! "surface-gi")]
+    (doseq [path ["game.project" "examples" "input" "lightbaker" ".internal/lib"]
+            :let [source (File. project-directory path)]
+            :when (.exists source)]
+      (fs/copy! source (File. directory ^String path)))
+    (fs/copy-file!
+      (File. project-directory "utils/testdata/schema/cornell.surfacegi.textproto")
+      (File. directory "examples/cornell/cornell.surfacegi"))
+    (.getPath directory)))
 
 (defn- selection-options [contexts]
   (when-let [menu (handler/active :surface-gi/configure contexts)]
@@ -45,7 +59,7 @@
 ;; Check edits through the menu handlers. A selection containing
 ;; both a game object and its component must produce one rule and one undo step.
 (deftest collection-selection
-  (let [workspace (test-util/setup-workspace! project-directory)
+  (let [workspace (test-util/setup-workspace! (make-test-project!))
         project (test-util/setup-project! workspace)
 
         collection

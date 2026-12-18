@@ -73,7 +73,7 @@ check_example() {
     done
 }
 
-check_example cornell 128 246
+check_example cornell 128 3990
 check_example gallery 512 3332
 
 # Exercise an embedded buffer in text glTF and GLB as input to the UV command.

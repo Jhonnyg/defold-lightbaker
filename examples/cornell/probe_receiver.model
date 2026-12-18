@@ -3,8 +3,4 @@ name: "probe_receiver"
 materials {
   name: "default"
   material: "/lightbaker/assets/probe_lit.material"
-  textures {
-    sampler: "PbrMetallicRoughness_baseColorTexture"
-    texture: "/builtins/assets/images/logo/logo_blue_256.png"
-  }
 }

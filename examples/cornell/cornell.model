@@ -24,15 +24,3 @@ materials {
     texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }
-materials {
-  name: "TexturedSphere"
-  material: "/lightbaker/assets/lightmapped.material"
-  textures {
-    sampler: "lightmap"
-    texture: "/lightbaker/assets/lightmap_neutral.png"
-  }
-  textures {
-    sampler: "PbrMetallicRoughness_baseColorTexture"
-    texture: "/builtins/assets/images/logo/logo_256.png"
-  }
-}

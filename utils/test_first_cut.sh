@@ -46,7 +46,7 @@ if [[ "${PLATFORM}" == "arm64-linux" ]]; then
 else
     echo "${SELF_TEST_OUTPUT}" | grep -F '"denoiser":"oidn-rtlightmap"' >/dev/null
 fi
-"${TOOL}" --inspect-glb "${FIXTURE}" | grep -F '"triangles":246' >/dev/null
+"${TOOL}" --inspect-glb "${FIXTURE}" | grep -F '"triangles":3990' >/dev/null
 "${TOOL}" --generate-uv "${FIXTURE}" "${GENERATED}" --resolution 128 --padding 4
 "${TOOL}" --validate-uv "${GENERATED}" --resolution 128 | grep -F '"status":"ok"' >/dev/null
 

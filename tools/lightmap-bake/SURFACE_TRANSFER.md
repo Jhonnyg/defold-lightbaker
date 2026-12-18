@@ -24,10 +24,11 @@ Surface GI** to refresh the data. A normal build skips both operations.
 
 ### Configure a selection
 
-Try this in [the Cornell room](../../examples/cornell/cornell.collection).
-Right-click `point_light` and choose **Surface GI → Bake into B**. Preview
-[cornell.surfacegi](../../examples/cornell/cornell.surfacegi) to check that
-the light moved from **Warm lamp** to **B**. Undo restores the previous group.
+The DRP repository includes a standalone Cornell project in
+`examples/cornell` on the `feature-global-illumination` branch. In that
+project, right-click `point_light` and choose **Surface GI → Bake into B**.
+Preview `cornell/cornell.surfacegi` to check that the light moved from
+**Warm lamp** to **B**. Undo restores the previous group.
 
 | Selection | What the menu changes |
 | --- | --- |
@@ -48,7 +49,7 @@ without inadvertently changing other instances.
 
 ### Read the preview
 
-For the Cornell scene, look for `/fixture#model` under **Bake** and
+For the DRP Cornell scene, look for `/fixture#model` under **Bake** and
 `/point_light#light` in **Warm lamp**. **Skip** explains which models fell
 outside the include list or matched an exclusion. Exclusions take priority.
 **Live (no rule)** means the light stays in the game and contributes no
@@ -79,12 +80,14 @@ own render script are only active when using that renderer.
 
 ## Command line and CI
 
-Run the preview from the Lightbaker checkout after fetching libraries.
-This uses the local plugin and requires no native baker.
+Run these commands from your game project after fetching libraries.
+Set `LIGHTBAKER` to a Lightbaker checkout with the matching plugin built.
+Replace `/main/room.surfacegi` with your own setup path. The preview
+requires no native baker.
 
 ```sh
-java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    com.defold.extension.pipeline.SurfaceGIBake --inspect . /examples/cornell/cornell.surfacegi
+java -cp "$DYNAMO_HOME/share/java/bob.jar:$LIGHTBAKER/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    com.defold.extension.pipeline.SurfaceGIBake --inspect . /main/room.surfacegi
 ```
 
 Use `--enable` and `--restore` for the corresponding editor commands.
@@ -94,7 +97,7 @@ To keep project settings under manual control, set only `gi_source` inside
 settings file. Check the bake and apply the overlay when building.
 
 ```sh
-java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
+java -cp "$DYNAMO_HOME/share/java/bob.jar:$LIGHTBAKER/lightbaker/plugins/share/pluginLightbakerExt.jar" \
     com.defold.extension.pipeline.SurfaceGIBake --check . /main/room.surfacegi
 java -jar "$DYNAMO_HOME/share/java/bob.jar" --settings main/room_gi/drp.settings build
 ```
@@ -139,8 +142,8 @@ With manual setup these settings only affect the bake. DRP can inject bounce fro
 For CI, invoke the same local bake from the project root. It uses cached dependencies and does not request an engine build. On Windows use `;` between classpath entries.
 
 ```sh
-java -cp "$DYNAMO_HOME/share/java/bob.jar:lightbaker/plugins/share/pluginLightbakerExt.jar" \
-    com.defold.extension.pipeline.SurfaceGIBake . /examples/cornell/cornell.surfacegi
+java -cp "$DYNAMO_HOME/share/java/bob.jar:$LIGHTBAKER/lightbaker/plugins/share/pluginLightbakerExt.jar" \
+    com.defold.extension.pipeline.SurfaceGIBake . /main/room.surfacegi
 ```
 
 ## Export a transfer scene separately
