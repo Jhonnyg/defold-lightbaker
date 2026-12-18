@@ -54,7 +54,7 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
     private static final int RUNTIME_FORMAT_VERSION = 2;
     // Bob does not include extension builder bytecode in task signatures.
     // Bump this whenever bake-scene assembly or output semantics change.
-    private static final String PIPELINE_REVISION = "12-indirect-art-controls";
+    private static final String PIPELINE_REVISION = "13-json-path-escaping";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {

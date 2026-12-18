@@ -13,6 +13,7 @@
 // specific language governing permissions and limitations under the License.
 
 #include "probe_diagnostics.h"
+#include "json_string.h"
 
 #include <fstream>
 #include <iomanip>
@@ -33,36 +34,6 @@ namespace lightbaker
                 case ProbeValidity::Relocated: return "relocated";
                 case ProbeValidity::Repaired: return "repaired";
                 default: return "unknown";
-            }
-        }
-
-        void WriteEscaped(std::ostream& escaped, const char* value)
-        {
-            while (*value)
-            {
-                unsigned char character = *value++;
-                switch (character)
-                {
-                    case '\\': escaped << "\\\\"; break;
-                    case '"': escaped << "\\\""; break;
-                    case '\b': escaped << "\\b"; break;
-                    case '\f': escaped << "\\f"; break;
-                    case '\n': escaped << "\\n"; break;
-                    case '\r': escaped << "\\r"; break;
-                    case '\t': escaped << "\\t"; break;
-                    default:
-                        if (character < 0x20)
-                        {
-                            escaped << "\\u" << std::hex << std::setw(4)
-                                    << std::setfill('0') << static_cast<uint32_t>(character)
-                                    << std::dec << std::setfill(' ');
-                        }
-                        else
-                        {
-                            escaped << static_cast<char>(character);
-                        }
-                        break;
-                }
             }
         }
 
@@ -94,9 +65,7 @@ namespace lightbaker
                     ? "real_l2_color_major_l00_l1x_l1y_l1z_l2xy_l2yz_l2zz_l2xz_l2xx_minus_yy"
                     : "real_l1_color_major_l00_l1x_l1y_l1z")
                << "\",\n"
-               << "  \"source_collection\": \"";
-        WriteEscaped(stream, source_collection);
-        stream << "\",\n"
+               << "  \"source_collection\": " << JsonString{source_collection} << ",\n"
                << "  \"grid\": [" << options.count_x << ',' << options.count_y
                << ',' << options.count_z << "],\n"
                << "  \"bounds_min\": ";

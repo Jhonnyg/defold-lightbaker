@@ -19,6 +19,7 @@
 #endif
 #include "denoiser.h"
 #include "gltf_scene.h"
+#include "json_string.h"
 #include "proto_scene.h"
 #include "probe_diagnostics.h"
 #include "probe_sh.h"
@@ -36,6 +37,8 @@
 
 namespace
 {
+    using lightbaker::JsonString;
+
     const char* const TOOL_NAME = "lightmap-bake";
     const float DEGREES_TO_RADIANS = 0.01745329251994329577f;
 
@@ -211,8 +214,8 @@ namespace
             std::cerr << error << "\n";
             return 1;
         }
-        std::cout << "{\"status\":\"ok\",\"output\":\"" << argv[3]
-                  << "\",\"resolution\":" << resolution << ",\"padding\":" << padding << "}\n";
+        std::cout << "{\"status\":\"ok\",\"output\":" << JsonString{argv[3]}
+                  << ",\"resolution\":" << resolution << ",\"padding\":" << padding << "}\n";
         return 0;
     }
 
@@ -320,6 +323,24 @@ namespace
         lights->push_back(directional);
     }
 
+    void PrintLightmapDiagnostics(const lightbaker::Scene& scene,
+                                  const lightbaker::BakeOptions& options,
+                                  const lightbaker::BakeResult& result,
+                                  const char* output_path,
+                                  const char* preview_path)
+    {
+        std::cout
+            << "{\"status\":\"ok\",\"triangles\":" << scene.triangles.size()
+            << ",\"covered_texels\":" << result.covered_texels
+            << ",\"overlap_texels\":" << result.overlap_texels
+            << ",\"traced_rays\":" << result.traced_rays
+            << ",\"denoiser\":" << JsonString{result.denoiser}
+            << ",\"indirect_intensity\":" << options.indirect_intensity
+            << ",\"indirect_saturation\":" << options.indirect_saturation
+            << ",\"output\":" << JsonString{output_path}
+            << ",\"preview\":" << JsonString{preview_path} << "}\n";
+    }
+
     int BakeScene(int argc, char** argv)
     {
         if (argc < 3)
@@ -406,15 +427,7 @@ namespace
             std::cerr << error << "\n";
             return 1;
         }
-        std::cout
-            << "{\"status\":\"ok\",\"triangles\":" << scene.triangles.size()
-            << ",\"covered_texels\":" << result.covered_texels
-            << ",\"overlap_texels\":" << result.overlap_texels
-            << ",\"traced_rays\":" << result.traced_rays
-            << ",\"denoiser\":\"" << result.denoiser << "\""
-            << ",\"indirect_intensity\":" << options.indirect_intensity
-            << ",\"indirect_saturation\":" << options.indirect_saturation
-            << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
+        PrintLightmapDiagnostics(scene, options, result, output_path, preview_path);
         return 0;
     }
 
@@ -733,9 +746,9 @@ namespace
             << ",\"traced_rays\":" << result.traced_rays
             << ",\"indirect_intensity\":" << result.options.indirect_intensity
             << ",\"indirect_saturation\":" << result.options.indirect_saturation
-            << ",\"output\":\"" << output_path << "\",\"preview\":\""
-            << preview_path << "\",\"diagnostics\":\""
-            << diagnostics_path << "\"}\n";
+            << ",\"output\":" << JsonString{output_path}
+            << ",\"preview\":" << JsonString{preview_path}
+            << ",\"diagnostics\":" << JsonString{diagnostics_path} << "}\n";
         return 0;
     }
 
@@ -785,15 +798,7 @@ namespace
             std::cerr << error << "\n";
             return 1;
         }
-        std::cout
-            << "{\"status\":\"ok\",\"triangles\":" << scene.triangles.size()
-            << ",\"covered_texels\":" << result.covered_texels
-            << ",\"overlap_texels\":" << result.overlap_texels
-            << ",\"traced_rays\":" << result.traced_rays
-            << ",\"denoiser\":\"" << result.denoiser << "\""
-            << ",\"indirect_intensity\":" << options.indirect_intensity
-            << ",\"indirect_saturation\":" << options.indirect_saturation
-            << ",\"output\":\"" << output_path << "\",\"preview\":\"" << preview_path << "\"}\n";
+        PrintLightmapDiagnostics(scene, options, result, output_path, preview_path);
         return 0;
     }
 }

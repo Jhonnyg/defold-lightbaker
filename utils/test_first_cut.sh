@@ -72,6 +72,18 @@ echo "${DISABLED_DIAGNOSTICS}" | grep -F '"denoiser":"disabled"' >/dev/null
 cmp "${TEST_DIR}/first.hdr" "${TEST_DIR}/second.hdr"
 cmp "${TEST_DIR}/first.png" "${TEST_DIR}/second.png"
 
+# Windows separators must survive JSON decoding, including \t and \n.
+# On Unix these backslashes are literal characters in the filenames.
+(
+    cd "${TEST_DIR}"
+    mkdir paths
+    diagnostics="$("${TOOL}" --bake "${GENERATED}" \
+        --output 'paths\test.hdr' --preview 'paths\new.png' \
+        --width 128 --height 128 --samples 1 --bounces 1 --denoise-iterations 0)"
+    grep -Fq '"output":"paths\\test.hdr"' <<< "$diagnostics"
+    grep -Fq '"preview":"paths\\new.png"' <<< "$diagnostics"
+)
+
 # Artistic GI controls must affect bounced illumination while retaining the
 # deterministic direct/indirect transport path.
 BOOSTED_DIAGNOSTICS="$("${TOOL}" --bake "${GENERATED}" \

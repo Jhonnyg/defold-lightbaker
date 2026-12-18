@@ -36,6 +36,8 @@ import com.dynamo.bob.fs.IResource;
 import com.dynamo.gamesys.proto.DataProto.Data;
 import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
 import com.dynamo.render.proto.Material.MaterialDesc;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.protobuf.Message;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.TextFormat;
@@ -1149,12 +1151,14 @@ public final class LightmapPluginVerifier {
                     "Builder emitted an invalid PNG preview");
             require(task.output(3).getPath().endsWith("cornell_lightmap_diagnostics.json"),
                     "Unexpected diagnostics output path: " + task.output(3).getPath());
-            String diagnostics = new String(
-                    task.output(3).getContent(), java.nio.charset.StandardCharsets.UTF_8);
-            require(diagnostics.contains("\"status\":\"ok\"")
-                            && diagnostics.contains("\"triangles\":")
-                            && diagnostics.contains("\"overlap_texels\":")
-                            && diagnostics.contains("\"denoiser\":\"oidn-rtlightmap\""),
+            // Parse the published JSON so unescaped Windows paths cannot pass a substring check.
+            JsonNode diagnostics = new ObjectMapper().readTree(task.output(3).getContent());
+            require("ok".equals(diagnostics.path("status").asText())
+                            && diagnostics.path("triangles").isIntegralNumber()
+                            && diagnostics.path("overlap_texels").isIntegralNumber()
+                            && "oidn-rtlightmap".equals(diagnostics.path("denoiser").asText())
+                            && diagnostics.path("output").asText().endsWith(".hdr")
+                            && diagnostics.path("preview").asText().endsWith(".png"),
                     "Builder emitted incomplete diagnostics: " + diagnostics);
 
             ClassLoader pluginLoader = builderClass.getClassLoader();
