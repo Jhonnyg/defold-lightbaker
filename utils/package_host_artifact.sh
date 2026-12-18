@@ -61,8 +61,7 @@ if [[ "${PLATFORM}" != *-win32 ]] && ! command -v zip >/dev/null 2>&1; then
     exit 2
 fi
 
-TOOL_VERSION="$(sed -n 's/^project(lightmap_bake VERSION \([^ ]*\).*/\1/p' \
-    "${REPO_ROOT}/tools/lightmap-bake/CMakeLists.txt" | head -n 1)"
+source "${SCRIPT_DIR}/release_versions.sh"
 mkdir -p "${OUTPUT_DIR}"
 OUTPUT_DIR="$(cd "${OUTPUT_DIR}" >/dev/null 2>&1 && pwd)"
 ARCHIVE_NAME="lightbaker-host-${PLATFORM}.zip"

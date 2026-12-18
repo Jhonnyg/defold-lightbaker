@@ -333,6 +333,9 @@ public final class LightmapPluginVerifier {
                         "probe_sh_b_l2_texture", "probe_sh_l2_last_texture"));
             }
         }
+        if (probe) {
+            expected.add("probe_sun_texture");
+        }
         List<String> actual = new ArrayList<>();
         for (MaterialDesc.Sampler sampler : material.getSamplersList()) {
             actual.add(sampler.getName());

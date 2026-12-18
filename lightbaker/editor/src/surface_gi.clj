@@ -459,7 +459,42 @@
   :menus {:editor.outline-view/context-menu-end [{:label "Surface GI" :command ::configure}]
           :editor.scene-selection/context-menu-end [{:label "Surface GI" :command ::configure}]})
 
-(defn- run-operation! [workspace changes-view path {:keys [operation progress-label]}]
+(defn- host-command! [operation directory]
+  (Reflector/invokeStaticMethod
+    ^Class (workspace/load-class! "com.defold.extension.pipeline.HostInstaller")
+    ^String operation
+    (object-array [directory])))
+
+(defn- install-request [workspace]
+  (let [directory (.getAbsolutePath (workspace/project-directory workspace))]
+    (when-let [[platform version previous] (host-command! "installRequest" directory)]
+      (let [suffix (if (string/ends-with? platform "-win32") ".exe" "")
+
+            path
+            (str "/lightbaker/plugins/bin/" platform "/lightmap-bake" suffix)]
+        (when-not (workspace/find-resource workspace path)
+          {:platform platform :version version :previous previous})))))
+
+(defn- prepare-operation [localization workspace {:keys [operation] :as options}]
+  (if-let [{:keys [platform version previous]}
+           (and (#{"--bake" "--enable" :install-host} operation)
+                (install-request workspace))]
+    (when (dialogs/make-confirmation-dialog
+            localization
+            {:title "Lightbaker"
+             :header (if previous "Update the native Lightbaker tool?" "Install Lightbaker for this computer?")
+             :content (str "This project needs native baker " version " for " platform ". "
+                           (when previous (str "The last installed version was " previous ". "))
+                           "Download it from GitHub, verify its checksum and install it in this project?"
+                           (when-not (= :install-host operation) " Baking will continue automatically."))
+             :buttons [{:text "Cancel" :cancel-button true}
+                       {:text (if previous "Update and Continue" "Install and Continue")
+                        :default-button true
+                        :result true}]})
+      (assoc options :install-host true))
+    options))
+
+(defn- run-operation! [workspace changes-view path {:keys [operation progress-label install-host]}]
   (let [directory (.getAbsolutePath (workspace/project-directory workspace))
 
         message
@@ -469,19 +504,42 @@
     (app-view/render-main-task-progress! (progress/make-indeterminate message))
     (future
       (try
-        (let [report (invoke-operation! directory path operation)]
-          (run! console/append-console-line! (string/split-lines report))
-          (when-not (= "--inspect" operation)
-            (ui/run-later
-              (disk/async-reload! (app-view/make-render-task-progress :resource-sync)
-                                  workspace [] changes-view))))
+        (when (or install-host (= :install-host operation))
+          (console/append-console-line! (host-command! "install" directory)))
+        (when-not (= :install-host operation)
+          (let [report (invoke-operation! directory path operation)]
+            (run! console/append-console-line! (string/split-lines report))))
+        (when-not (= "--inspect" operation)
+          (ui/run-later
+            (disk/async-reload! (app-view/make-render-task-progress :resource-sync)
+                                workspace [] changes-view)))
         (catch Throwable error
-          (let [message (or (ex-message error) (str error))]
+          (let [label
+                (if (= :install-host operation)
+                  "Lightbaker host install"
+                  (str "Surface GI " path))
+
+                message (or (ex-message error) (str error))]
             (run! (partial console/append-console-entry! :extension-error)
-                  (string/split-lines (str "Surface GI " path " — " message)))))
+                  (string/split-lines (str label " — " message)))))
         (finally
           (app-view/render-main-task-progress! progress/done)
           (reset! baking false))))))
+
+;; Keep the manual setup command available in the source project.
+(handler/defhandler ::install-host :global
+  (active? [selection selection-context workspace]
+    (and (= :asset-browser selection-context)
+         (= 1 (count selection))
+         (= "/game.project" (resource/proj-path (first selection)))
+         (.isFile (File. (workspace/project-directory workspace)
+                         "lightbaker/plugins/share/pluginLightbakerExt.jar"))))
+  (enabled? []
+    (and (not @baking) (disk-availability/available?)))
+  (run [workspace changes-view localization]
+    (when-let [options (prepare-operation localization workspace {:operation :install-host :progress-label "Installing"})]
+      (when (compare-and-set! baking false true)
+        (run-operation! workspace changes-view "Lightbaker host tool" options)))))
 
 (handler/defhandler ::bake :global
   (active? [selection selection-context]
@@ -493,18 +551,21 @@
            (= "surfacegi" (resource/ext item)))))
   (enabled? []
     (and (not @baking) (disk-availability/available?)))
-  (run [selection app-view changes-view project prefs workspace user-data]
-    (let [path (resource/proj-path (first selection))]
-      (when (compare-and-set! baking false true)
+  (run [selection app-view changes-view project prefs workspace user-data localization]
+    (let [path (resource/proj-path (first selection))
+          options (prepare-operation localization workspace user-data)]
+      (when (and options (compare-and-set! baking false true))
         (app-view/async-save!
           app-view changes-view project prefs project/dirty-save-data
           (fn after-save! [successful _render-reload-progress! _render-save-progress!]
             (if successful
-              (run-operation! workspace changes-view path user-data)
+              (run-operation! workspace changes-view path options)
               (reset! baking false))))))))
 
 (handler/register-menu! ::bake-menu :editor.asset-browser/context-menu-end
-  [{:label "Preview Surface GI Setup"
+  [{:label "Install Lightbaker Host Tool"
+    :command ::install-host}
+   {:label "Preview Surface GI Setup"
     :command ::bake
     :user-data {:operation "--inspect" :progress-label "Previewing Surface GI"}}
    {:label "Bake Surface GI"

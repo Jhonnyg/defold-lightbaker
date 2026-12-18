@@ -13,7 +13,21 @@ trap 'rm -rf "$project"' EXIT
 mkdir "$project/lightbaker"
 cp -R "$root/examples" "$project/"
 cp -R "$root/lightbaker/"{plugins,assets,ext.manifest} "$project/lightbaker/"
+mkdir -p "$project/lightbaker/editor/resources"
+cp "$root/lightbaker/editor/resources/install.lightbakerhost" "$project/lightbaker/editor/resources/"
 printf '[project]\ntitle = UV round trip\n' > "$project/game.project"
+
+# Only an explicit first input can authorize setup. Even then, an existing
+# native tool must be reused without a download.
+setup=lightbaker/editor/resources/install.lightbakerhost
+if java -jar "$bob" --root "$project" --build-input /builtins/graphics/default.texture_profiles \
+        --build-input "$setup" build > "$project/implicit.log" 2>&1; then
+    echo "Unexpected implicit host installation" >&2
+    exit 1
+fi
+grep -q 'Request host installation from a Lightbaker editor command' "$project/implicit.log"
+java -jar "$bob" --root "$project" --build-input "$setup" build > "$project/explicit.log" 2>&1
+grep -q 'Keeping the existing Lightbaker host' "$project/explicit.log"
 
 classpath="$("$root/utils/compile_authoring_verifier.sh" "$project" "$project/classes")"
 

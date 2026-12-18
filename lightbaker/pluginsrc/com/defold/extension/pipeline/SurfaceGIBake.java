@@ -65,8 +65,11 @@ public final class SurfaceGIBake {
             mount(project);
             project.scanJavaClasses();
             File host = HostBaker.findExecutable(project);
-            if (!check && (!host.isFile() || (!host.canExecute() && !host.setExecutable(true)))) {
-                throw new IOException("Missing or non-executable Surface GI host: " + host);
+            if (!check && !host.isFile()) {
+                throw new IOException(HostBaker.missingMessage(project, host));
+            }
+            if (!check && !host.canExecute() && !host.setExecutable(true)) {
+                throw new IOException("Surface GI host is not executable: " + host);
             }
             Task request = project.createTask(project.getResource(path), SurfaceGIBuilder.class);
             Map<IResource, Task> producers = new HashMap<>();

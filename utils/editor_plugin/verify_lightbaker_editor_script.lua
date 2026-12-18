@@ -214,4 +214,168 @@ assert(bob_calls[4].options.build_input[2] == "builtins/graphics/default.texture
 assert(#execute_calls == 2)
 assert(opened_files[2] == "/absolute/examples/cornell/cornell_probe_preview.png")
 
-print("Verified lightmap and probe volume editor commands")
+-- Missing tools prompt once for the selection. Cancel and close must not save,
+-- start Bob, publish a stale preview or run an executable.
+local install = "lightbaker/editor/resources/install.lightbakerhost"
+local source_host = "lightbaker/plugins/bin/x86_64-linux/lightmap-bake"
+local jar = "lightbaker/plugins/share/pluginLightbakerExt.jar"
+local original_attributes = editor.external_file_attributes
+local original_bob = editor.bob
+local disk = {[jar] = true}
+local mounted = {}
+local requests = 0
+local answer = false
+local last_dialog
+local cache = ".internal/lightbaker/x86_64-linux/"
+local manifest = assert(real_io_open(script_path:gsub("lightbaker%.editor_script$", "editor/resources/install.lightbakerhost"), "r"))
+local pins = manifest:read("*a")
+manifest:close()
+local version = assert(pins:match("tool_version=([%d%.]+)"))
+local digest = assert(pins:match("sha256%.x86_64%-linux=(%x+)"))
+local original_get = editor.get
+editor.get = function(resource, property)
+    if resource == "/" .. install then
+        assert(property == "text")
+        return pins
+    end
+    return original_get(resource, property)
+end
+local managed = cache .. version .. "/"
+local receipt = managed .. "install.properties"
+local read_original = io.open
+io.open = function(path, mode)
+    local contents = disk[path:gsub("^/project/", "")]
+    if type(contents) == "string" then
+        return {read = function() return contents end, close = function() end}
+    end
+    return read_original(path, mode)
+end
+editor.platform = "x86_64-linux"
+editor.external_file_attributes = function(path)
+    if disk[path] then
+        return {exists = true, is_file = true, path = "/project/" .. path}
+    end
+    return original_attributes(path)
+end
+editor.resource_attributes = function(path)
+    return {is_file = mounted[path] == true}
+end
+local function component(props)
+    return props
+end
+editor.ui = {
+    paragraph = component,
+    dialog_button = component,
+    dialog = component,
+    show_dialog = function(dialog)
+        requests = requests + 1
+        last_dialog = dialog
+        assert(dialog.content.text:find(version, 1, true))
+        assert(dialog.content.text:find(editor.platform, 1, true))
+        assert(dialog.buttons[1].cancel and dialog.buttons[1].result == false)
+        assert(dialog.buttons[2].result == true)
+        return answer
+    end
+}
+local uv_selection = {selection = {{path = "/props/test.glb"}}}
+local mixed_paths = {selection = {{path = "/b.lightmap"}, {path = "/a.lightmap"}}}
+local before = {save_calls, #bob_calls, #execute_calls, #opened_files}
+bake.run(mixed_paths)
+preview.run({selection = single_lightmap_resource})
+generate_uvs.run(uv_selection)
+answer = nil
+bake_probes.run({selection = {{path = "/test.probevolume"}}})
+probe_preview.run({selection = single_probe_resource})
+assert(requests == 5 and save_calls == before[1] and #bob_calls == before[2])
+assert(#execute_calls == before[3] and #opened_files == before[4])
+
+-- Approval prepends the setup request in the same Bob invocation. Subsequent
+-- commands reuse the local or extracted tool without another dialog.
+answer = true
+editor.bob = function(options, command)
+    original_bob(options, command)
+    if options.build_input[1] == install then
+        disk[managed .. "lightmap-bake"] = true
+        disk[receipt] = "format_version=1\nplatform=x86_64-linux\ntool_version=" .. version
+            .. "\narchive_sha256=" .. digest .. "\n"
+        disk[cache .. "last-installed"] = version .. "\n"
+    end
+end
+bake.run(mixed_paths)
+assert(requests == 6 and #bob_calls == before[2] + 1)
+local approved = bob_calls[#bob_calls].options.build_input
+assert(#approved == 4 and approved[1] == install)
+assert(approved[2] == "a.lightmap" and approved[3] == "b.lightmap")
+probe_preview.run({selection = single_probe_resource})
+assert(requests == 6 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+assert(last_dialog.buttons[2].text == "Install and Continue")
+generate_uvs.run(uv_selection)
+assert(requests == 6 and execute_calls[#execute_calls][1] == "/project/" .. managed .. "lightmap-bake")
+
+-- A new native pin needs fresh approval. Cancelling leaves the previous
+-- version untouched and does not run the old tool or publish stale outputs.
+disk[managed .. "lightmap-bake"] = nil
+disk[receipt] = nil
+disk[cache .. "last-installed"] = "0.0.1\n"
+disk[cache .. "0.0.1/lightmap-bake"] = true
+answer = false
+before = {save_calls, #bob_calls, #execute_calls, #opened_files}
+preview.run({selection = single_lightmap_resource})
+assert(requests == 7 and last_dialog.buttons[2].text == "Update and Continue")
+assert(last_dialog.content.text:find("0.0.1", 1, true))
+assert(save_calls == before[1] and #bob_calls == before[2])
+assert(#execute_calls == before[3] and #opened_files == before[4])
+answer = true
+generate_uvs.run(uv_selection)
+assert(requests == 8 and bob_calls[#bob_calls].options.build_input[1] == install)
+assert(execute_calls[#execute_calls][1] == "/project/" .. managed .. "lightmap-bake")
+assert(disk[cache .. "0.0.1/lightmap-bake"])
+bake.run(mixed_paths)
+assert(requests == 8 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+
+-- The local build wins over the downloaded copy and Bob's extracted tool.
+disk[source_host] = true
+disk["build/plugins/" .. source_host] = true
+generate_uvs.run(uv_selection)
+assert(requests == 8 and execute_calls[#execute_calls][1] == "/project/" .. source_host)
+disk[source_host] = nil
+generate_uvs.run(uv_selection)
+assert(requests == 8 and execute_calls[#execute_calls][1] == "/project/build/plugins/" .. source_host)
+
+-- The mounted release ZIP supplies a tool even before Bob extracts its files.
+disk = {}
+mounted["/" .. jar] = true
+mounted["/" .. source_host] = true
+bake.run(mixed_paths)
+assert(requests == 8 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+
+-- A failed install must stop the command before any preview is published.
+mounted["/" .. source_host] = nil
+editor.bob = function(options)
+    assert(options.build_input[1] == install)
+    error("Checksum failed")
+end
+local copies = #execute_calls
+local ok, failure = pcall(preview.run, {selection = single_lightmap_resource})
+assert(not ok and failure:find("Checksum failed", 1, true))
+assert(requests == 9 and copies == #execute_calls)
+-- An extension change that keeps the native pin can reuse a previous
+-- version offline. A different checksum cannot reuse the same receipt.
+editor.platform = "x86_64-win32"
+local win_cache = ".internal/lightbaker/" .. editor.platform .. "/"
+local win_directory = win_cache .. version .. "/"
+local win_tool = win_directory .. "lightmap-bake.exe"
+local win_receipt = win_directory .. "install.properties"
+local win_digest = assert(pins:match("sha256%.x86_64%-win32=(%x+)"))
+disk = {[jar] = true, [win_tool] = true, [win_cache .. "last-installed"] = "9.0.0\n"}
+disk[win_receipt] = "format_version=1\nplatform=" .. editor.platform .. "\ntool_version=" .. version
+    .. "\narchive_sha256=" .. win_digest .. "\n"
+generate_uvs.run(uv_selection)
+assert(requests == 9 and execute_calls[#execute_calls][1] == "/project/" .. win_tool)
+disk[win_receipt] = disk[win_receipt]:gsub(win_digest, digest)
+answer = false
+local generated = #execute_calls
+generate_uvs.run(uv_selection)
+assert(requests == 10 and generated == #execute_calls)
+
+print("Verified lightmap, probe and UV commands, install/update consent, local overrides, cancellation and retry safety")

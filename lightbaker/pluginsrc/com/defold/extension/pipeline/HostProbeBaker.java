@@ -120,7 +120,7 @@ public final class HostProbeBaker {
             throws IOException, CompileExceptionError {
         File executable = HostBaker.findExecutable(project);
         if (!executable.isFile()) {
-            throw error(owner, "Missing host probe baker: " + executable);
+            throw error(owner, HostBaker.missingMessage(project, executable));
         }
         if (!executable.canExecute() && !executable.setExecutable(true)) {
             throw error(owner, "Host probe baker is not executable: " + executable);
