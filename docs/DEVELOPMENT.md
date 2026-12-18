@@ -3,6 +3,28 @@
 Use this guide if you are working from source. For a game using the
 assembled extension, follow the [installation steps](../README.md).
 
+## Try the examples without an SDK
+
+Start a bake or generate lightmap UVs. If the editor cannot find a baker,
+choose **Install and Continue**. The download includes the executable,
+its libraries and licenses. The installer verifies the pinned SHA-256
+digest before extracting files. You can cancel before anything is saved
+or downloaded.
+
+The installer uses `lightbaker/plugins/bin/<platform>` in a source checkout.
+A release ZIP already contains the tools. If a custom library omits one,
+the installer can restore it under `build/plugins` for that project. Clearing
+that folder removes the restored tool. Existing local builds are preserved.
+If a host folder is incomplete, move it aside before retrying.
+
+For offline use, right-click **game.project** in Assets in the source checkout
+and choose **Install Lightbaker Host Tool** while connected. Ordinary Bob
+builds never download the baker. CI should provision it before building.
+
+When changing the native tool protocol, build locally. Update the version
+and five ZIP digests in `HostInstaller.java` together after publishing a
+compatible release, then rebuild the checked-in pipeline plugin.
+
 ## Build locally
 
 Use a full Defold SDK for your computer. It must include Bob, protoc,

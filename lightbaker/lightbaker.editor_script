@@ -15,17 +15,81 @@ local function bob_path(resource_path)
     return resource_path:gsub("^/", "")
 end
 
+local INSTALL_HOST = "lightbaker/editor/resources/install.lightbakerhost"
+
+local function host_path()
+    local executable_name = editor.platform:sub(-#"win32") == "win32"
+        and "lightmap-bake.exe"
+        or "lightmap-bake"
+    return string.format("lightbaker/plugins/bin/%s/%s", editor.platform, executable_name)
+end
+
+local function host_executable()
+    local relative = host_path()
+    local source = editor.external_file_attributes(relative)
+    if source.exists and source.is_file then
+        return source.path
+    end
+    local extracted = editor.external_file_attributes("build/plugins/" .. relative)
+    if extracted.exists and extracted.is_file then
+        return extracted.path
+    end
+end
+
+-- A library can contain the tool even before Bob extracts it to build/plugins.
+-- Never prompt for a download if the mounted library already provides it.
+local function prepare_host()
+    local executable = host_executable()
+    if executable then
+        return "ready", executable
+    end
+    local jar = "lightbaker/plugins/share/pluginLightbakerExt.jar"
+    if not editor.external_file_attributes(jar).is_file then
+        if editor.resource_attributes("/" .. host_path()).is_file
+            or not editor.resource_attributes("/" .. jar).is_file then
+            return "packaged"
+        end
+    end
+    local ui = editor.ui
+    local approved = ui.show_dialog(ui.dialog({
+        title = "Install Lightbaker for this computer?",
+        content = ui.paragraph({
+            text = string.format(
+                "Lightbaker needs a native tool for %s. Download it from GitHub, verify its checksum and install it in this project? The operation will resume automatically.",
+                editor.platform)
+        }),
+        buttons = {
+            ui.dialog_button({text = "Cancel", cancel = true, result = false}),
+            ui.dialog_button({text = "Install and Continue", default = true, result = true})
+        }
+    }))
+    if approved then
+        return "install"
+    end
+end
+
 local function bake(paths)
+    local mode = prepare_host()
+    if not mode then
+        return false
+    end
+    editor.save()
+    -- Setup runs before Bob schedules the selected resources, in the same build.
+    local inputs = {}
+    if mode == "install" then
+        inputs[1] = INSTALL_HOST
+    end
+    for _, path in ipairs(paths) do
+        inputs[#inputs + 1] = path
+    end
     -- A targeted Bob build skips game.project, which normally builds the
     -- texture profile needed by the models' textures. Only publish selections.
-    local inputs = {}
-    for i, path in ipairs(paths) do
-        inputs[i] = path
-    end
     local profile = editor.get("/game.project", "graphics.texture_profiles")
         or "/builtins/graphics/default.texture_profiles"
     inputs[#inputs + 1] = bob_path(profile)
+    print(string.format("Lightbaker: baking %d selected resource%s", #paths, #paths == 1 and "" or "s"))
     editor.bob({build_input = inputs}, "build")
+    return true
 end
 
 local function selection_items(selection)
@@ -104,25 +168,6 @@ local function selected_models(selection)
     end
     table.sort(paths)
     return paths
-end
-
-local function host_executable()
-    local executable_name = editor.platform:sub(-#"win32") == "win32"
-        and "lightmap-bake.exe"
-        or "lightmap-bake"
-    local relative = string.format(
-        "lightbaker/plugins/bin/%s/%s", editor.platform, executable_name)
-    local source = editor.external_file_attributes(relative)
-    if source.exists and source.is_file then
-        return source.path
-    end
-    local extracted = editor.external_file_attributes("build/plugins/" .. relative)
-    if extracted.exists and extracted.is_file then
-        return extracted.path
-    end
-    error(string.format(
-        "Lightbaker: no host baker is packaged for %s. Run a build to extract plugins or install the missing host artifact.",
-        editor.platform))
 end
 
 local function lightmap_output_path(path, suffix)
@@ -210,12 +255,9 @@ local BAKE_LIGHTMAPS = editor.command({
     end,
     run = function(opts)
         local paths = assert(selected_lightmaps(opts.selection))
-        editor.save()
-        print(string.format(
-            "Lightbaker: baking %d lightmap resource%s",
-            #paths,
-            #paths == 1 and "" or "s"))
-        bake(paths)
+        if not bake(paths) then
+            return
+        end
         for _, path in ipairs(paths) do
             publish_preview(path)
         end
@@ -238,7 +280,20 @@ local GENERATE_LIGHTMAP_UVS = editor.command({
     end,
     run = function(opts)
         local paths = assert(selected_models(opts.selection))
-        local executable = host_executable()
+        local mode, executable = prepare_host()
+        if not mode then
+            return
+        end
+        if not executable then
+            -- UV generation invokes the executable directly, before any asset build.
+            local target = mode == "install" and INSTALL_HOST or "builtins/graphics/default.texture_profiles"
+            editor.bob({build_input = {target}}, "build")
+            executable = host_executable()
+            if not executable then
+                error("Lightbaker: missing host baker for " .. editor.platform
+                    .. ". Use the assembled release ZIP and choose Project > Fetch Libraries.")
+            end
+        end
         for _, input in ipairs(paths) do
             local output = generated_glb_path(input)
             print(string.format("Lightbaker: generating UV1 %s -> %s", input, output))
@@ -268,8 +323,9 @@ local SHOW_LIGHTMAP_PREVIEW = editor.command({
     end,
     run = function(opts)
         local path = assert(selected_lightmaps(opts.selection))[1]
-        editor.save()
-        bake({path})
+        if not bake({path}) then
+            return
+        end
         local published_preview = publish_preview(path)
         local diagnostics_path = lightmap_output_path(
             path, "_lightmap_diagnostics.json")
@@ -302,12 +358,9 @@ local BAKE_PROBE_VOLUMES = editor.command({
     end,
     run = function(opts)
         local paths = assert(selected_probe_volumes(opts.selection))
-        editor.save()
-        print(string.format(
-            "Lightbaker: baking %d probe volume%s; use the Editor progress UI to cancel",
-            #paths,
-            #paths == 1 and "" or "s"))
-        bake(paths)
+        if not bake(paths) then
+            return
+        end
         for _, path in ipairs(paths) do
             local _, report = publish_probe_outputs(path)
             local diagnostics = read_file(report)
@@ -334,8 +387,9 @@ local SHOW_PROBE_VOLUME_PREVIEW = editor.command({
     end,
     run = function(opts)
         local path = assert(selected_probe_volumes(opts.selection))[1]
-        editor.save()
-        bake({path})
+        if not bake({path}) then
+            return
+        end
         local preview_path, report_path = publish_probe_outputs(path)
         local diagnostics = read_file(report_path)
         if diagnostics then

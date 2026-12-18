@@ -26,19 +26,25 @@ javac \
     -d "${VERIFY_CLASSES}" \
     "${SCRIPT_DIR}/pipeline_plugin/LightmapPluginVerifier.java"
 
-# Deliberately omit the extension JAR from the class path. Bob must extract it
-# from lightbaker/plugins/share and discover it through its plugin scanner.
 CLASSPATH_SEPARATOR=":"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) CLASSPATH_SEPARATOR=";" ;;
 esac
+PLUGIN_JAR="$REPO_ROOT/lightbaker/plugins/share/pluginLightbakerExt.jar"
+javac --release 11 -encoding UTF-8 -classpath "$PLUGIN_JAR" -d "$VERIFY_CLASSES" \
+    "$SCRIPT_DIR/pipeline_plugin/HostInstallerVerifier.java"
+java -classpath "$PLUGIN_JAR$CLASSPATH_SEPARATOR$VERIFY_CLASSES" \
+    com.defold.extension.pipeline.HostInstallerVerifier
+
+# Deliberately omit the extension JAR from the class path. Bob must extract it
+# from lightbaker/plugins/share and discover it through its plugin scanner.
 java -Djava.awt.headless=true \
     -classpath "${BOB_JAR}${CLASSPATH_SEPARATOR}${VERIFY_CLASSES}" \
     com.defold.lightbaker.verify.LightmapPluginVerifier \
     "${REPO_ROOT}"
 
 classes="$(jar --list --file "${REPO_ROOT}/lightbaker/plugins/share/pluginLightbakerExt.jar")"
-for class in LightmapBuilder ProbeVolumeBuilder TransferSceneBuilder SurfaceGIBuilder SurfaceGIBake; do
+for class in HostInstallBuilder HostInstaller LightmapBuilder ProbeVolumeBuilder TransferSceneBuilder SurfaceGIBuilder SurfaceGIBake; do
     grep -Fxq "com/defold/extension/pipeline/${class}.class" <<< "${classes}"
 done
 for descriptor in 'ProbeVolumeDDF$ProbeVolumeDesc' 'LightbakerDDF$SurfaceGIDesc'; do

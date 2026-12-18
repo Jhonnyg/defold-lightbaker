@@ -214,4 +214,94 @@ assert(bob_calls[4].options.build_input[2] == "builtins/graphics/default.texture
 assert(#execute_calls == 2)
 assert(opened_files[2] == "/absolute/examples/cornell/cornell_probe_preview.png")
 
-print("Verified lightmap and probe volume editor commands")
+-- Missing tools prompt once for the selection. Cancel and close must not save,
+-- start Bob, publish a stale preview or run an executable.
+local install = "lightbaker/editor/resources/install.lightbakerhost"
+local source_host = "lightbaker/plugins/bin/x86_64-linux/lightmap-bake"
+local jar = "lightbaker/plugins/share/pluginLightbakerExt.jar"
+local original_attributes = editor.external_file_attributes
+local original_bob = editor.bob
+local disk = {[jar] = true}
+local mounted = {}
+local requests = 0
+local answer = false
+editor.platform = "x86_64-linux"
+editor.external_file_attributes = function(path)
+    if disk[path] then
+        return {exists = true, is_file = true, path = "/project/" .. path}
+    end
+    return original_attributes(path)
+end
+editor.resource_attributes = function(path)
+    return {is_file = mounted[path] == true}
+end
+local function component(props)
+    return props
+end
+editor.ui = {
+    paragraph = component,
+    dialog_button = component,
+    dialog = component,
+    show_dialog = function(dialog)
+        requests = requests + 1
+        assert(dialog.content.text:find(editor.platform, 1, true))
+        assert(dialog.buttons[1].cancel and dialog.buttons[1].result == false)
+        assert(dialog.buttons[2].result == true)
+        return answer
+    end
+}
+local uv_selection = {selection = {{path = "/props/test.glb"}}}
+local mixed_paths = {selection = {{path = "/b.lightmap"}, {path = "/a.lightmap"}}}
+local before = {save_calls, #bob_calls, #execute_calls, #opened_files}
+bake.run(mixed_paths)
+preview.run({selection = single_lightmap_resource})
+generate_uvs.run(uv_selection)
+answer = nil
+bake_probes.run({selection = {{path = "/test.probevolume"}}})
+probe_preview.run({selection = single_probe_resource})
+assert(requests == 5 and save_calls == before[1] and #bob_calls == before[2])
+assert(#execute_calls == before[3] and #opened_files == before[4])
+
+-- Approval prepends the setup request in the same Bob invocation. Subsequent
+-- commands reuse the local or extracted tool without another dialog.
+answer = true
+editor.bob = function(options, command)
+    original_bob(options, command)
+    if options.build_input[1] == install then
+        disk[source_host] = true
+    end
+end
+bake.run(mixed_paths)
+assert(requests == 6 and #bob_calls == before[2] + 1)
+local approved = bob_calls[#bob_calls].options.build_input
+assert(#approved == 4 and approved[1] == install)
+assert(approved[2] == "a.lightmap" and approved[3] == "b.lightmap")
+probe_preview.run({selection = single_probe_resource})
+assert(requests == 6 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+disk[source_host] = nil
+generate_uvs.run(uv_selection)
+assert(requests == 7 and bob_calls[#bob_calls].options.build_input[1] == install)
+assert(execute_calls[#execute_calls][1] == "/project/" .. source_host)
+disk[source_host] = nil
+disk["build/plugins/" .. source_host] = true
+bake.run(mixed_paths)
+assert(requests == 7 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+
+-- The mounted release ZIP supplies a tool even before Bob extracts its files.
+disk = {}
+mounted["/" .. jar] = true
+mounted["/" .. source_host] = true
+bake.run(mixed_paths)
+assert(requests == 7 and bob_calls[#bob_calls].options.build_input[1] ~= install)
+
+-- A failed install must stop the command before any preview is published.
+mounted["/" .. source_host] = nil
+editor.bob = function(options)
+    assert(options.build_input[1] == install)
+    error("Checksum failed")
+end
+local copies = #execute_calls
+local ok, failure = pcall(preview.run, {selection = single_lightmap_resource})
+assert(not ok and failure:find("Checksum failed", 1, true))
+assert(requests == 8 and copies == #execute_calls)
+print("Verified lightmap, probe and UV commands, install consent, cancellation and retry safety")
