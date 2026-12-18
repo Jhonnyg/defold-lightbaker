@@ -24,15 +24,3 @@ materials {
     texture: "/examples/cornell/cornell_lightmap_preview.png"
   }
 }
-materials {
-  name: "TexturedSphere"
-  material: "/lightbaker/assets/lightmapped.material"
-  textures {
-    sampler: "lightmap"
-    texture: "/examples/cornell/cornell_lightmap_preview.png"
-  }
-  textures {
-    sampler: "PbrMetallicRoughness_baseColorTexture"
-    texture: "/builtins/assets/images/logo/logo_256.png"
-  }
-}

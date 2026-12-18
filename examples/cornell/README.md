@@ -2,12 +2,13 @@
 
 In `game.project`, set **Bootstrap → Main Collection** to
 [`cornell.collection`](cornell.collection). The room,
-box and textured sphere share a lightmap. The moving white sphere samples
-the probe grid and stays out of both bakes.
+box and stationary sphere share a lightmap. The box and sphere use the
+same matte white material. The smaller moving sphere samples the probe
+grid and stays out of both bakes.
 
 1. Right-click `cornell.lightmap` and choose **Bake Lightmaps**.
 2. Right-click `cornell.probevolume` and choose **Bake Probe Volume**.
-3. Build and run. The white sphere should pick up red light near one wall
+3. Build and run. The moving sphere should pick up red light near one wall
    and green light near the other. The lighting on the room should stay still.
 
 The editor shows `cornell_lightmap_preview.png`. When the game runs, the
@@ -35,10 +36,3 @@ The [denoising tests](../../utils/testdata/denoising/) use this room with the sa
 256 × 256 atlas and one sample per texel. Select both `.lightmap` files
 there and choose **Bake Lightmaps**. Compare the two previews to see the
 effect of the filter. These tests leave the playable room's bake untouched.
-
-## Try changing lights
-
-[`cornell.surfacegi`](cornell.surfacegi) puts the point light into adjustable
-group A. Follow the [Surface GI guide](../../tools/lightmap-bake/SURFACE_TRANSFER.md)
-to bake the room for DRP. The sample's own HDR renderer displays the lightmap
-and probes and does not load the `.giz` package.

@@ -105,7 +105,7 @@ public final class AuthoringVerifier {
         String name = path.getFileName().toString();
         if (name.endsWith(".lightmap")) builder = LightmapDesc.newBuilder();
         else if (name.endsWith(".probevolume")) builder = ProbeVolumeDesc.newBuilder();
-        else if (name.endsWith(".surfacegi")) builder = SurfaceGIDesc.newBuilder();
+        else if (name.endsWith(".surfacegi") || name.endsWith(".surfacegi.textproto")) builder = SurfaceGIDesc.newBuilder();
         else throw new IllegalArgumentException("Unrecognized descriptor " + path);
         TextFormat.merge(Files.readString(path), builder);
         Message original = BakeAuthoring.forBake(null, builder.build());
@@ -187,7 +187,7 @@ public final class AuthoringVerifier {
 
     private static void verifySurface(Path root) throws Exception {
         SurfaceGIDesc.Builder builder = SurfaceGIDesc.newBuilder();
-        TextFormat.merge(Files.readString(root.resolve("examples/cornell/cornell.surfacegi")), builder);
+        TextFormat.merge(Files.readString(root.resolve("utils/testdata/schema/cornell.surfacegi.textproto")), builder);
         SurfaceGIDesc legacy = builder.build();
         SurfaceGIDesc minimal = saveAndReload(legacy);
         check(!minimal.hasSettings(), "Omitted controls must stay absent");
@@ -232,7 +232,7 @@ public final class AuthoringVerifier {
             verifyV1(LightmapDesc.newBuilder(), dir.resolve(scene + ".lightmap"));
             verifyV1(ProbeVolumeDesc.newBuilder(), dir.resolve(scene + ".probevolume"));
         }
-        verifyV1(SurfaceGIDesc.newBuilder(), root.resolve("examples/cornell/cornell.surfacegi"));
+        verifyV1(SurfaceGIDesc.newBuilder(), root.resolve("utils/testdata/schema/cornell.surfacegi.textproto"));
         verifyBakeOptions(root);
         verifySurface(root);
         System.out.println("Verified v1 defaults, source migrations and invalid or future settings");

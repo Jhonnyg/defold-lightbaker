@@ -209,7 +209,7 @@ round_trip() {
 round_trip dmLightbakerDDF.BakeScene \
     "${BAKE_SCHEMA}" "${BAKE_FIXTURE}" bake-scene
 round_trip dmLightbakerDDF.SurfaceGIDesc \
-    "${BAKE_SCHEMA}" "${REPO_ROOT}/examples/cornell/cornell.surfacegi" cornell-surfacegi
+    "${BAKE_SCHEMA}" "${REPO_ROOT}/utils/testdata/schema/cornell.surfacegi.textproto" cornell-surfacegi
 round_trip dmLightbakerDDF.ProbeBakeRequest \
     "${BAKE_SCHEMA}" "${PROBE_FIXTURE}" probe-request
 round_trip dmLightbakerDDF.ProbeBakeRequest \
