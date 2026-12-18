@@ -11,19 +11,28 @@ its libraries and licenses. The installer verifies the pinned SHA-256
 digest before extracting files. You can cancel before anything is saved
 or downloaded.
 
-The installer uses `lightbaker/plugins/bin/<platform>` in a source checkout.
-A release ZIP already contains the tools. If a custom library omits one,
-the installer can restore it under `build/plugins` for that project. Clearing
-that folder removes the restored tool. Existing local builds are preserved.
-If a host folder is incomplete, move it aside before retrying.
+The editor checks for a local build in `lightbaker/plugins/bin/<platform>` first.
+A packaged dependency normally supplies its own tool through **Fetch Libraries**.
+If neither provides a baker, the installer uses
+`.internal/lightbaker/<platform>/<tool-version>/` in the project. Each successful
+install has an `install.properties` receipt with its platform, native version and
+archive checksum.
+
+When a required native version is missing, **Update and Continue** shows the
+last installed version and the required one. The installer checks the new
+archive before publishing it in its own folder. Old versions stay available
+if you switch branches. Delete unused version folders to reclaim space.
+If the requested version has an incomplete folder, move it aside and retry.
+
+The previous installer used the same directory as local builds and left no
+receipt. Lightbaker treats those files as local. To switch to managed updates,
+move the old `lightbaker/plugins/bin/<platform>` directory aside and start a bake.
+For an old tool extracted into `build/plugins`, clear that generated copy and
+fetch the dependency again.
 
 For offline use, right-click **game.project** in Assets in the source checkout
 and choose **Install Lightbaker Host Tool** while connected. Ordinary Bob
 builds never download the baker. CI should provision it before building.
-
-When changing the native tool protocol, build locally. Update the version
-and five ZIP digests in `HostInstaller.java` together after publishing a
-compatible release, then rebuild the checked-in pipeline plugin.
 
 ## Build locally
 
@@ -223,8 +232,19 @@ dependency is `defold-lightbaker-<version>.zip`. The other ZIPs contain the
 individual tools for macOS and Linux on ARM64 and x86-64, and Windows x86-64.
 The manifest lists their sizes, SHA-256 checksums and denoisers.
 
-To publish, push a `vX.Y.Z` tag on the tested commit. Use the version from
-[`project(lightmap_bake VERSION …)`](../tools/lightmap-bake/CMakeLists.txt).
+The [project version](../game.project) names the extension ZIP and Git tag.
+The [CMake version](../tools/lightmap-bake/CMakeLists.txt) identifies the native
+baker in the host artifacts. The manifest records both. Bump the native
+version when the baker or its bundled libraries need to change.
+
+For an editor-only release, change the project version and leave the installer
+pins alone. To adopt a new published baker, update `tool_version`, `release_tag`
+and the five archive digests in [the host pins](../lightbaker/editor/resources/install.lightbakerhost).
+Use the tag that actually published those archives. Rebuild the checked-in
+plugin with `./utils/build_pipeline_plugin.sh` so Bob embeds the same pins as the
+editor. While developing an unpublished native change, use a local build.
+
+To publish, push a `vX.Y.Z` tag matching the extension version on the tested commit.
 Only a matching tag push creates a GitHub Release, after rebuilding and
 checking the packages. A branch push or manual run never publishes a release.
 

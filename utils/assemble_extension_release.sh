@@ -7,9 +7,8 @@ RELEASE_DIR="${1:-${REPO_ROOT}/build/releases}"
 mkdir -p "${RELEASE_DIR}"
 RELEASE_DIR="$(cd "${RELEASE_DIR}" >/dev/null 2>&1 && pwd)"
 PLATFORMS=(arm64-macos x86_64-macos x86_64-linux arm64-linux x86_64-win32)
-TOOL_VERSION="$(sed -n 's/^project(lightmap_bake VERSION \([^ ]*\).*/\1/p' \
-    "${REPO_ROOT}/tools/lightmap-bake/CMakeLists.txt" | head -n 1)"
-ARCHIVE_NAME="defold-lightbaker-${TOOL_VERSION}.zip"
+source "${SCRIPT_DIR}/release_versions.sh"
+ARCHIVE_NAME="defold-lightbaker-${EXTENSION_VERSION}.zip"
 ARCHIVE="${RELEASE_DIR}/${ARCHIVE_NAME}"
 STAGING="$(mktemp -d "${TMPDIR:-/tmp}/lightbaker-extension.XXXXXX")"
 cleanup() { rm -rf "${STAGING}"; }
@@ -21,9 +20,10 @@ fi
 
 # Defold discovers a library through game.project. Keep the sample game's
 # bootstrap collection, renderer and local dependencies out of the library.
-cat > "${STAGING}/game.project" <<'PROJECT'
+cat > "${STAGING}/game.project" <<PROJECT
 [project]
 title = Defold Lightbaker
+version = ${EXTENSION_VERSION}
 
 [library]
 include_dirs = lightbaker
@@ -67,7 +67,8 @@ rm -f "${ARCHIVE}"
 unzip -p "${ARCHIVE}" game.project | grep -Fx 'include_dirs = lightbaker' >/dev/null
 unzip -tq "${ARCHIVE}" lightbaker/ext.manifest lightbaker/plugins/share/pluginLightbakerExt.jar \
     lightbaker/assets/baked_lighting.glsl lightbaker/assets/probe_pbr.glsl \
-    lightbaker/editor/src/surface_gi.clj lightbaker/editor/resources/templates/template.surfacegi
+    lightbaker/editor/src/surface_gi.clj lightbaker/editor/resources/templates/template.surfacegi \
+    lightbaker/editor/resources/install.lightbakerhost
 checksum="$("${SCRIPT_DIR}/sha256_file.sh" "${ARCHIVE}")"
 printf '%s  %s\n' "${checksum}" "${ARCHIVE_NAME}" > "${ARCHIVE}.sha256"
 echo "Assembled ${ARCHIVE}"

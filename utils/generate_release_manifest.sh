@@ -6,15 +6,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." >/dev/null 2>&1 && pwd)"
 RELEASE_DIR="${1:-${REPO_ROOT}/build/releases}"
 MANIFEST="${RELEASE_DIR}/lightbaker-host-manifest.json"
 PLATFORMS=(arm64-macos x86_64-macos x86_64-linux arm64-linux x86_64-win32)
-TOOL_VERSION="$(sed -n 's/^project(lightmap_bake VERSION \([^ ]*\).*/\1/p' \
-    "${REPO_ROOT}/tools/lightmap-bake/CMakeLists.txt" | head -n 1)"
-
+source "${SCRIPT_DIR}/release_versions.sh"
 mkdir -p "${RELEASE_DIR}"
 RELEASE_DIR="$(cd "${RELEASE_DIR}" >/dev/null 2>&1 && pwd)"
 MANIFEST="${RELEASE_DIR}/lightbaker-host-manifest.json"
 TEMP_MANIFEST="${MANIFEST}.tmp"
 {
-    printf '{"format_version":1,"tool_version":"%s","host_artifacts":[' "${TOOL_VERSION}"
+    printf '{"format_version":1,"extension_version":"%s","tool_version":"%s","host_artifacts":[' \
+        "${EXTENSION_VERSION}" "${TOOL_VERSION}"
     separator=""
     for platform in "${PLATFORMS[@]}"; do
         archive_name="lightbaker-host-${platform}.zip"
@@ -49,7 +48,7 @@ TEMP_MANIFEST="${MANIFEST}.tmp"
         separator=","
     done
     printf ']'
-    extension="${RELEASE_DIR}/defold-lightbaker-${TOOL_VERSION}.zip"
+    extension="${RELEASE_DIR}/defold-lightbaker-${EXTENSION_VERSION}.zip"
     if [[ -s "${extension}" ]]; then
         extension_name="$(basename "${extension}")"
         extension_checksum="$("${SCRIPT_DIR}/sha256_file.sh" "${extension}")"

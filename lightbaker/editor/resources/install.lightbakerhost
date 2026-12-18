@@ -1,1 +1,9 @@
-Explicit request to install the verified native Lightbaker host for this computer.
+# Native baker required for source installs. The release tag identifies the
+# archives on GitHub and can stay pinned across editor-only updates.
+tool_version=0.2.0
+release_tag=v0.2.0
+sha256.arm64-linux=80fef667e4b46c997c279c511ccefa04fab4d358b4224eb1f536f1674011b395
+sha256.arm64-macos=90f1a00237347358e84486d2f9c6f3d02c3373be9fa800852c4ebbbfec48d4be
+sha256.x86_64-linux=32ed47c41d456ced53484e44d9a80bdcc5936dc841fa5c4ab1a00d63044f69e5
+sha256.x86_64-macos=eb5770d61ea082dfaf7f109b9a0525117255df009b3abca3620d84790055bd65
+sha256.x86_64-win32=3dd9629280f078ffcd7e1de82139b33dd8b90defb819b4f5d0eee8162f38d705

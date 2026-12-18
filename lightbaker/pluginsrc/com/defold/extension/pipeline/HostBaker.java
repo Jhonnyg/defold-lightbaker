@@ -351,17 +351,8 @@ public final class HostBaker {
     }
 
     static File findExecutable(Project project) {
-        Platform platform = Platform.getHostPlatform();
-        String name = platform.isWindows() ? "lightmap-bake.exe" : "lightmap-bake";
-        File local = new File(
-                project.getRootDirectory(),
-                "lightbaker/plugins/bin/" + platform.getPair() + "/" + name);
-        if (local.isFile()) {
-            return local;
-        }
-        return new File(
-                project.getPluginsDirectory(),
-                "lightbaker/plugins/bin/" + platform.getPair() + "/" + name);
+        return HostInstaller.findExecutable(Path.of(project.getRootDirectory()),
+                Path.of(project.getPluginsDirectory()), Platform.getHostPlatform().getPair()).toFile();
     }
 
     private static CompileExceptionError error(IResource owner, String message) {

@@ -465,28 +465,32 @@
     ^String operation
     (object-array [directory])))
 
-(defn- missing-host [workspace]
+(defn- install-request [workspace]
   (let [directory (.getAbsolutePath (workspace/project-directory workspace))]
-    (when-let [platform (host-command! "missingHost" directory)]
+    (when-let [[platform version previous] (host-command! "installRequest" directory)]
       (let [suffix (if (string/ends-with? platform "-win32") ".exe" "")
 
             path
             (str "/lightbaker/plugins/bin/" platform "/lightmap-bake" suffix)]
         (when-not (workspace/find-resource workspace path)
-          platform)))))
+          {:platform platform :version version :previous previous})))))
 
 (defn- prepare-operation [localization workspace {:keys [operation] :as options}]
-  (if-let [platform (and (#{"--bake" "--enable"} operation)
-                         (missing-host workspace))]
+  (if-let [{:keys [platform version previous]}
+           (and (#{"--bake" "--enable" :install-host} operation)
+                (install-request workspace))]
     (when (dialogs/make-confirmation-dialog
             localization
             {:title "Lightbaker"
-             :header "Install Lightbaker for this computer?"
-             :content (str "Lightbaker needs a native tool for " platform
-                           ". Download it from GitHub, verify its checksum and install it in this project? "
-                           "Baking will continue automatically.")
+             :header (if previous "Update the native Lightbaker tool?" "Install Lightbaker for this computer?")
+             :content (str "This project needs native baker " version " for " platform ". "
+                           (when previous (str "The last installed version was " previous ". "))
+                           "Download it from GitHub, verify its checksum and install it in this project?"
+                           (when-not (= :install-host operation) " Baking will continue automatically."))
              :buttons [{:text "Cancel" :cancel-button true}
-                       {:text "Install and Continue" :default-button true :result true}]})
+                       {:text (if previous "Update and Continue" "Install and Continue")
+                        :default-button true
+                        :result true}]})
       (assoc options :install-host true))
     options))
 
@@ -532,10 +536,10 @@
                          "lightbaker/plugins/share/pluginLightbakerExt.jar"))))
   (enabled? []
     (and (not @baking) (disk-availability/available?)))
-  (run [workspace changes-view]
-    (when (compare-and-set! baking false true)
-      (run-operation! workspace changes-view "Lightbaker host tool"
-                      {:operation :install-host :progress-label "Installing"}))))
+  (run [workspace changes-view localization]
+    (when-let [options (prepare-operation localization workspace {:operation :install-host :progress-label "Installing"})]
+      (when (compare-and-set! baking false true)
+        (run-operation! workspace changes-view "Lightbaker host tool" options)))))
 
 (handler/defhandler ::bake :global
   (active? [selection selection-context]

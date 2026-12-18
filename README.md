@@ -25,12 +25,18 @@ The materials use Defold's built-in glTF shaders. No separate shader library
 is required. Use the same Defold version for Bob, the editor and the engine.
 The baker runs on your development machine. Games using lightmaps or probes
 also need a Defold engine built with the included native extension.
+
 ## Run the examples from source
 
 Open this repository's `game.project` in Defold and start a bake or generate
 lightmap UVs. If the native baker is missing, choose **Install and Continue**.
 Lightbaker downloads the tool for your computer from GitHub, checks its
-SHA-256 digest and resumes the command. Later bakes reuse the installed tool.
+SHA-256 digest and resumes the command.
+
+If a later extension needs a different baker, the editor offers **Update and
+Continue** on the next bake or UV command. You can cancel and try again later.
+Editor-only updates reuse the same baker. Local builds take priority and
+the installer leaves them untouched.
 
 To prepare for offline work, right-click **game.project** in Assets and
 choose **Install Lightbaker Host Tool**. You can also [build the tool locally](docs/DEVELOPMENT.md).

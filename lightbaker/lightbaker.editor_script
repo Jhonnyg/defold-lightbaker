@@ -17,32 +17,62 @@ end
 
 local INSTALL_HOST = "lightbaker/editor/resources/install.lightbakerhost"
 
+local function read_file(path)
+    local attributes = editor.external_file_attributes(path)
+    if not attributes.exists or not attributes.is_file then
+        return nil
+    end
+    local file = assert(io.open(attributes.path, "rb"))
+    local contents = file:read("*a")
+    file:close()
+    return contents
+end
+
+local function executable_name()
+    return ends_with(editor.platform, "win32") and "lightmap-bake.exe" or "lightmap-bake"
+end
+
 local function host_path()
-    local executable_name = editor.platform:sub(-#"win32") == "win32"
-        and "lightmap-bake.exe"
-        or "lightmap-bake"
-    return string.format("lightbaker/plugins/bin/%s/%s", editor.platform, executable_name)
+    return string.format("lightbaker/plugins/bin/%s/%s", editor.platform, executable_name())
 end
 
-local function host_executable()
+local function cache_path()
+    return ".internal/lightbaker/" .. editor.platform .. "/"
+end
+
+local function existing_file(path)
+    local file = editor.external_file_attributes(path)
+    return file.exists and file.is_file and file.path or nil
+end
+
+local function provided_host()
     local relative = host_path()
-    local source = editor.external_file_attributes(relative)
-    if source.exists and source.is_file then
-        return source.path
-    end
-    local extracted = editor.external_file_attributes("build/plugins/" .. relative)
-    if extracted.exists and extracted.is_file then
-        return extracted.path
-    end
+    return existing_file(relative) or existing_file("build/plugins/" .. relative)
 end
 
--- A library can contain the tool even before Bob extracts it to build/plugins.
--- Never prompt for a download if the mounted library already provides it.
+-- Read the same pins as Bob, including when this extension is mounted from a ZIP.
+local function managed_host()
+    local pins = {}
+    for key, value in editor.get("/" .. INSTALL_HOST, "text"):gmatch("([%w_.-]+)=([%w_.-]+)") do
+        pins[key] = value
+    end
+    local version = assert((pins.tool_version or ""):match("^%d+%.%d+%.%d+$"), "Invalid native baker version")
+    local digest = assert(pins["sha256." .. editor.platform], "No Lightbaker host release for " .. editor.platform)
+    local directory = cache_path() .. version .. "/"
+    local expected = string.format("format_version=1\nplatform=%s\ntool_version=%s\narchive_sha256=%s\n",
+        editor.platform, version, digest)
+    if read_file(directory .. "install.properties") == expected then
+        return version, existing_file(directory .. executable_name())
+    end
+    return version
+end
+
 local function prepare_host()
-    local executable = host_executable()
+    local executable = provided_host()
     if executable then
         return "ready", executable
     end
+    -- A mounted library can contain the tool even before Bob extracts it.
     local jar = "lightbaker/plugins/share/pluginLightbakerExt.jar"
     if not editor.external_file_attributes(jar).is_file then
         if editor.resource_attributes("/" .. host_path()).is_file
@@ -50,17 +80,25 @@ local function prepare_host()
             return "packaged"
         end
     end
+    local version, installed = managed_host()
+    if installed then
+        return "ready", installed
+    end
+    local previous = (read_file(cache_path() .. "last-installed") or ""):match("^(%d+%.%d+%.%d+)%s*$")
+    local update = previous and previous ~= version
+    local description = update
+        and string.format("This project needs native baker %s for %s. The last installed version was %s.",
+            version, editor.platform, previous)
+        or string.format("Lightbaker needs native baker %s for %s.", version, editor.platform)
     local ui = editor.ui
     local approved = ui.show_dialog(ui.dialog({
-        title = "Install Lightbaker for this computer?",
+        title = update and "Update the native Lightbaker tool?" or "Install Lightbaker for this computer?",
         content = ui.paragraph({
-            text = string.format(
-                "Lightbaker needs a native tool for %s. Download it from GitHub, verify its checksum and install it in this project? The operation will resume automatically.",
-                editor.platform)
+            text = description .. " Download it from GitHub, verify its checksum and install it in this project? The operation will resume automatically."
         }),
         buttons = {
             ui.dialog_button({text = "Cancel", cancel = true, result = false}),
-            ui.dialog_button({text = "Install and Continue", default = true, result = true})
+            ui.dialog_button({text = update and "Update and Continue" or "Install and Continue", default = true, result = true})
         }
     }))
     if approved then
@@ -229,17 +267,6 @@ local function publish_probe_outputs(path)
     return preview, report
 end
 
-local function read_file(path)
-    local attributes = editor.external_file_attributes(path)
-    if not attributes.exists or not attributes.is_file then
-        return nil
-    end
-    local file = assert(io.open(attributes.path, "rb"))
-    local contents = file:read("*a")
-    file:close()
-    return contents
-end
-
 local BAKE_LIGHTMAPS = editor.command({
     id = "lightbaker.bake-lightmaps",
     label = "Bake Lightmaps",
@@ -288,7 +315,11 @@ local GENERATE_LIGHTMAP_UVS = editor.command({
             -- UV generation invokes the executable directly, before any asset build.
             local target = mode == "install" and INSTALL_HOST or "builtins/graphics/default.texture_profiles"
             editor.bob({build_input = {target}}, "build")
-            executable = host_executable()
+            executable = provided_host()
+            if not executable and mode == "install" then
+                local _, installed = managed_host()
+                executable = installed
+            end
             if not executable then
                 error("Lightbaker: missing host baker for " .. editor.platform
                     .. ". Use the assembled release ZIP and choose Project > Fetch Libraries.")

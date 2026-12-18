@@ -34,7 +34,7 @@ PLUGIN_JAR="$REPO_ROOT/lightbaker/plugins/share/pluginLightbakerExt.jar"
 javac --release 11 -encoding UTF-8 -classpath "$PLUGIN_JAR" -d "$VERIFY_CLASSES" \
     "$SCRIPT_DIR/pipeline_plugin/HostInstallerVerifier.java"
 java -classpath "$PLUGIN_JAR$CLASSPATH_SEPARATOR$VERIFY_CLASSES" \
-    com.defold.extension.pipeline.HostInstallerVerifier
+    com.defold.extension.pipeline.HostInstallerVerifier "$REPO_ROOT/lightbaker/editor/resources/install.lightbakerhost"
 
 # Deliberately omit the extension JAR from the class path. Bob must extract it
 # from lightbaker/plugins/share and discover it through its plugin scanner.

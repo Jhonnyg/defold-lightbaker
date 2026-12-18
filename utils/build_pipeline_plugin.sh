@@ -78,6 +78,9 @@ javac \
     -d "${BUILD_DIR}/classes" \
     "${JAVA_SOURCES[@]}"
 
+# Pin the same native release and archive checksums used by the editor.
+cp "${REPO_ROOT}/lightbaker/editor/resources/install.lightbakerhost" \
+    "${BUILD_DIR}/classes/com/defold/extension/pipeline/"
 jar --create --file "${PLUGIN_JAR}" -C "${BUILD_DIR}/classes" .
 mkdir -p "$(dirname "${TARGET_JAR}")"
 cp "${PLUGIN_JAR}" "${TARGET_JAR}"
