@@ -6,6 +6,7 @@ local save_calls = 0
 local real_io_open = io.open
 local single_lightmap_resource = io.stdout
 local single_probe_resource = io.stderr
+local texture_profiles
 
 io.open = function(path, mode)
     if path == "/absolute/build/default/examples/cornell/cornell_lightmap_diagnostics.json" then
@@ -49,6 +50,10 @@ editor = {
         return property == "path" and type(resource.path) == "string"
     end,
     get = function(resource, property)
+        if resource == "/game.project" then
+            assert(property == "graphics.texture_profiles")
+            return texture_profiles
+        end
         assert(property == "path")
         if resource == single_lightmap_resource then
             return "/examples/cornell/cornell.lightmap"
@@ -121,9 +126,10 @@ bake.run({selection = {
 assert(#bob_calls == 1)
 assert(bob_calls[1].command == "build")
 local inputs = bob_calls[1].options.build_input
-assert(#inputs == 2)
+assert(#inputs == 3)
 assert(inputs[1] == "a/first.lightmap")
 assert(inputs[2] == "z/last.lightmap")
+assert(inputs[3] == "builtins/graphics/default.texture_profiles")
 assert(save_calls == 1)
 assert(#execute_calls == 2)
 assert(execute_calls[1][1] == "cp")
@@ -160,10 +166,12 @@ assert(preview.id == "lightbaker.show-lightmap-preview")
 assert(preview.label == "Bake and Show Lightmap Preview")
 assert(preview.query.selection.cardinality == "one")
 assert(preview.active({selection = single_lightmap_resource}))
+texture_profiles = "/config/custom.texture_profiles"
 preview.run({selection = single_lightmap_resource})
 assert(#bob_calls == 2)
 assert(save_calls == 2)
 assert(bob_calls[2].options.build_input[1] == "examples/cornell/cornell.lightmap")
+assert(bob_calls[2].options.build_input[2] == "config/custom.texture_profiles")
 assert(#opened_files == 1)
 assert(opened_files[1] == "/absolute/examples/cornell/cornell_lightmap_preview.png")
 
@@ -183,6 +191,7 @@ assert(#bob_calls == 3)
 assert(save_calls == 3)
 assert(bob_calls[3].options.build_input[1] == "a/first.probevolume")
 assert(bob_calls[3].options.build_input[2] == "z/last.probevolume")
+assert(bob_calls[3].options.build_input[3] == "config/custom.texture_profiles")
 assert(#execute_calls == 4)
 assert(execute_calls[1][3] == "a/first_probe_preview.png")
 assert(execute_calls[2][3] == "a/first_probe_report.json")
@@ -196,10 +205,12 @@ assert(probe_preview.id == "lightbaker.show-probe-volume-preview")
 assert(probe_preview.label == "Bake and Show Probe Volume Preview")
 assert(probe_preview.query.selection.cardinality == "one")
 assert(probe_preview.active({selection = single_probe_resource}))
+texture_profiles = "/builtins/graphics/default.texture_profiles"
 probe_preview.run({selection = single_probe_resource})
 assert(#bob_calls == 4)
 assert(save_calls == 4)
 assert(bob_calls[4].options.build_input[1] == "examples/cornell/cornell.probevolume")
+assert(bob_calls[4].options.build_input[2] == "builtins/graphics/default.texture_profiles")
 assert(#execute_calls == 2)
 assert(opened_files[2] == "/absolute/examples/cornell/cornell_probe_preview.png")
 
