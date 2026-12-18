@@ -15,6 +15,7 @@
 package com.defold.extension.pipeline;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -27,6 +28,10 @@ import com.dynamo.bob.ProtoBuilder;
 import com.dynamo.bob.ProtoParams;
 import com.dynamo.bob.Task;
 import com.dynamo.bob.fs.IResource;
+import com.dynamo.bob.pipeline.TextureGenerator;
+import com.dynamo.bob.util.TextureUtil;
+import com.dynamo.graphics.proto.Graphics.TextureImage;
+import com.google.protobuf.ByteString;
 import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
 
 /** Cacheable .probevolume build pipeline. */
@@ -37,7 +42,7 @@ import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
         outExt = ".probevolumec",
         isCacheble = true)
 public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Builder> {
-    private static final String PIPELINE_REVISION = "4-probe-visibility";
+    private static final String PIPELINE_REVISION = "5-probe-sun-shadow";
 
     @Override
     public Task create(IResource input) throws IOException, CompileExceptionError {
@@ -54,6 +59,9 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
         }
         taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.diagnosticsSuffix()));
         taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.previewSuffix()));
+        if (descriptor.getSunShadowResolution() > 0) {
+            taskBuilder.addOutput(input.changeExt(ProbeVolumeUtil.SUN_TEXTURE_SUFFIX));
+        }
 
         // The collection is consumed as source data by SceneDiscovery. Do not
         // create a compiled .collectionc dependency here: a .probevolume may
@@ -89,6 +97,34 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
         task.output(diagnosticsIndex).setContent(
                 assembled.getDiagnostics());
         task.output(diagnosticsIndex + 1).setContent(assembled.getPreview());
+        if (descriptor.getSunShadowResolution() > 0) {
+            TextureUtil.writeGenerateResultToResource(
+                    sunTexture(assembled.getSunDepth(), descriptor.getSunShadowResolution()),
+                    task.output(diagnosticsIndex + 2));
+        }
+    }
+
+    // Keep the two depth bytes exact on all targets. The native baker already
+    // writes rows in increasing texture V. No image flip, sRGB, mipmaps or compression.
+    private static TextureGenerator.GenerateResult sunTexture(ByteString depth, int size) {
+        byte[] rgba = new byte[size * size * 4];
+        for (int i = 0; i < size * size; ++i) {
+            rgba[4 * i] = depth.byteAt(2 * i);
+            rgba[4 * i + 1] = depth.byteAt(2 * i + 1);
+            rgba[4 * i + 3] = (byte) 255;
+        }
+        TextureGenerator.GenerateResult result = new TextureGenerator.GenerateResult();
+        result.imageDatas = new ArrayList<>();
+        result.imageDatas.add(rgba);
+        result.textureImage = TextureImage.newBuilder()
+                .setType(TextureImage.Type.TYPE_2D).setCount(1)
+                .addAlternatives(TextureImage.Image.newBuilder()
+                        .setWidth(size).setHeight(size).setOriginalWidth(size).setOriginalHeight(size)
+                        .setFormat(TextureImage.TextureFormat.TEXTURE_FORMAT_RGBA)
+                        .addMipMapOffset(0).addMipMapSize(rgba.length).setDataSize(rgba.length)
+                        .addMipMapSizeCompressed(rgba.length).addMipMapDimensions(size).addMipMapDimensions(size))
+                .build();
+        return result;
     }
 
     private void addModelDependencies(

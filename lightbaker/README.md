@@ -62,6 +62,19 @@ stay local.
 Probes require no second UV set. The object receives baked light. Moving it
 doesn't change the light on other objects.
 
+### Sunlight on moving models
+
+For a fixed sun, set **Sun Shadow Resolution** under **Transport** on
+the probe volume, then choose **Bake Probe Volume**. Start with 1024.
+The bake requires one directional light. The probe receiver samples the
+shared depth map on each fragment to light only the parts that see the sun.
+This works with CPU and GPU probe sampling in the default material mode (1).
+
+Zero disables the map and preserves the original probe lighting. The 1024
+map costs 4 MiB per volume. Moving objects receive shadows from static
+geometry and cannot cast shadows into this map. Rebake when the sun or
+the shadow casters change. See [probe settings](commonsrc/PROBEVOLUME_RESOURCE.md#static-sun-shadows).
+
 ## Surface GI for changing lights
 
 Use this option with a compatible **Defold Render Pipeline** project.

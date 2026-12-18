@@ -23,6 +23,7 @@ uniform probe_uniforms
     vec4 probe_volume_fallback;
 };
 
+#define LIGHTBAKER_PROBE
 #include "/lightbaker/assets/baked_lighting.glsl"
 #include "/lightbaker/assets/probe_pbr.glsl"
 

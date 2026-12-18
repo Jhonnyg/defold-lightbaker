@@ -54,6 +54,10 @@
   (delay (workspace/load-class!
            "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeVolumeDesc")))
 
+(def ^:private probe-volume-cls
+  (delay (workspace/load-class!
+           "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeVolume")))
+
 (def ^:private probe-brick-cls
   (delay (workspace/load-class!
            "com.defold.lightbaker.proto.ProbeVolumeDDF$ProbeBrick")))
@@ -419,7 +423,8 @@
         sh-order (get-in pb [:settings :sh-order] 1)
         coefficients-per-probe (* 3 (long (Math/pow (inc sh-order) 2)))
         bytes-per-probe (+ 16 (* 4 coefficients-per-probe))
-        runtime-bytes (+ 128 (* brick-count 64) (* probe-count bytes-per-probe))]
+        sun-size (get pb :sun-shadow-resolution 0)
+        runtime-bytes (+ 128 (* brick-count 64) (* probe-count bytes-per-probe) (* 4 sun-size sun-size))]
     {:bounds-min bounds-min
      :bounds-max bounds-max
      :grid grid
@@ -461,6 +466,9 @@
       (setting-error node-id pb
                      (not (#{0 16 32} (get settings :visibility-resolution 0)))
                      "Visibility face size must be 0, 16 or 32.")
+      (setting-error node-id pb
+                     (not (#{0 128 256 512 1024 2048} (get pb :sun-shadow-resolution 0)))
+                     "Sun shadow resolution must be 0, 128, 256, 512, 1024 or 2048.")
       (setting-error node-id pb
                      (not (#{1 2} (:sh-order settings)))
                      "SH order must be 1 (L1) or 2 (L2).")
@@ -552,7 +560,8 @@
                       (map #(vector :settings :bounds-max %) (range 3))
                       [[:settings :grid-x] [:settings :grid-y] [:settings :grid-z]
                        [:settings :cell-spacing] [:settings :boundary-margin]
-                       [:settings :sh-order] [:settings :visibility-resolution] [:settings :samples-per-probe]
+                       [:settings :sh-order] [:settings :visibility-resolution] [:sun-shadow-resolution]
+                       [:settings :samples-per-probe]
                        [:settings :max-bounces] [:settings :exclude-direct-emission]
                        [:settings :random-seed] [:settings :firefly-clamp]
                        [:settings :indirect-intensity]
@@ -597,6 +606,8 @@
                  :help "L1 stores 4 coefficients per color channel and is the portable default. L2 stores 9 for stronger directional fidelity."}
                 {:path [:settings :visibility-resolution] :label "Visibility Face Size" :type :integer
                  :help "Choose 0 (disabled), 16 or 32 texels per cube face."}
+                {:path [:sun-shadow-resolution] :label "Sun Shadow Resolution" :type :integer :minimum 0 :maximum 2048
+                 :help "Use 0 to disable or 128, 256, 512, 1024 or 2048 to bake shadows for moving receivers. Requires one fixed directional light."}
                 {:path [:settings :exclude-direct-emission] :label "Exclude Direct Emission" :type :boolean
                  :help "Use when runtime lights supply direct lamp lighting. Reflected mesh emission still contributes to probes."}
                 {:path [:settings :samples-per-probe] :label "Samples Per Probe" :type :integer :minimum 1}
@@ -790,17 +801,27 @@
                                    (derived-brick-resource resource %))
                                 (range brick-count))
           volume-content (read-build-bytes volume-resource)
-          brick-contents (mapv read-build-bytes brick-resources)]
-      (if (and volume-content (every? some? brick-contents))
-        (let [brick-targets (mapv #(prebaked-target _node-id %1 %2 nil)
-                                  brick-resources brick-contents)
-              volume-target (prebaked-target _node-id volume-resource volume-content brick-targets)]
+          volume (when volume-content
+                   (protobuf/bytes->map-with-defaults @probe-volume-cls volume-content))
+          sun-size (get pb :sun-shadow-resolution 0)
+          sun-resource (when (pos? sun-size)
+                         (when-let [path (:sun-shadow-texture volume)]
+                           (some-> (derived-compiled-resource resource path "texturec")
+                                   workspace/make-build-resource)))
+          resources (cond-> brick-resources sun-resource (conj sun-resource))
+          contents (mapv read-build-bytes resources)]
+      (if (and volume-content
+               (= sun-size (get volume :sun-shadow-resolution 0))
+               (or (zero? sun-size) sun-resource)
+               (every? some? contents))
+        (let [targets (mapv #(prebaked-target _node-id %1 %2 nil) resources contents)
+              volume-target (prebaked-target _node-id volume-resource volume-content targets)]
           [volume-target])
         (g/map->error
           {:_node-id _node-id
            :_label :build-targets
            :severity :fatal
-           :message (str "Probe volume has not been baked for the current grid. "
+           :message (str "Probe volume has not been baked for the current grid and sun settings. "
                          "Right-click " (resource/proj-path resource)
                          " and choose 'Bake Probe Volume', then build again.")})))
     (catch Throwable error

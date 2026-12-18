@@ -5,7 +5,7 @@ results in a `.probevolumec` resource and one or more probe bricks.
 
 ## Bake settings
 
-Version 1 keeps all probe controls in `settings`. In version 2, the grid
+Version 1 keeps probe grid and sampling controls in `settings`. In version 2, the grid
 and data layout stay there. Sampling, relocation and filtering move into
 [`bake_options`](README.md#lightmap-and-probe-bake-options). Bob converts
 either version to the same `ProbeBakeSettings` for the native baker.
@@ -34,6 +34,31 @@ baked-light adjustment as their `.lightmap` counterparts before SH projection.
 Their neutral values are `1.0`. Matching the values between a lightmap and an
 overlapping probe volume keeps static surfaces and dynamic probe receivers
 visually coherent; changing either value requires rebaking the probe volume.
+
+## Static sun shadows
+
+The optional top-level `sun_shadow_resolution` field accepts 0 (the default),
+128, 256, 512, 1024 or 2048 in both source versions. A nonzero size requires
+exactly one directional light. **Bake Probe Volume** fits the map to the full
+authored bounds. It traces towards the volume from the sun, including blockers
+outside the bounds and respecting alpha masks and shadow exclusions.
+
+Bob stores the map in `<name>_probe_sun.texturec` beside the probe bricks.
+The volume owns the texture and shares it across receivers. Linear RGBA8
+uses four bytes per texel, with the high and low depth bytes in R and G.
+Use nearest filtering and compare before blending the four adjacent samples.
+
+`lightbaker.get_probe_volume(path).sun_shadow` is absent when disabled.
+Otherwise it provides `texture`, `resolution`, `radiance` and three vector4 rows
+(`u`, `v` and `depth`). Dot each row with the homogeneous world position to get
+normalized texture coordinates and receiver depth. The negative normalized
+XYZ part of the depth row points toward the sun. Direct sunlight is evaluated
+in the receiver shader in mode 1. It is independent of the SH intensity and
+the editor's probe preview. Modes 0 and 2 continue to use live direct light.
+
+The sun and shadow casters must stay fixed. Rebuild the volume after changing
+them and rebake any affected static lightmaps. Animated objects can receive
+shadows, but they do not cast into this map.
 
 ## Contributors
 
@@ -120,8 +145,8 @@ repaired (blue), unusable (red), and high-variance (yellow) probes without
 replacing the larger irradiance spheres.
 
 An ordinary Editor build intentionally does not start an expensive bake. It
-packages the most recent explicit bake through `.probevolumec` and
-`.probebrickc` build targets. If the descriptor has never been baked, or its
+packages the most recent explicit bake through `.probevolumec`,
+`.probebrickc` and any sun shadow `.texturec` build targets. If the descriptor has never been baked, or its
 grid now needs a different number of bricks, Build Errors asks the author to
 run **Bake Probe Volume** first.
 

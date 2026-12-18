@@ -91,6 +91,10 @@ public final class ProbeVolumeUtil {
         }
 
         ProbeBakeSettings settings = descriptor.getSettings();
+        int sunSize = descriptor.getSunShadowResolution();
+        if (sunSize != 0 && (sunSize < 128 || sunSize > 2048 || Integer.bitCount(sunSize) != 1)) {
+            throw error(owner, "sun_shadow_resolution must be 0, 128, 256, 512, 1024 or 2048");
+        }
         int faceSize = settings.getVisibilityResolution();
         if (faceSize != 0 && faceSize != 16 && faceSize != 32) {
             throw error(owner, "visibility_resolution must be 0, 16 or 32");
@@ -220,6 +224,8 @@ public final class ProbeVolumeUtil {
     public static String brickSuffix(int brickIndex) {
         return "_probe_brick_" + brickIndex + ".probebrickc";
     }
+
+    static final String SUN_TEXTURE_SUFFIX = "_probe_sun.texturec";
 
     public static String diagnosticsSuffix() {
         return "_probe_diagnostics.json";

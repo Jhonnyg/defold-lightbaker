@@ -130,6 +130,16 @@ public final class AuthoringVerifier {
         check(volume.getSettings().getSamplesPerProbe() == 64 && volume.getSettings().getMaxBounces() == 2
                 && volume.getSettings().getFilterStrength() == 0.35f && volume.getSettings().getRelocateObstructed(),
                 "Probe template drift");
+        check(volume.getSunShadowResolution() == 0, "Sun shadows must default to off");
+        for (int size : new int[]{-1, 1, 64, 384, 4096}) {
+            try {
+                ProbeVolumeUtil.validateAndResolve(null, volume.toBuilder()
+                        .setCollection("/room.collection").setSunShadowResolution(size).build());
+                throw new AssertionError("Invalid sun shadow resolution accepted: " + size);
+            } catch (CompileExceptionError expected) {
+                check(expected.getMessage().contains("sun_shadow_resolution"), "Wrong sun resolution error");
+            }
+        }
 
         // Explicit defaults, zero and false must retain presence. Unknown map
         // entries survive saving but cannot influence a bake silently.

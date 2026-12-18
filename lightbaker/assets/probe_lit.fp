@@ -17,6 +17,7 @@ uniform probe_uniforms
     vec4 probe_sh_l2_last;
 };
 
+#define LIGHTBAKER_PROBE
 #include "/lightbaker/assets/baked_lighting.glsl"
 #include "/lightbaker/assets/probe_pbr.glsl"
 

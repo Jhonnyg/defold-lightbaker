@@ -1,5 +1,6 @@
 format_version: 1
 collection: "/examples/gallery/gallery.collection"
+sun_shadow_resolution: 1024
 settings {
   bounds_min: -3.85
   bounds_min: 0.18

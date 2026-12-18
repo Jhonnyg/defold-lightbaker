@@ -2,9 +2,14 @@
 
 `lightbaker_ddf.proto` defines two versioned messages.
 
-- `ProbeBakeRequest` embeds the existing `BakeScene` and adds only probe-grid
-  settings. It does not duplicate Defold light or material representations.
+- `ProbeBakeRequest` embeds the existing `BakeScene` and probe settings.
+  The first brick may also request a `sun_shadow` with the full receiver bounds
+  and resolution. The host reuses the scene's directional light and casters.
 - `ProbeVolumeData` is the host result that Bob packages for the game.
+  Its optional `sun_shadow` contains three affine projection rows, linear RGB
+  radiance and row-major UNORM16 depth with the high byte first. Unoccluded
+  texels store 65535. Rows advance in texture V order. The map is independent
+  of the per-probe visibility cube faces and the SH coefficients.
 
 Version 1 uses an axis-aligned, X-fastest regular grid. Authors specify either
 three explicit dimensions or a maximum cell spacing. A boundary margin is

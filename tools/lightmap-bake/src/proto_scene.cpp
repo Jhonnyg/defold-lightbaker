@@ -706,6 +706,27 @@ namespace lightbaker
         options->filter_strength = settings.filter_strength();
         options->variance_warning_threshold = settings.variance_warning_threshold();
         options->sh_order = settings.sh_order();
+        if (request.has_sun_shadow())
+        {
+            const auto& sun = request.sun_shadow();
+            if (sun.bounds_min_size() != 3 || sun.bounds_max_size() != 3)
+            {
+                SetError(error, "Missing sun shadow receiver bounds");
+                return false;
+            }
+            for (int i = 0; i < 3; ++i)
+            {
+                if (!std::isfinite(sun.bounds_min(i)) || !std::isfinite(sun.bounds_max(i)) ||
+                    sun.bounds_min(i) >= sun.bounds_max(i))
+                {
+                    SetError(error, "Invalid sun shadow receiver bounds");
+                    return false;
+                }
+            }
+            options->sun_shadow_resolution = sun.resolution();
+            options->sun_bounds_min = {sun.bounds_min(0), sun.bounds_min(1), sun.bounds_min(2)};
+            options->sun_bounds_max = {sun.bounds_max(0), sun.bounds_max(1), sun.bounds_max(2)};
+        }
         options->visibility_resolution = settings.visibility_resolution();
         options->exclude_direct_emission = settings.exclude_direct_emission();
         if (!std::isfinite(options->firefly_clamp) || options->firefly_clamp < 0.0f ||
@@ -773,6 +794,21 @@ namespace lightbaker
         output.set_max_sample_variance(result.max_sample_variance);
         output.set_high_variance_probes(result.high_variance_probes);
         output.set_filter_visibility_rays(result.filter_visibility_rays);
+        if (!result.sun_shadow.depth.empty())
+        {
+            auto* sun = output.mutable_sun_shadow();
+            for (const Vec4& row : result.sun_shadow.projection)
+            {
+                sun->add_projection(row.x);
+                sun->add_projection(row.y);
+                sun->add_projection(row.z);
+                sun->add_projection(row.w);
+            }
+            sun->add_radiance(result.sun_shadow.radiance.x);
+            sun->add_radiance(result.sun_shadow.radiance.y);
+            sun->add_radiance(result.sun_shadow.radiance.z);
+            sun->set_depth(result.sun_shadow.depth.data(), result.sun_shadow.depth.size());
+        }
         output.set_failed_relocations(result.failed_relocation_probes);
         const auto convert_validity = [](ProbeValidity validity) {
             switch (validity)

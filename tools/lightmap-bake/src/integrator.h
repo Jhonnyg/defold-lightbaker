@@ -108,7 +108,8 @@ namespace lightbaker
         bool Occluded(const Vec3& origin,
                       const Vec3& direction,
                       float near_distance,
-                      float far_distance) const;
+                      float far_distance,
+                      float* blocker_distance = nullptr) const;
 
         // Find a surface within maximum_distance world units. Read hit only on success.
         bool ClosestSurface(const Vec3& position,

@@ -402,6 +402,103 @@ namespace lightbaker
             return ray_count;
         }
 
+        struct SunWork
+        {
+            const SceneIntegrator& integrator;
+            Vec3 origin, step_u, step_v, direction;
+            float range;
+            uint32_t size;
+            uint8_t* depth;
+        };
+
+        uint64_t TraceSunRow(const void* context, uint32_t y)
+        {
+            const SunWork& work = *static_cast<const SunWork*>(context);
+            const Vec3 row = work.origin + work.step_v * (y + 0.5f);
+            for (uint32_t x = 0; x < work.size; ++x)
+            {
+                const Vec3 origin = row + work.step_u * (x + 0.5f);
+                float distance = work.range;
+                work.integrator.Occluded(origin, work.direction, 0.0f, work.range, &distance);
+                const uint32_t depth = static_cast<uint32_t>(
+                    std::clamp(distance / work.range, 0.0f, 1.0f) * 65535.0f + 0.5f);
+                const uint32_t index = 2 * (y * work.size + x);
+                work.depth[index] = static_cast<uint8_t>(depth >> 8);
+                work.depth[index + 1] = static_cast<uint8_t>(depth);
+            }
+            return work.size;
+        }
+
+        // Orthographic XY covers receivers. Extend the near plane toward the
+        // sun to include shadow casters even when they lie outside the volume.
+        bool BakeSunShadow(const Scene& scene, const std::vector<Light>& lights,
+                           const SceneIntegrator& integrator, const ProbeBakeOptions& options,
+                           SunShadowMap& output, Error* error)
+        {
+            const uint32_t size = options.sun_shadow_resolution;
+            if (size < 128 || size > 2048 || (size & (size - 1)) != 0)
+            {
+                SetError(error, "Sun shadow resolution must be a power of two from 128 to 2048");
+                return false;
+            }
+            const Light* sun = nullptr;
+            for (const Light& light : lights)
+            {
+                if (light.type != LightType::Directional)
+                    continue;
+                if (sun)
+                {
+                    SetError(error, "Sun shadows require exactly one directional light, found multiple");
+                    return false;
+                }
+                sun = &light;
+            }
+            if (!sun)
+            {
+                SetError(error, "Sun shadows require a directional light in the probe collection");
+                return false;
+            }
+
+            const Vec3 forward = Normalize(sun->direction);
+            const Vec3 up = std::abs(forward.y) < 0.99f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+            const Vec3 right = Normalize(Cross(up, forward));
+            const Vec3 axes[] = {right, Cross(forward, right), forward};
+            const Vec3 center = (options.sun_bounds_max + options.sun_bounds_min) * 0.5f;
+            const Vec3 half = (options.sun_bounds_max - options.sun_bounds_min) * 0.5f;
+            Vec3 origin;
+            float span[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                const Vec3 axis = axes[i];
+                const Vec3 absolute = {std::abs(axis.x), std::abs(axis.y), std::abs(axis.z)};
+                const float radius = Dot(absolute, half);
+                const float padding = std::max(1.0e-5f, 4.0f * radius / size);
+                float start = Dot(axis, center) - radius;
+                if (i == 2)
+                {
+                    const Vec3 scene_center = (scene.bounds_min + scene.bounds_max) * 0.5f;
+                    const Vec3 scene_half = (scene.bounds_max - scene.bounds_min) * 0.5f;
+                    start = std::min(start, Dot(axis, scene_center) - Dot(absolute, scene_half));
+                }
+                start -= padding;
+                span[i] = Dot(axis, center) + radius + padding - start;
+                if (!(span[i] > 0) || !std::isfinite(span[i]))
+                {
+                    SetError(error, "Invalid sun shadow projection");
+                    return false;
+                }
+                origin += axis * start;
+                const Vec3 scaled = axis / span[i];
+                output.projection[i] = {scaled.x, scaled.y, scaled.z, -start / span[i]};
+            }
+            output.radiance = sun->color * sun->intensity;
+            output.depth.resize(2 * size * size);
+            const SunWork work = {integrator, origin, right * (span[0] / size),
+                                  axes[1] * (span[1] / size), forward, span[2], size, output.depth.data()};
+            RunBakeJobs("Sun shadows", TraceSunRow, &work, size, 1);
+            return true;
+        }
+
         struct ProbeWork
         {
             const SceneIntegrator&  m_Integrator;
@@ -602,7 +699,9 @@ namespace lightbaker
         // exceed its 2 GiB size limit before allocating or tracing any probes.
         const uint64_t sh_bytes = 12 * (options.sh_order + 1) * (options.sh_order + 1);
         const uint64_t bytes_per_probe = 12u * face_size * face_size + sh_bytes + 32u;
-        if (face_size && probe_count_64 > 0x7fffffffu / bytes_per_probe)
+        const uint64_t sun_bytes = 2ull * options.sun_shadow_resolution * options.sun_shadow_resolution;
+        if (options.sun_shadow_resolution > 2048 || sun_bytes > 0x7fffffffu ||
+            probe_count_64 > (0x7fffffffu - sun_bytes) / bytes_per_probe)
         {
             SetError(error, "probe visibility payload exceeds the host result size limit");
             return false;
@@ -625,6 +724,11 @@ namespace lightbaker
         {
             return false;
         }
+
+        result->sun_shadow = {};
+        if (options.sun_shadow_resolution &&
+            !BakeSunShadow(scene, lights, integrator, options, result->sun_shadow, error))
+            return false;
 
         integrator.PrepareProbeEmitters();
 
@@ -676,6 +780,7 @@ namespace lightbaker
         const float epsilon = std::max(1.0e-5f, scene_extent * 1.0e-5f);
         ProbeWork work = { integrator, resolved_options, result->probes.data(), epsilon };
         result->traced_rays = RunBakeJobs("Probes", TraceProbe, &work, (uint32_t)probe_count_64, 1);
+        result->traced_rays += options.sun_shadow_resolution * options.sun_shadow_resolution;
         return RepairAndFilterProbeGrid(
             integrator, resolved_options, result, error);
     }
@@ -738,6 +843,36 @@ namespace lightbaker
         {
             SetError(error, "two-sided shadow visibility self-test failed");
             return false;
+        }
+
+        // With a vertical sun the blocker sits above the entire receiver
+        // volume. Its center must shadow the volume only when casting is on.
+        Light sun;
+        sun.type = LightType::Directional;
+        sun.direction = {0, -1, 0};
+        sun.intensity = 3.0f;
+        const std::vector<Light> lights = {sun};
+        ProbeBakeOptions probes;
+        probes.sun_shadow_resolution = 128;
+        probes.sun_bounds_min = {-1, 0, -1};
+        probes.sun_bounds_max = {1, 0.8f, 1};
+        for (bool casting : {true, false})
+        {
+            scene.triangles.back().casts_shadows = casting;
+            SceneIntegrator integrator;
+            SunShadowMap map;
+            if (!integrator.Build(scene, lights, error) ||
+                !BakeSunShadow(scene, lights, integrator, probes, map, error))
+                return false;
+            const Vec4& z = map.projection[2];
+            const uint32_t middle = (64 * 128 + 64) * 2;
+            const float depth = (256.0f * map.depth[middle] + map.depth[middle + 1]) / 65535.0f;
+            if ((z.y * 0.5f + z.w > depth) != casting || map.radiance.x != 3.0f ||
+                map.depth[0] != 255 || map.depth[1] != 255)
+            {
+                SetError(error, "Sun shadow depth or caster exclusion self-test failed");
+                return false;
+            }
         }
 
         scene.triangles.back().casts_shadows = false;

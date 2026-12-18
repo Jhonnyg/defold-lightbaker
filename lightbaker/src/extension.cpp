@@ -203,6 +203,24 @@ static int GetProbeVolume(lua_State* L)
                               (float) ddf->m_GridY,
                               (float) ddf->m_GridZ));
     lua_settable(L, -3);
+    if (ddf->m_SunShadowResolution)
+    {
+        lua_createtable(L, 0, 6);
+        dmScript::PushHash(L, dmHashString64(ddf->m_SunShadowTexture));
+        lua_setfield(L, -2, "texture");
+        lua_pushinteger(L, ddf->m_SunShadowResolution);
+        lua_setfield(L, -2, "resolution");
+        PushFloat3(L, ddf->m_SunRadiance);
+        lua_setfield(L, -2, "radiance");
+        const char* rows[] = {"u", "v", "depth"};
+        for (uint32_t row = 0; row < 3; ++row)
+        {
+            const float* p = ddf->m_SunProjection.m_Data + 4 * row;
+            dmScript::PushVector4(L, dmVMath::Vector4(p[0], p[1], p[2], p[3]));
+            lua_setfield(L, -2, rows[row]);
+        }
+        lua_setfield(L, -2, "sun_shadow");
+    }
     lua_pushinteger(L, resource->m_Bricks[0]->m_DDF->m_VisibilityResolution);
     lua_setfield(L, -2, "visibility_resolution");
     lua_pushliteral(L, "brick_count");

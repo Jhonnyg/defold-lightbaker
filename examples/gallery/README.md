@@ -31,17 +31,21 @@ your build command from the project root to leave `game.project` unchanged.
 The newest 24 balls stay in the room. They bounce off each other and the
 gallery mesh. Invisible panes keep them inside the windows and skylight.
 
-Each ball samples the baked probes as it moves. Near the floor and walls,
-the nearest edge of the volume supplies the light. The balls receive the
-room's lighting without casting new shadows or changing the bake.
+Each ball samples bounced light from the probes. The same probe bake makes
+one 1024 x 1024 shadow map for the fixed sun. The ball shader checks which
+parts of the surface can see the sun through the windows. The balls receive
+shadows from the room and do not cast new shadows.
 
 ## What to look for
 
 - The window shadows and the light on the oak bench, prints and sculptures
   come from one lightmap. The sun shines through real openings in the mesh.
   A cool point light adds fill just under the skylight.
-- The balls sample one probe volume across both rooms. Shoot a ball through
-  the arch and watch its color change while the shadows on the floor stay fixed.
+- Shoot a ball across the window beams. Watch the bright side disappear as
+  it passes behind a window frame. The ball still picks up color from the room.
+- To compare the probe lighting alone, set **Sun Shadow Resolution** to 0 in
+  `gallery.probevolume`, rebake the volume and run again. Restore 1024 and
+  rebake to re-enable sunlight.
 - Open `gallery.probevolume` to inspect the grid. Try moving the preview
   point from the entrance through the arch to the second room at `(-1.22, 1.23, -3.64)`.
 

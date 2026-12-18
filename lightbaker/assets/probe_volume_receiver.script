@@ -166,6 +166,24 @@ local function configure_gpu_sampling(self)
 	return true
 end
 
+local function configure_sun(self)
+	local sun = lightbaker.get_probe_volume(self.probevolume).sun_shadow
+	if not sun then
+		return
+	end
+
+	-- The volume owns this texture. It follows the five glTF textures and
+	-- any SH textures, so CPU interpolation uses the same per-pixel shadow.
+	local receiver = model_url(self)
+	local unit = 5 + (self.gpu_volume and #self.gpu_volume.textures or 0)
+	go.set(receiver, "texture" .. unit, sun.texture)
+	go.set(receiver, "probe_sun_u", sun.u)
+	go.set(receiver, "probe_sun_v", sun.v)
+	go.set(receiver, "probe_sun_depth", sun.depth)
+	local rgb = sun.radiance
+	go.set(receiver, "probe_sun_radiance", vmath.vector4(rgb.x, rgb.y, rgb.z, 1 / sun.resolution))
+end
+
 local function update_gpu_status(self)
 	local position = go.get_world_position()
 	local minimum = self.gpu_volume.bounds_min
@@ -199,6 +217,7 @@ function init(self)
 		update_probe_constants(self)
 		print("Lightbaker: probe receiver using CPU interpolation")
 	end
+	configure_sun(self)
 end
 
 function update(self, dt)

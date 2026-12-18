@@ -67,6 +67,17 @@ check_example() {
     cmp "$old.lightmapc" "$output.lightmapc"
     cmp "${old}_lightmap.texturec" "${output}_lightmap.texturec"
     cmp "$old.probevolumec" "$output.probevolumec"
+    if [[ "$name" == gallery ]]; then
+        test -s "${output}_probe_sun.texturec"
+        cmp "${old}_probe_sun.texturec" "${output}_probe_sun.texturec"
+        # Switching off direct sunlight must leave the indirect probes identical.
+        sed '/^sun_shadow_resolution:/d' "$base.probevolume" > "$project/no-sun"
+        mv "$project/no-sun" "$base.probevolume"
+        bake_example "$name"
+        grep -F '"sun_shadow_resolution": 0' "${output}_probe_diagnostics.json"
+    else
+        test ! -e "${output}_probe_sun.texturec"
+    fi
     local brick
     for brick in "${old}_probe_brick_"*.probebrickc; do
         cmp "$brick" "$(dirname "$output")/$(basename "$brick")"

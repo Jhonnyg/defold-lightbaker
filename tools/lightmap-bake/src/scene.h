@@ -230,6 +230,9 @@ namespace lightbaker
         float variance_warning_threshold = 0.25f;
         uint32_t sh_order = 1;
         uint32_t visibility_resolution = 0;
+        uint32_t sun_shadow_resolution = 0;
+        Vec3 sun_bounds_min;
+        Vec3 sun_bounds_max;
         bool exclude_direct_emission = false;
         uint32_t samples = 64;
         uint32_t bounces = 2;
@@ -268,10 +271,18 @@ namespace lightbaker
         float sample_variance = 0.0f;
     };
 
+    struct SunShadowMap
+    {
+        Vec4 projection[3];
+        Vec3 radiance;
+        std::vector<uint8_t> depth;
+    };
+
     struct ProbeBakeResult
     {
         ProbeBakeOptions options;
         std::vector<ProbeSample> probes;
+        SunShadowMap sun_shadow;
         uint64_t traced_rays = 0;
         uint32_t valid_probes = 0;
         uint32_t relocated_probes = 0;

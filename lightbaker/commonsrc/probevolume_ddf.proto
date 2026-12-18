@@ -123,6 +123,9 @@ message ProbeVolumeDesc
 
     // Authoring v2 only. BakeAuthoring restores typed controls before export.
     optional dmStructDDF.Struct bake_options = 9;
+
+    // One static directional light for moving receivers. Zero disables it.
+    optional uint32 sun_shadow_resolution = 10 [default = 0];
 }
 
 enum ProbeCoefficientFormat
@@ -204,4 +207,10 @@ message ProbeVolume
     optional float intensity = 15 [default = 1.0];
     optional ProbeOutsideVolumeMode outside_volume_mode = 16
         [default = PROBE_OUTSIDE_VOLUME_MODE_FALLBACK];
+
+    // Linear, unfiltered depth. Projection is three world-to-UVZ rows.
+    optional string sun_shadow_texture = 17 [(resource) = true];
+    repeated float sun_projection = 18;
+    repeated float sun_radiance = 19;
+    optional uint32 sun_shadow_resolution = 20 [default = 0];
 }

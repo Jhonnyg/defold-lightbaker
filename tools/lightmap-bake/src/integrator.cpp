@@ -519,10 +519,15 @@ namespace lightbaker
     bool SceneIntegrator::Occluded(const Vec3& origin,
                                    const Vec3& direction,
                                    float near_distance,
-                                   float far_distance) const
+                                   float far_distance,
+                                   float* blocker_distance) const
     {
         SurfaceHit hit;
-        return TraceIntersection(origin, direction, near_distance, far_distance, &hit, RayQuery::Shadow);
+        if (!TraceIntersection(origin, direction, near_distance, far_distance, &hit, RayQuery::Shadow))
+            return false;
+        if (blocker_distance)
+            *blocker_distance = hit.distance;
+        return true;
     }
 
     bool SceneIntegrator::ClosestSurface(const Vec3& position,

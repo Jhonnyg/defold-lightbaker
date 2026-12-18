@@ -324,6 +324,22 @@ message ProbeBakeSettings
     optional bool exclude_direct_emission = 26 [default = false];
 }
 
+// Requested only on the first brick. Fit the projection to the whole
+// receiver volume, including the boundary margin, regardless of brick size.
+message SunShadowRequest
+{
+    required uint32 resolution = 1;
+    repeated float bounds_min = 2 [packed = true];
+    repeated float bounds_max = 3 [packed = true];
+}
+
+message SunShadowMap
+{
+    repeated float projection = 1 [packed = true]; // Three affine rows, U, V, depth.
+    repeated float radiance = 2 [packed = true];  // Linear RGB times intensity.
+    required bytes depth = 3;                    // Row-major UNORM16, high byte first.
+}
+
 // Versioned Bob/editor-to-host request. It deliberately carries BakeScene so
 // probe baking reuses the existing geometry, Defold materials, textures,
 // transforms, and native light component payloads.
@@ -332,6 +348,7 @@ message ProbeBakeRequest
     required uint32 format_version = 1;
     required BakeScene scene = 2;
     required ProbeBakeSettings settings = 3;
+    optional SunShadowRequest sun_shadow = 4;
 }
 
 enum ProbeValidity
@@ -413,4 +430,5 @@ message ProbeVolumeData
     optional uint32 high_variance_probes = 23;
     optional uint64 filter_visibility_rays = 24;
     optional uint32 failed_relocations = 25;
+    optional SunShadowMap sun_shadow = 26;
 }

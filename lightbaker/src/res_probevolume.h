@@ -36,8 +36,9 @@ namespace dmLightbaker
     {
         dmLightbakerDDF::ProbeVolume* m_DDF;
         dmArray<ProbeBrickResource*>  m_Bricks;
+        void*                         m_SunTexture;
 
-        ProbeVolumeResource() : m_DDF(0)
+        ProbeVolumeResource() : m_DDF(0), m_SunTexture(0)
         {
         }
 

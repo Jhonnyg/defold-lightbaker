@@ -35,6 +35,8 @@ import com.defold.lightbaker.proto.LightbakerDDF.ProbeBakeSettings;
 import com.defold.lightbaker.proto.LightbakerDDF.ProbeData;
 import com.defold.lightbaker.proto.LightbakerDDF.ProbeValidity;
 import com.defold.lightbaker.proto.LightbakerDDF.ProbeVolumeData;
+import com.defold.lightbaker.proto.LightbakerDDF.SunShadowMap;
+import com.defold.lightbaker.proto.LightbakerDDF.SunShadowRequest;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeBrick;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeBrickRef;
 import com.defold.lightbaker.proto.ProbeVolumeDDF.ProbeCoefficientFormat;
@@ -70,16 +72,19 @@ public final class ProbeVolumeAssembler {
         private final ProbeVolume volume;
         private final List<BrickOutput> bricks;
         private final byte[] preview;
+        private final ByteString sunDepth;
         private final byte[] diagnostics;
 
         private Result(
                 ProbeVolume volume,
                 List<BrickOutput> bricks,
                 byte[] preview,
+                ByteString sunDepth,
                 String diagnostics) {
             this.volume = volume;
             this.bricks = Collections.unmodifiableList(new ArrayList<>(bricks));
             this.preview = preview;
+            this.sunDepth = sunDepth;
             this.diagnostics = (diagnostics + "\n").getBytes(StandardCharsets.UTF_8);
         }
 
@@ -93,6 +98,10 @@ public final class ProbeVolumeAssembler {
 
         public byte[] getPreview() {
             return preview;
+        }
+
+        ByteString getSunDepth() {
+            return sunDepth;
         }
 
         public byte[] getDiagnostics() {
@@ -166,6 +175,8 @@ public final class ProbeVolumeAssembler {
         runtime.setIntensity(authorRuntime.getIntensity())
                 .setOutsideVolumeMode(authorRuntime.getOutsideVolumeMode());
 
+        int sunSize = descriptor.getSunShadowResolution();
+        ByteString sunDepth = ByteString.EMPTY;
         for (int brickIndex = 0; brickIndex < grid.brickCount(); brickIndex++) {
             int outputStartZ = grid.brickStartZ(brickIndex);
             int outputGridZ = grid.brickGridZ(brickIndex);
@@ -174,15 +185,37 @@ public final class ProbeVolumeAssembler {
                     ? 1
                     : Math.min(grid.gridZ, outputStartZ + outputGridZ + 1);
             int requestGridZ = requestEndZ - requestStartZ;
-            ProbeBakeRequest request = ProbeBakeRequest.newBuilder()
+            ProbeBakeRequest.Builder request = ProbeBakeRequest.newBuilder()
                     .setFormatVersion(1)
                     .setScene(scene)
                     .setSettings(brickSettings(
-                            descriptor.getSettings(), grid, requestStartZ, requestGridZ))
-                    .build();
-            HostProbeBaker.Result baked = HostProbeBaker.bake(project, owner, request);
+                            descriptor.getSettings(), grid, requestStartZ, requestGridZ));
+            if (brickIndex == 0 && sunSize > 0) {
+                request.setSunShadow(SunShadowRequest.newBuilder()
+                        .setResolution(sunSize)
+                        .addAllBoundsMin(descriptor.getSettings().getBoundsMinList())
+                        .addAllBoundsMax(descriptor.getSettings().getBoundsMaxList()));
+            }
+            HostProbeBaker.Result baked = HostProbeBaker.bake(project, owner, request.build());
             ProbeVolumeData host = baked.getVolume();
             validateHostBrick(owner, host, grid.gridX, grid.gridY, requestGridZ, shOrder);
+            if (request.hasSunShadow()) {
+                SunShadowMap sun = host.getSunShadow();
+                if (sun.getProjectionCount() != 12 || sun.getRadianceCount() != 3
+                        || sun.getDepth().size() != sunSize * sunSize * 2
+                        || sun.getProjectionList().stream().anyMatch(v -> !Float.isFinite(v))
+                        || sun.getRadianceList().stream().anyMatch(v -> !Float.isFinite(v) || v < 0)) {
+                    throw new CompileExceptionError(owner, 0,
+                            "Missing or invalid sun shadow map. Update the native Lightbaker tool and rebake.");
+                }
+                String path = owner.getPath().startsWith("/") ? owner.getPath() : "/" + owner.getPath();
+                runtime.setSunShadowTexture(ResourceUtil.replaceExt(
+                                path, ".probevolume", ProbeVolumeUtil.SUN_TEXTURE_SUFFIX))
+                        .setSunShadowResolution(sunSize)
+                        .addAllSunProjection(sun.getProjectionList())
+                        .addAllSunRadiance(sun.getRadianceList());
+                sunDepth = sun.getDepth();
+            }
 
             int cropStart = outputStartZ - requestStartZ;
             ProbeBrick.Builder payload = ProbeBrick.newBuilder()
@@ -255,7 +288,7 @@ public final class ProbeVolumeAssembler {
                     .setGridZ(outputGridZ));
         }
         byte[] preview = combinedPreview(owner, descriptor, grid, diagnostics);
-        return new Result(runtime.build(), brickOutputs, preview,
+        return new Result(runtime.build(), brickOutputs, preview, sunDepth,
                 diagnosticsJson(descriptor, grid, diagnostics));
     }
 
@@ -373,7 +406,8 @@ public final class ProbeVolumeAssembler {
         }
         int total = grid.probeCount();
         double invalidPercent = total == 0 ? 0.0 : unusable * 100.0 / total;
-        long runtimeBytes = payloadBytes + 128L + bricks.size() * 64L;
+        int sunSize = descriptor.getSunShadowResolution();
+        long runtimeBytes = payloadBytes + 128L + bricks.size() * 64L + 4L * sunSize * sunSize;
         float[] receiverPosition = receiverPreviewPosition(descriptor, grid);
         float[] receiverIrradiance = sampleReceiver(descriptor, grid, probes, receiverPosition);
         StringBuilder json = new StringBuilder();
@@ -392,6 +426,7 @@ public final class ProbeVolumeAssembler {
                 .append("  \"probe_count\": ").append(total).append(",\n")
                 .append("  \"traced_rays\": ").append(rays).append(",\n")
                 .append("  \"bake_time_ms\": ").append(elapsedMillis).append(",\n")
+                .append("  \"sun_shadow_resolution\": ").append(sunSize).append(",\n")
                 .append("  \"runtime_memory_bytes\": ").append(runtimeBytes).append(",\n")
                 .append("  \"invalid_percentage\": ").append(format(invalidPercent)).append(",\n")
                 .append("  \"counts\": {\"valid\": ").append(valid)

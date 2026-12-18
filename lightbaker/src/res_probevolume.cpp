@@ -161,6 +161,25 @@ namespace dmLightbaker
             return false;
         }
 
+        const uint32_t size = volume->m_SunShadowResolution;
+        if (size != 0)
+        {
+            if (size < 128 || size > 2048 || (size & (size - 1)) != 0 ||
+                !resource->m_SunTexture || volume->m_SunProjection.m_Count != 12 ||
+                volume->m_SunRadiance.m_Count != 3)
+                return false;
+            for (uint32_t i = 0; i < 12; ++i)
+            {
+                if (!isfinite(volume->m_SunProjection[i]))
+                    return false;
+            }
+            for (uint32_t i = 0; i < 3; ++i)
+            {
+                if (!isfinite(volume->m_SunRadiance[i]) || volume->m_SunRadiance[i] < 0)
+                    return false;
+            }
+        }
+
         uint32_t expected_start_z = 0;
         for (uint32_t index = 0; index < volume->m_Bricks.m_Count; ++index)
         {
@@ -282,6 +301,11 @@ namespace dmLightbaker
         }
 
         resource->m_Bricks.SetSize(0);
+        if (resource->m_SunTexture)
+        {
+            dmResource::Release(factory, resource->m_SunTexture);
+            resource->m_SunTexture = 0;
+        }
         if (resource->m_DDF)
         {
             dmDDF::FreeMessage(resource->m_DDF);
@@ -294,6 +318,16 @@ namespace dmLightbaker
         dmResource::HFactory factory,
         ProbeVolumeResource* resource)
     {
+        if (resource->m_DDF->m_SunShadowResolution)
+        {
+            const char* texture = resource->m_DDF->m_SunShadowTexture;
+            if (!texture || !texture[0])
+                return dmResource::RESULT_FORMAT_ERROR;
+            dmResource::Result result = dmResource::Get(factory, texture, &resource->m_SunTexture);
+            if (result != dmResource::RESULT_OK)
+                return result;
+        }
+
         resource->m_Bricks.SetCapacity(resource->m_DDF->m_Bricks.m_Count);
         for (uint32_t index = 0; index < resource->m_DDF->m_Bricks.m_Count; ++index)
         {
@@ -326,6 +360,9 @@ namespace dmLightbaker
         {
             return dmResource::RESULT_DDF_ERROR;
         }
+
+        if (ddf->m_SunShadowResolution && ddf->m_SunShadowTexture && ddf->m_SunShadowTexture[0])
+            dmResource::PreloadHint(params->m_HintInfo, ddf->m_SunShadowTexture);
 
         for (uint32_t index = 0; index < ddf->m_Bricks.m_Count; ++index)
         {
@@ -393,6 +430,8 @@ namespace dmLightbaker
         ReleaseVolume(params->m_Factory, resource);
         resource->m_DDF = replacement.m_DDF;
         resource->m_Bricks.Swap(replacement.m_Bricks);
+        resource->m_SunTexture = replacement.m_SunTexture;
+        replacement.m_SunTexture = 0;
         replacement.m_DDF = 0;
         dmResource::SetResourceSize(params->m_Resource, params->m_BufferSize);
         return dmResource::RESULT_OK;
