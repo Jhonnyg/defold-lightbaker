@@ -1,8 +1,7 @@
 # Two-room gallery
 
-Watch the white sphere travel from the sunlit entrance through the arch and
-into the cooler light under the skylight. Press **Space** from the entrance
-to send a ball through the arch and watch it bounce back.
+Fly through the gallery and shoot balls through the arch. Watch each ball
+pick up warm light near the windows and cooler light under the skylight.
 
 ## Run in Defold
 
@@ -20,12 +19,10 @@ your build command from the project root to leave `game.project` unchanged.
 
 | Control | Action |
 | --- | --- |
-| **Right drag** | Look around. Aim the center crosshair and press Space to shoot. |
-| **W A S D** and **Q E** | Fly, strafe, descend and rise. Use V to return to a preset. |
-| **Ball mode** or **B** | Switch between the moving sphere tour and physics balls. Returning to the tour clears the balls. |
-| **Shoot** or **Space** | Launch a ball straight ahead. Space also enters ball mode from the tour. |
-| **Click in the room** | Aim and launch in ball mode, or switch views during the tour. |
-| **View** or **V** | Cycle through the entrance, windows and skylight cameras. |
+| **Right drag** | Look around. |
+| **W A S D** and **Q E** | Fly, strafe, descend and rise. |
+| **Left-click in the room** | Shoot a ball toward the pointer. |
+| **Shoot** or **Space** | Launch a ball straight ahead. |
 | **Clear** or **R** | Remove the balls while keeping the current camera. |
 
 The newest 24 balls stay in the room. They bounce off each other and the
@@ -40,12 +37,11 @@ room's lighting without casting new shadows or changing the bake.
 - The window shadows and the light on the oak bench, prints and sculptures
   come from one lightmap. The sun shines through real openings in the mesh.
   A cool point light adds fill just under the skylight.
-- The sphere uses the same model and movement script as the Cornell box.
-  It samples one probe volume across both rooms and stays out of both bakes.
-  Its color changes as it moves, while the shadows on the floor stay fixed.
+- The balls sample one probe volume across both rooms. Shoot a ball through
+  the arch and watch its color change while the shadows on the floor stay fixed.
 - Open `gallery.probevolume` to inspect the grid. Try moving the preview
-  point from the entrance through the arch to the far end of the sphere's
-  path at `(-1.22, 1.23, -3.64)`.
+  point from the entrance through the arch to the second room at `(-1.22, 1.23, -3.64)`.
 
-To see how the two bakes work together, change the color of the
-`skylight` light, then bake both resources again.
+To change the sunlight, rotate the `sun` game object and rebake both the
+lightmap and the probe volume. For live sun rotation and bounce, see
+[Surface GI with DRP](../../tools/lightmap-bake/SURFACE_TRANSFER.md).

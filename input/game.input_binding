@@ -3,14 +3,6 @@ mouse_trigger {
   action: "touch"
 }
 key_trigger {
-  input: KEY_B
-  action: "ball_mode"
-}
-key_trigger {
-  input: KEY_V
-  action: "view"
-}
-key_trigger {
   input: KEY_SPACE
   action: "shoot"
 }

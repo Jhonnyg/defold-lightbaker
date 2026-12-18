@@ -34,8 +34,8 @@ Fetch libraries for the official Vantage 0.4.0 camera. Hold the right mouse butt
 The project opens [the gallery](examples/gallery/gallery.collection).
 In `examples/gallery`, right-click `gallery.lightmap` and choose **Bake Lightmaps**.
 Then right-click `gallery.probevolume`, choose **Bake Probe Volume**, and run the game.
-Click to switch views as the sphere moves between the rooms, or press
-**Space** to launch a ball through the arch. The [gallery walkthrough](examples/gallery/README.md)
+Left-click to shoot a ball toward the pointer, or press **Space** to shoot
+straight ahead. Press **R** to clear the balls. The [gallery walkthrough](examples/gallery/README.md)
 covers aiming, controls and selecting the scene from Bob.
 
 ## Try the Cornell box

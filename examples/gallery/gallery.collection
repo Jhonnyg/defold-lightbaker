@@ -257,42 +257,6 @@ embedded_instances {
   }
 }
 embedded_instances {
-  id: "probe_receiver"
-  data: "components {\n"
-  "  id: \"model\"\n"
-  "  component: \"/examples/cornell/probe_receiver.model\"\n"
-  "}\n"
-  "components {\n"
-  "  id: \"motion\"\n"
-  "  component: \"/examples/cornell/probe_receiver.script\"\n"
-  "  properties {\n"
-  "    id: \"end_position\"\n"
-  "    value: \"-1.22, 1.23, -3.64\"\n"
-  "    type: PROPERTY_TYPE_VECTOR3\n"
-  "  }\n"
-  "}\n"
-  "components {\n"
-  "  id: \"probes\"\n"
-  "  component: \"/lightbaker/assets/probe_volume_receiver.script\"\n"
-  "  properties {\n"
-  "    id: \"probevolume\"\n"
-  "    value: \"/examples/gallery/gallery.probevolumec\"\n"
-  "    type: PROPERTY_TYPE_HASH\n"
-  "  }\n"
-  "}\n"
-  ""
-  position {
-    x: 1.24
-    y: 1.24
-    z: 2.29
-  }
-  scale3 {
-    x: 0.68
-    y: 0.68
-    z: 0.68
-  }
-}
-embedded_instances {
   id: "lightmap_resource"
   data: "components {\n"
   "  id: \"lightmap\"\n"

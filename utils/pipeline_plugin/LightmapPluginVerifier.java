@@ -343,8 +343,19 @@ public final class LightmapPluginVerifier {
         IResource collection = project.getResource(path + ".collection");
         require(collection.exists(), "Missing collection: " + path);
         String collectionText = new String(collection.getContent(), StandardCharsets.UTF_8);
-        require(collectionText.contains("probe_volume_receiver.script")
-                        && collectionText.contains(name + ".probevolumec")
+        // Cornell places its receiver in the collection. Gallery spawns one per ball.
+        String receiverText = collectionText;
+        if ("gallery".equals(name)) {
+            String factory = new String(project.getResource("examples/gallery/ball.factory").getContent(),
+                    StandardCharsets.UTF_8);
+            require(collectionText.contains("/examples/gallery/ball.factory")
+                            && factory.contains("/examples/gallery/ball.go"),
+                    "Gallery does not spawn the ball prototype");
+            receiverText = new String(project.getResource("examples/gallery/ball.go").getContent(),
+                    StandardCharsets.UTF_8);
+        }
+        require(receiverText.contains("probe_volume_receiver.script")
+                        && receiverText.contains(name + ".probevolumec")
                         && collectionText.contains(
                                 "component: \\\"/" + path + ".lightmap\\\"")
                         && collectionText.contains(

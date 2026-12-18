@@ -16,7 +16,6 @@ settings {
   boundary_margin: 0.1
   sh_order: 2
 }
-exclude_component_paths: "/probe_receiver#model"
 exclude_component_paths: "/tone_mapping#model"
 runtime {
   outside_volume_mode: PROBE_OUTSIDE_VOLUME_MODE_CLAMP_TO_EDGE
