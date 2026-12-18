@@ -104,17 +104,8 @@ public final class ProbeVolumeBuilder extends ProtoBuilder<ProbeVolumeDesc.Build
                     createSubTask(path, "probe model dependency", taskBuilder);
                 }
             }
-            for (String texture : model.getTexturesList()) {
-                addSourceInput(taskBuilder, sourceDependencies, texture);
-            }
-            addSourceInput(taskBuilder, sourceDependencies, model.getMaterial());
-            for (com.dynamo.gamesys.proto.ModelProto.Material material
-                    : model.getMaterialsList()) {
-                addSourceInput(taskBuilder, sourceDependencies, material.getMaterial());
-                for (com.dynamo.gamesys.proto.ModelProto.Texture texture
-                        : material.getTexturesList()) {
-                    addSourceInput(taskBuilder, sourceDependencies, texture.getTexture());
-                }
+            for (String path : ModelExtractor.materialDependencyPaths(model)) {
+                addSourceInput(taskBuilder, sourceDependencies, path);
             }
         }
     }

@@ -30,9 +30,7 @@ import com.dynamo.bob.BuilderParams;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.Task;
 import com.dynamo.bob.fs.IResource;
-import com.dynamo.gamesys.proto.ModelProto.Material;
 import com.dynamo.gamesys.proto.ModelProto.ModelDesc;
-import com.dynamo.gamesys.proto.ModelProto.Texture;
 
 /** Explicit Bob export. A .transferscene contains one project-relative collection path. */
 @BuilderParams(name = "TransferScene", inExts = { ".transferscene" }, outExt = ".bakescene")
@@ -65,14 +63,7 @@ public class TransferSceneBuilder extends Builder {
             if (meshes.add(model.getMesh())) {
                 createSubTask(model.getMesh(), "transfer geometry", task);
             }
-            sources.addAll(model.getTexturesList());
-            sources.add(model.getMaterial());
-            for (Material material : model.getMaterialsList()) {
-                sources.add(material.getMaterial());
-                for (Texture texture : material.getTexturesList()) {
-                    sources.add(texture.getTexture());
-                }
-            }
+            sources.addAll(ModelExtractor.materialDependencyPaths(model));
         }
         for (String path : sources) {
             if (!path.isEmpty()) {

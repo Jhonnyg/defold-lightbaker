@@ -13,6 +13,9 @@ to send a ball through the arch and watch it bounce back.
 4. Build and run. To try the other example, choose [the Cornell box](../cornell/cornell.collection)
    as the main collection.
 
+The editor starts with neutral lighting and displays the generated preview
+after you bake. The preview and probe report stay local to your checkout.
+
 If you build with Bob, add `--settings examples/gallery/gallery.settings` to
 your build command from the project root to leave `game.project` unchanged.
 

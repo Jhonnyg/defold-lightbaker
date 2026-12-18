@@ -233,12 +233,19 @@ public final class ModelExtractor {
         }
     }
 
-    /** Resource-valued ModelDesc fields, matching the dependencies ModelBuilder uses. */
+    /** Compiled inputs for the bake, excluding display-only lightmaps. */
     public static List<String> dependencyPaths(ModelDesc descriptor) {
         Set<String> paths = new LinkedHashSet<>();
         addPath(paths, descriptor.getMesh());
         addPath(paths, descriptor.getSkeleton());
         addPath(paths, descriptor.getAnimations());
+        paths.addAll(materialDependencyPaths(descriptor));
+        return new ArrayList<>(paths);
+    }
+
+    /** Source textures and materials read by the baker, also used for transfer exports. */
+    static Set<String> materialDependencyPaths(ModelDesc descriptor) {
+        Set<String> paths = new LinkedHashSet<>();
         addPath(paths, descriptor.getMaterial());
         for (String texture : descriptor.getTexturesList()) {
             addPath(paths, texture);
@@ -246,10 +253,13 @@ public final class ModelExtractor {
         for (ModelProto.Material material : descriptor.getMaterialsList()) {
             addPath(paths, material.getMaterial());
             for (ModelProto.Texture texture : material.getTexturesList()) {
-                addPath(paths, texture.getTexture());
+                // Match by sampler, not filename: the same image may also supply albedo.
+                if (!texture.getSampler().equalsIgnoreCase("lightmap")) {
+                    addPath(paths, texture.getTexture());
+                }
             }
         }
-        return new ArrayList<>(paths);
+        return paths;
     }
 
     public static List<ModelData> extract(

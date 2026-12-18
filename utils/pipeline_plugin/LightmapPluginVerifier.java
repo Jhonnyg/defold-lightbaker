@@ -587,6 +587,9 @@ public final class LightmapPluginVerifier {
                                 inputs, "lightbaker/assets/lightmapped.materialc")
                         && containsPathEnding(inputs, "builtins/assets/images/logo/logo_256.png"),
                 "Probe volume task dependencies are incomplete: " + inputs);
+        require(!containsPathEnding(inputs, "lightmap_neutral.texturec")
+                        && !containsPathEnding(inputs, "lightmap_neutral.png"),
+                "Probe bake depends on the display-only lightmap: " + inputs);
         require(task.getOutputs().size() == 5,
                 "Five Z layers must emit metadata, two bricks, diagnostics, and preview");
         require(task.output(0).getPath().endsWith("cornell.probevolumec")
@@ -820,6 +823,11 @@ public final class LightmapPluginVerifier {
                 + "}\n", model);
         Class<?> extractorClass = Class.forName(
                 "com.defold.extension.pipeline.ModelExtractor", true, pluginLoader);
+        List<?> dependencies = (List<?>) extractorClass.getMethod("dependencyPaths", ModelDesc.class)
+                .invoke(null, model.build());
+        require(!dependencies.contains("/ignored.png")
+                        && dependencies.contains("/examples/cornell/cornell_lightmap_preview.png"),
+                "Only the lightmap sampler should be skipped: " + dependencies);
         Method assignedTexture = extractorClass.getDeclaredMethod(
                 "assignedTexture", ModelDesc.class, String.class, boolean.class);
         assignedTexture.setAccessible(true);
@@ -1113,12 +1121,8 @@ public final class LightmapPluginVerifier {
                             && containsPathEnding(
                                     taskInputs,
                                     "lightbaker/assets/lightmapped.materialc")
-                            && containsPathEnding(
-                                    taskInputs,
-                                    "examples/cornell/cornell_lightmap_preview.texturec")
-                            && containsPathEnding(
-                                    taskInputs,
-                                    "examples/cornell/cornell_lightmap_preview.png")
+                            && !containsPathEnding(taskInputs, "lightmap_neutral.texturec")
+                            && !containsPathEnding(taskInputs, "lightmap_neutral.png")
                             && containsPathEnding(
                                     taskInputs,
                                     "builtins/assets/images/logo/logo_256.png"),

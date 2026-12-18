@@ -10,7 +10,8 @@ the probe grid and stays out of both bakes.
 3. Build and run. The white sphere should pick up red light near one wall
    and green light near the other. The lighting on the room should stay still.
 
-The editor shows `cornell_lightmap_preview.png`. When the game runs, the
+The editor shows neutral lighting until you bake, then automatically
+displays `cornell_lightmap_preview.png`. When the game runs, the
 lightmap controller binds the HDR atlas from the same bake. If you change
 the room or the lights, bake both resources again.
 

@@ -17,17 +17,28 @@ if you edit these files by hand.
    (`TEXCOORD_1`). Right-click a static .glb or .gltf file in Assets,
    choose **Generate Lightmap UVs**, then point the model at the new
    `_lightmapped.glb`. The original stays untouched.
-2. Create a **Lightmap** resource, select the collection and save. Start
-   with a small atlas and low sample count while placing lights. Right-click
-   the `.lightmap` file and choose **Bake Lightmaps**.
-3. Assign `/lightbaker/assets/lightmapped.material` to the models. Use the
-   generated `_lightmap_preview.png` in the first texture slot for the editor.
+2. Create a **Lightmap** resource beside the model, select the collection
+   and save. Start with a small atlas and low sample count while placing lights.
+3. Assign `/lightbaker/assets/lightmapped.material` to the models. Set the
+   `lightmap` sampler to `/lightbaker/assets/lightmap_neutral.png` and save.
+   Right-click the `.lightmap` file and choose **Bake Lightmaps**.
 4. Add the `.lightmap` as a component on a separate game object in the
    collection. This keeps the compiled lighting in the build. Add
    `/lightbaker/assets/lightmap_controller.script` and set its `lightmap`
    hash to the compiled path, for example `/level/room.lightmapc`.
-5. Build and run. The controller replaces the preview with the HDR atlas
-   and sets the texture coordinates for each model.
+5. Build and run. The controller binds the HDR atlas and sets the texture
+   coordinates for each model.
+
+The neutral texture gives the model even lighting before the first bake.
+When loading a model, the editor looks for a `.lightmap` with the same base
+name in its folder, then for a single `.lightmap` in that folder. If the
+choice is ambiguous, it keeps neutral lighting. Baking updates the scene
+view without changing the model or adding the preview to the game.
+
+To migrate a model that references `*_lightmap_preview.png` directly, replace
+that binding with `lightmap_neutral.png` and reload the project. Explicit
+texture assignments still work. Generated previews and probe reports can
+stay local.
 
 ## Probes for moving objects
 

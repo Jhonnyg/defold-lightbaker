@@ -56,7 +56,17 @@ both menus, model filters, light groups, wildcard rules and undo.
 (clojure.test/run-tests 'verify-surface-gi)
 ```
 
-The test uses the `.clj.test` suffix because Defold loads every `.clj` in
+To check the lightmap preview, run the following in the same REPL. The test
+uses a temporary Cornell project and checks that adding, replacing and
+removing a preview updates the scene without changing the model or its
+build targets.
+
+```clojure
+(load-file "/path/to/defold-lightbaker/utils/editor_plugin/verify_lightmap_preview.clj.test")
+(clojure.test/run-tests 'verify-lightmap-preview)
+```
+
+These tests use the `.clj.test` suffix because Defold loads every `.clj` in
 a game project as an editor plugin.
 
 ## Changing a source format

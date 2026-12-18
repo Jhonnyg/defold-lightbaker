@@ -35,7 +35,7 @@ function init(self)
     end
     local ok, data = pcall(lightbaker.get, self.lightmap)
     if not ok then
-        print("Lightbaker: using the model's preview texture; compiled lightmap is unavailable: " .. data)
+        print("Lightbaker: compiled lightmap unavailable, keeping the model's assigned texture: " .. data)
         return
     end
     -- Each batch shares one atlas texture. lightmap_scale_offset is an instance

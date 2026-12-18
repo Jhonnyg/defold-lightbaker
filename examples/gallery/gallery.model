@@ -5,7 +5,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"
@@ -17,7 +17,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }
 materials {
@@ -25,7 +25,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }
 materials {
@@ -33,7 +33,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }
 materials {
@@ -41,7 +41,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"
@@ -53,7 +53,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"
@@ -65,7 +65,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }
 materials {
@@ -73,7 +73,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"
@@ -85,7 +85,7 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
   textures {
     sampler: "PbrMetallicRoughness_baseColorTexture"
@@ -97,6 +97,6 @@ materials {
   material: "/lightbaker/assets/lightmapped.material"
   textures {
     sampler: "lightmap"
-    texture: "/examples/gallery/gallery_lightmap_preview.png"
+    texture: "/lightbaker/assets/lightmap_neutral.png"
   }
 }

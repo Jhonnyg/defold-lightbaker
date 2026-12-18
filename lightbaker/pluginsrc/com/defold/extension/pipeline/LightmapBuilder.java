@@ -92,22 +92,8 @@ public final class LightmapBuilder extends ProtoBuilder<LightmapDesc.Builder> {
                     createSubTask(path, "model dependency", taskBuilder);
                 }
             }
-            for (String texture : model.getTexturesList()) {
-                addSourceTextureInput(taskBuilder, sourceTextureDependencies, texture);
-            }
-            if (!model.getMaterial().isEmpty()) {
-                addSourceTextureInput(
-                        taskBuilder, sourceTextureDependencies, model.getMaterial());
-            }
-            for (com.dynamo.gamesys.proto.ModelProto.Material material
-                    : model.getMaterialsList()) {
-                addSourceTextureInput(
-                        taskBuilder, sourceTextureDependencies, material.getMaterial());
-                for (com.dynamo.gamesys.proto.ModelProto.Texture texture
-                        : material.getTexturesList()) {
-                    addSourceTextureInput(
-                            taskBuilder, sourceTextureDependencies, texture.getTexture());
-                }
+            for (String path : ModelExtractor.materialDependencyPaths(model)) {
+                addSourceTextureInput(taskBuilder, sourceTextureDependencies, path);
             }
         }
         for (MaterialOverride override : descriptor.getMaterialOverridesList()) {

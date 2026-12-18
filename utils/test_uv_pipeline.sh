@@ -21,6 +21,7 @@ bake_example() {
     local name="$1"
     LIGHTBAKER_CACHE_DISABLE=1 java -jar "$bob" --root "$project" \
         --build-input /builtins/graphics/default.texture_profiles \
+        --build-input "/examples/$name/$name.model" \
         --build-input "/examples/$name/$name.lightmap" \
         --build-input "/examples/$name/$name.probevolume" build
 }
@@ -44,6 +45,10 @@ check_example() {
     sed 's/samples_per_texel: [0-9]*/samples_per_texel: 4/' "$root/examples/$name/$name.lightmap" > "$base.lightmap"
     printf '\natlas { width: %d height: %d }\n' "$resolution" "$resolution" >> "$base.lightmap"
     bake_example "$name"
+    # The model must build from a clean checkout before any preview is published.
+    test -s "$output.modelc"
+    test -s "$project/build/default/lightbaker/assets/lightmap_neutral.texturec"
+    test ! -e "${output}_lightmap_preview.texturec"
     test -s "$output.lightmapc"
     test -s "${output}_lightmap.texturec"
     test -s "${output}_lightmap_preview.png"
