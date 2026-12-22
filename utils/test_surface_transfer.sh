@@ -40,6 +40,28 @@ if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.000001
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --rays 3; then exit 1; fi
 cmp "$project/a.giz" "$project/b.giz"
 
+# A one-sided material must never receive a reverse patch. Splitting
+# dense receivers must be deterministic and keep the original budget.
+LIGHTBAKER_TRANSFER_EXPERIMENT=sides "$tool" --bake-transfer "$scene" --output "$project/sides.giz" --spacing 0.3
+cmp "$project/a.giz" "$project/sides.giz"
+for mode in adaptive combined; do
+    LIGHTBAKER_TRANSFER_EXPERIMENT=$mode "$tool" --bake-transfer "$scene" --output "$project/$mode.giz" --spacing 0.3
+done
+cmp "$project/adaptive.giz" "$project/combined.giz"
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/adaptive.giz" --refined "$project/a.giz"
+
+# The second room sees the outside of the first room's walls.
+cp "$project/room.collection" "$project/original.collection"
+echo 'embedded_instances { id: "room2" data: "components { id: \"model\" component: \"/room.model\" }" position { x: 4 } }' >> "$project/room.collection"
+sed 's/"pbrMetallicRoughness":/"doubleSided":true, "pbrMetallicRoughness":/' "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+java -jar "$bob" --root "$project" --build-input /room.transferscene build
+"$tool" --bake-transfer "$scene" --output "$project/rooms.giz" --spacing 0.3
+LIGHTBAKER_TRANSFER_EXPERIMENT=sides "$tool" --bake-transfer "$scene" --output "$project/reverse.giz" --spacing 0.3
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/reverse.giz" --reverse "$project/rooms.giz"
+LIGHTBAKER_TRANSFER_EXPERIMENT=transport-both "$tool" --bake-transfer "$scene" --output "$project/transport.giz" --spacing 0.3
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/transport.giz" --transport "$project/rooms.giz"
+mv "$project/original.collection" "$project/room.collection"
+
 # A metal map on the red wall and a fully transparent mask on the green wall.
 verifier="$root/utils/pipeline_plugin/TransferPackageVerifier.java"
 java "$verifier" --fixture "$project"

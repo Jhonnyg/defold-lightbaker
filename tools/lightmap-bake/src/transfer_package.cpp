@@ -322,6 +322,10 @@ namespace lightbaker::transfer
                 row[1] = xyz[2];
                 row[2] = label;
                 row[3] = PackNormal(p.normal);
+                // Bit 24 marks the original receiver of two source children.
+                // Exclude it from area sums that already include the children.
+                if (i < graph.receiver_only.Size() && graph.receiver_only[i])
+                    row[3] |= 0x01000000u;
                 row[4] = Bits(float((p.center[0] - xyz[0]) * RoundedAxis(p.normal.x) +
                                     (p.center[1] - xyz[1]) * RoundedAxis(p.normal.y) +
                                     (p.center[2] - xyz[2]) * RoundedAxis(p.normal.z)));
@@ -588,7 +592,8 @@ namespace lightbaker::transfer
         dmArray<Record> vertices;
         BindVertices(graph, header, rows, vertices);
         header.m_Magic = 0x33305453; // ST03
-        header.m_PatchCount = header.m_SiteCount = count;
+        header.m_PatchCount = count;
+        header.m_SiteCount = graph.receiver_count;
         header.m_GroupCount = groups;
         header.m_GroupOffset = HEADER_WORDS;
         header.m_LinkOffset = header.m_GroupOffset + 2 * groups;
@@ -603,7 +608,7 @@ namespace lightbaker::transfer
         header.m_VertexCount = vertices.Size();
         header.m_SurfaceOffset = header.m_VertexOffset + 3 * vertices.Size();
         header.m_SurfaceMask = Mask(2 * count);
-        header.m_SurfaceVersion = 1;
+        header.m_SurfaceVersion = count == graph.receiver_count ? 1 : 2;
         uint32_t words = header.m_SurfaceOffset + 4 + header.m_SurfaceMask + 2 + count * (STENCIL_WORDS + 1);
         if (graph.detail.scale)
         {

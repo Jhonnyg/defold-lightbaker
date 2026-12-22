@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 namespace lightbaker::transfer
 {
@@ -229,6 +231,8 @@ namespace lightbaker::transfer
             return a.key != b.key ? a.key < b.key : a.index < b.index;
         }
 
+#include "transfer_refine.inl"
+
         // Find nearby patches along the mesh, including across changes in
         // dominant projection axis. Never search through a gap to another mesh.
         struct Fit
@@ -279,7 +283,7 @@ namespace lightbaker::transfer
             }
         }
 
-        void SmoothCurves(const Geometry& geo, const dmArray<Face>& faces, Graph& graph)
+        void SmoothCurves(const Geometry& geo, const dmArray<Face>& faces, Graph& graph, const Layout& layout)
         {
             uint32_t count = graph.vertices.Size();
             dmArray<Fit> fits;
@@ -327,7 +331,8 @@ namespace lightbaker::transfer
                     }
 
                     Fit& fit = fits[index];
-                    Consider(graph, v, f.fallback, fit);
+                    uint32_t id = layout.independent ? f.fallback : layout.RouteHit(f.fallback, v.position, f.normal, false);
+                    Consider(graph, v, id, fit);
                     for (uint32_t j = 0; j < 3; ++j)
                     {
                         Consider(graph, v, graph.vertices[geo.indices[t * 3 + j]].patch, fit);
@@ -388,7 +393,7 @@ namespace lightbaker::transfer
         }
 
         bool Place(const Geometry& geo, const SceneIntegrator& tracer, dmArray<Face>& faces,
-                   Graph& graph, bool auto_spacing, Error* error)
+                   Graph& graph, Layout& layout, bool auto_spacing, Error* error)
         {
             uint32_t count = 0;
             double density = 12.0 / (graph.spacing * graph.spacing);
@@ -610,6 +615,8 @@ namespace lightbaker::transfer
                 }
             }
 
+            graph.receiver_count = graph.patches.Size();
+            Refine(geo.scene, tracer, faces, ids, graph, layout);
             for (int c = 0; c < 3; ++c)
             {
                 for (uint32_t t = 0; t < faces.Size(); ++t)
@@ -625,7 +632,9 @@ namespace lightbaker::transfer
                     float score = f.area * std::max(0.001f, Dot(f.normal, tri.normal[c]));
                     if (score >= v.score)
                     {
-                        v = { tri.position[c], tri.normal[c], Lookup(graph, tri.position[c], f.label, f.corners[c]), score, 0.f };
+                        uint32_t id = layout.independent ? Lookup(graph, tri.position[c], f.label, f.corners[c]) :
+                                                          layout.Resolve(graph, tri.position[c], f, f.corners[c], false);
+                        v = { tri.position[c], tri.normal[c], id, score, 0.f };
                     }
                 }
             }
@@ -824,6 +833,7 @@ namespace lightbaker::transfer
         {
             const SceneIntegrator* tracer;
             const Graph*           graph;
+            const Layout*          layout;
             const Face*            faces;
             const Sequence*        sequences;
             const uint64_t*        order;
@@ -868,12 +878,13 @@ namespace lightbaker::transfer
 
                     openness += std::min(1.0, Length(hit.position - origin) / graph.spacing);
                     const Face& face = work.faces[hit.triangle];
-                    if (Dot(direction, q.geometric) <= 0 || Dot(direction, face.normal) >= 0)
+                    if (Dot(direction, q.geometric) <= 0)
                     {
                         continue;
                     }
 
-                    uint32_t source = Lookup(graph, hit.position, face.label, face.fallback);
+                    bool back = Dot(direction, face.normal) >= 0;
+                    uint32_t source = work.layout->Resolve(graph, hit.position, face, face.fallback, back);
                     if (source == INVALID)
                     {
                         continue;
@@ -896,7 +907,7 @@ namespace lightbaker::transfer
             return 0;
         }
 
-        void Solve(const SceneIntegrator& tracer, const dmArray<Face>& faces, Graph& graph, uint32_t rays)
+        void Solve(const SceneIntegrator& tracer, const dmArray<Face>& faces, Graph& graph, const Layout& layout, uint32_t rays)
         {
             const uint32_t count = graph.patches.Size();
             graph.links.EnsureSize(count * LINK_COUNT);
@@ -908,9 +919,12 @@ namespace lightbaker::transfer
             Random selector = { 0xbb22cd7e76a3f17aULL, 0xed5b3e6340065c09ULL, 0x4b075a724f04b334ULL, 0x9cc3cae1c8a7242dULL };
             // Reproduce the reference batch order before scheduling independent
             // rows so worker count and scheduling cannot change the bake.
-            for (uint32_t i = 0; i < count; i += BATCH)
+            for (uint32_t i = 0; i < count;)
             {
-                uint32_t end = std::min(i + BATCH, count);
+                // Appended sources must not shift the random sequence of
+                // the last partially filled receiver batch.
+                uint32_t limit = i < graph.receiver_count ? graph.receiver_count : count;
+                uint32_t end = std::min(i + BATCH, limit);
                 for (uint32_t j = i; j < end; ++j)
                 {
                     for (double& phase : sequences[j].phase)
@@ -934,9 +948,10 @@ namespace lightbaker::transfer
 
                     order.Push(Order(graph.patches[j].key));
                 }
+                i = end;
             }
 
-            TraceWork work = { &tracer, &graph, faces.Begin(), sequences.Begin(), order.Begin(), rays, graph.links.Begin() };
+            TraceWork work = { &tracer, &graph, &layout, faces.Begin(), sequences.Begin(), order.Begin(), rays, graph.links.Begin() };
             RunBakeJobs("Transfer", TracePatch, &work, count, BATCH);
         }
 
@@ -966,6 +981,7 @@ namespace lightbaker::transfer
         }
 
         Graph graph;
+        Layout layout;
         graph.spacing = spacing;
         // The shared integrator borrows the light list for its lifetime.
         const std::vector<Light> no_lights;
@@ -975,16 +991,16 @@ namespace lightbaker::transfer
             (authored && !ConfigureRig(settings, geometry.scene, graph, rig, error)) ||
             (lighting && !ReadRig(lighting, geometry.scene, graph, rig, error)) ||
             !tracer.Build(geometry.scene, no_lights, error) ||
-            !Place(geometry, tracer, faces, graph, spacing == 0, error))
+            !Place(geometry, tracer, faces, graph, layout, spacing == 0, error))
         {
             return false;
         }
 
         if (smooth_curves)
         {
-            SmoothCurves(geometry, faces, graph);
+            SmoothCurves(geometry, faces, graph, layout);
         }
-        Solve(tracer, faces, graph, rays);
+        Solve(tracer, faces, graph, layout, rays);
         Lighting result;
         if ((authored || lighting) && !BakeLighting(geometry.scene, graph, tracer, rig, result, error))
         {

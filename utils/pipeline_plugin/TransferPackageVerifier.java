@@ -95,6 +95,112 @@ public final class TransferPackageVerifier {
         System.out.printf("DGI4 tiles, contact range %g, distant %b%n", range, distant);
     }
 
+    private static void verifyRefinement(java.nio.IntBuffer g, int words, int n, int ids,
+                                         Path original, boolean reverse) throws Exception {
+        ByteBuffer data = unpack(original);
+        data.position(16);
+        var base = data.asIntBuffer();
+        check(n == base.get(1), "changed patch budget");
+        int rows = ids + n;
+        int originalRows = base.get(28) + 6 + base.get(29) + n;
+        int maxLabel = 0;
+        for (int i = 0; i < n; ++i)
+            maxLabel = Math.max(maxLabel, base.get(originalRows + 9*i + 2) / 6);
+
+        boolean[] extra = new boolean[n];
+        int count = 0;
+        for (int i = 0; i < n; ++i) {
+            if (g.get(rows + 9*i + 2) / 6 <= maxLabel) continue;
+            extra[i] = true;
+            ++count;
+            if (!reverse) continue;
+            // Each back owns its radiance, with the same quadrature points
+            // and diffuse reflectance as the front and both normals flipped.
+            boolean found = false;
+            for (int j = 0; j < n && !found; ++j) {
+                if (g.get(rows + 9*j + 2) / 6 > maxLabel) continue;
+                found = true;
+                for (int k = 0; k < 104; ++k) {
+                    int sign = (k % 13 >= 3 && k % 13 < 9) ? Integer.MIN_VALUE : 0;
+                    if ((g.get(words + 104*i + k) ^ sign) != g.get(words + 104*j + k)) {
+                        found = false;
+                        break;
+                    }
+                }
+            }
+            check(found, "unpaired back patch");
+        }
+        check(count > 0, "missing refinement");
+        // Verify that the new sources actually participate in transport.
+        for (int i = 0; i < n * 128; ++i) {
+            int link = g.get(g.get(6) + i);
+            if ((link >>> 16) != 0 && extra[g.get(32 + 2*(link & 65535))]) return;
+        }
+        check(false, "unreachable refinement");
+    }
+
+    private static void verifyTransport(java.nio.IntBuffer g, int words, int ids, Path original) throws Exception {
+        ByteBuffer data = unpack(original);
+        int baseWords = data.getInt(4);
+        data.position(16);
+        var base = data.asIntBuffer();
+        int receivers = g.get(4), n = g.get(1);
+        check(g.get(30) == 2 && receivers == base.get(1) && n <= receivers + receivers / 12, "transport budget");
+        int rows = ids + n;
+        int baseRows = base.get(28) + 6 + base.get(29) + receivers;
+        check(g.get(27) == base.get(27) && g.get(18) == base.get(18), "receiver lookup");
+        for (int i = 0; i < base.get(28) - base.get(16); ++i)
+            check(g.get(g.get(16)+i) == base.get(base.get(16)+i), "changed binding");
+        for (int i = 0; i < receivers*104; ++i)
+            check(g.get(words+i) == base.get(baseWords+i), "changed receiver sample");
+        int divisions = 0;
+        double parentArea = 0;
+        for (int i = 0; i < receivers; ++i) {
+            for (int k = 0; k < 9; ++k) {
+                int mask = k == 3 ? ~0x01000000 : -1;
+                check((g.get(rows+9*i+k) & mask) == base.get(baseRows+9*i+k), "changed receiver stencil");
+            }
+            if ((g.get(rows+9*i+3) >>> 24) == 1) {
+                ++divisions;
+                parentArea += Float.intBitsToFloat(g.get(words+104*i+12));
+            }
+        }
+        int firstChild = n - divisions*2;
+        check(divisions > 0 && firstChild > receivers, "missing transport rows");
+        double childArea = 0;
+        for (int i = receivers; i < n; ++i) {
+            check((g.get(rows+9*i+3) >>> 24) == 0, "source marked receiver only");
+            if (i >= firstChild) {
+                childArea += Float.intBitsToFloat(g.get(words+104*i+12));
+                continue;
+            }
+            check(hasFront(g, words, i, receivers), "unpaired reverse source");
+        }
+        check(Math.abs(parentArea-childArea) < 1e-5*parentArea, "split area");
+        boolean back = false, child = false;
+        for (int i = 0; i < n*128; ++i) {
+            int link = g.get(g.get(6)+i);
+            if ((link >>> 16) == 0) continue;
+            int id = g.get(32+2*(link & 65535));
+            check((g.get(rows+9*id+3) >>> 24) == 0, "split parent still emits");
+            back |= id >= receivers && id < firstChild;
+            child |= id >= firstChild;
+        }
+        check(back && child, "unreachable added sources");
+    }
+
+    private static boolean hasFront(java.nio.IntBuffer g, int words, int back, int receivers) {
+        for (int j = 0; j < receivers; ++j) {
+            int k = 0;
+            for (; k < 104; ++k) {
+                int sign = (k % 13 >= 3 && k % 13 < 9) ? Integer.MIN_VALUE : 0;
+                if ((g.get(words + 104*back + k) ^ sign) != g.get(words + 104*j + k)) break;
+            }
+            if (k == 104) return true;
+        }
+        return false;
+    }
+
     // Verify a complete multi-surface bake, including actual nonzero transport.
     public static void main(String[] args) throws Exception {
         if (args[0].equals("--fixture")) {
@@ -113,7 +219,9 @@ public final class TransferPackageVerifier {
         int words = data.getInt(), samples = data.getInt(), rows = data.getInt();
         var g = data.asIntBuffer();
         int n = g.get(1), groups = g.get(2);
-        check(g.get(0) == 0x33305453 && g.get(4) == n && n > 0 && n <= 65535, "ST03");
+        check(g.get(0) == 0x33305453 && n > 0 && n <= 65535, "ST03");
+        check((g.get(30) == 1 && g.get(4) == n) ||
+              (g.get(30) == 2 && g.get(4) > 0 && g.get(4) < n), "receiver range");
         check(samples == 104*n && words+samples == g.remaining(), "payload size");
         int links = 32 + groups*2;
         int taps = links + 144*n;
@@ -175,6 +283,12 @@ public final class TransferPackageVerifier {
         for (int i = 0; i < samples; i++) {
             float value = Float.intBitsToFloat(g.get(words+i));
             check(Float.isFinite(value) && (i%13 != 12 || value > 0), "sample or area");
+        }
+        if (args.length == 3 && args[1].equals("--transport")) {
+            verifyTransport(g, words, ids, Path.of(args[2]));
+        }
+        if (args.length == 3 && (args[1].equals("--reverse") || args[1].equals("--refined"))) {
+            verifyRefinement(g, words, n, ids, Path.of(args[2]), args[1].equals("--reverse"));
         }
         if (args.length == 2 && args[1].equals("--materials")) {
             int redSamples = 0;

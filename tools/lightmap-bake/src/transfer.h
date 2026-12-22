@@ -81,6 +81,10 @@ namespace lightbaker::transfer
         Vec3 origin, upper;
         double spacing;
         Detail detail;
+        // Surface receivers form a stable prefix. Remaining rows contribute
+        // lighting without introducing new mesh bindings or filter neighbours.
+        uint32_t receiver_count = 0;
+        dmArray<uint8_t> receiver_only;
         dmArray<Patch> patches;
         dmHashTable64<uint32_t> lookup;
         dmArray<Vertex> vertices;
