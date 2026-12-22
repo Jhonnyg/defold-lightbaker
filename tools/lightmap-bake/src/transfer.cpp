@@ -229,6 +229,164 @@ namespace lightbaker::transfer
             return a.key != b.key ? a.key < b.key : a.index < b.index;
         }
 
+        // Find nearby patches along the mesh, including across changes in
+        // dominant projection axis. Never search through a gap to another mesh.
+        struct Fit
+        {
+            uint32_t ids[4];
+            float weights[4];
+        };
+
+        void Consider(const Graph& graph, const Vertex& v, uint32_t id, Fit& fit)
+        {
+            if (id == INVALID)
+            {
+                return;
+            }
+            const Patch& patch = graph.patches[id];
+            if ((patch.key & 0x1fffff) / 6 != (graph.patches[v.patch].key & 0x1fffff) / 6)
+            {
+                return;
+            }
+
+            Vec3 center = {}, normal = {};
+            for (const Sample& s : patch.samples)
+            {
+                center = center + s.position;
+                normal = normal + s.normal;
+            }
+            float cosine = Dot(v.normal, Normalize(normal));
+            Vec3 d = (center / float(SAMPLE_COUNT) - v.position) *
+                     (patch.key & FINE_KEY ? graph.detail.scale : float(1.0 / graph.spacing));
+            float cost = Dot(d, d) + 3.f * (1.f - cosine);
+            if (cosine < .55f || cost >= 3.f)
+            {
+                return;
+            }
+
+            float weight = std::exp(-1.6f * cost);
+            for (uint32_t j = 0; j < 4; ++j)
+            {
+                if (fit.weights[j] > 0 && fit.ids[j] == id)
+                {
+                    break;
+                }
+                if (weight > fit.weights[j])
+                {
+                    std::swap(weight, fit.weights[j]);
+                    std::swap(id, fit.ids[j]);
+                }
+            }
+        }
+
+        void SmoothCurves(const Geometry& geo, const dmArray<Face>& faces, Graph& graph)
+        {
+            uint32_t count = graph.vertices.Size();
+            dmArray<Fit> fits;
+            fits.EnsureSize(count);
+            graph.smooth.EnsureSize(count);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                fits[i] = {};
+                graph.smooth[i] = {};
+            }
+
+            for (uint32_t t = 0; t < faces.Size(); ++t)
+            {
+                const Face& f = faces[t];
+                if (!f.kept)
+                {
+                    continue;
+                }
+                const Triangle& tri = geo.scene.triangles[t];
+                float alignment = 1.f;
+                float edge = 0;
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    uint32_t next = (k + 1) % 3;
+                    alignment = std::min(alignment, Dot(tri.normal[k], tri.normal[next]));
+                    edge = std::max(edge, Length(tri.position[k] - tri.position[next]));
+                }
+                if (alignment > .9999f || alignment < .5f)
+                {
+                    continue;
+                }
+
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    uint32_t index = geo.indices[t * 3 + k];
+                    const Vertex& v = graph.vertices[index];
+                    if (v.patch == INVALID || Dot(f.normal, v.normal) < .8f)
+                    {
+                        continue;
+                    }
+                    float spacing = graph.patches[v.patch].key & FINE_KEY ? 1.f / graph.detail.scale : float(graph.spacing);
+                    if (edge > 1.5f * spacing)
+                    {
+                        continue;
+                    }
+
+                    Fit& fit = fits[index];
+                    Consider(graph, v, f.fallback, fit);
+                    for (uint32_t j = 0; j < 3; ++j)
+                    {
+                        Consider(graph, v, graph.vertices[geo.indices[t * 3 + j]].patch, fit);
+                    }
+                }
+            }
+
+            // One more ring gives vertices near a cell boundary the same
+            // candidate set on either side. Read the previous fits throughout
+            // this pass so triangle traversal order cannot change propagation.
+            dmArray<Fit> initial;
+            initial.EnsureSize(count);
+            std::copy(fits.Begin(), fits.End(), initial.Begin());
+            for (uint32_t t = 0; t < faces.Size(); ++t)
+            {
+                if (!faces[t].kept)
+                {
+                    continue;
+                }
+                for (uint32_t k = 0; k < 3; ++k)
+                {
+                    uint32_t i = geo.indices[t * 3 + k];
+                    if (initial[i].weights[0] == 0.f)
+                    {
+                        continue;
+                    }
+                    for (uint32_t j = 1; j <= 2; ++j)
+                    {
+                        const Fit& neighbour = initial[geo.indices[t * 3 + (k + j) % 3]];
+                        for (uint32_t q = 0; q < 4 && neighbour.weights[q] > 0.f; ++q)
+                        {
+                            Consider(graph, graph.vertices[i], neighbour.ids[q], fits[i]);
+                        }
+                    }
+                }
+            }
+
+            // UNORM16 weights must add up to exactly one. Keep the strongest
+            // tap first for the existing flat surface anchor.
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                const Fit& f = fits[i];
+                float sum = f.weights[0] + f.weights[1] + f.weights[2] + f.weights[3];
+                if (sum == 0.f)
+                {
+                    continue;
+                }
+                uint32_t remaining = 65535;
+                Binding& row = graph.smooth[i];
+                for (uint32_t j = 1; j < 4 && f.weights[j] > 0; ++j)
+                {
+                    uint32_t w = uint32_t(f.weights[j] * 65535.f / sum + .5f);
+                    row.taps[j] = (w << 16) | f.ids[j];
+                    remaining -= w;
+                }
+                row.taps[0] = (remaining << 16) | f.ids[0];
+            }
+        }
+
         bool Place(const Geometry& geo, const SceneIntegrator& tracer, dmArray<Face>& faces,
                    Graph& graph, bool auto_spacing, Error* error)
         {
@@ -516,7 +674,7 @@ namespace lightbaker::transfer
         }
 
         // PCG XSL RR 128/64. Fixed initial states for the reference baker's
-        // PCG64(42) ray stream and independent PCG64(155) stratum stream.
+        // PCG64(42) ray stream and independent PCG64(155) jitter stream.
         struct Random
         {
             uint64_t hi, lo, add_hi, add_lo;
@@ -583,67 +741,81 @@ namespace lightbaker::transfer
             return a.order != b.order ? a.order < b.order : a.sample < b.sample;
         }
 
-        // Collapse duplicate sources. If there are too many, resample their
-        // cumulative weights into the fixed link budget without losing energy.
+        // A 2x2 tile in the local face plane covers all four quarters of
+        // the sampling interval. Shuffle the quarters per tile to avoid a
+        // screen-door pattern. Each patch keeps its own sub-quarter jitter.
+        double LinkPhase(uint64_t key, Random selector)
+        {
+            uint32_t axis = uint32_t(key & 0x1fffff) % 6 / 2;
+            uint32_t u = 49 - 14 * ((axis + 1) % 3);
+            uint32_t v = 49 - 14 * ((axis + 2) % 3);
+            uint32_t quadrant = uint32_t((key >> u) & 1) | uint32_t((key >> v) & 1) << 1;
+            uint64_t tile = key & ~((uint64_t(1) << u) | (uint64_t(1) << v));
+            // Mix the tile key independently of patch order and job scheduling.
+            tile = (tile ^ (tile >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            tile = (tile ^ (tile >> 27)) * 0x94d049bb133111ebULL;
+            uint32_t rotation = uint32_t(tile ^ (tile >> 31)) & 3;
+            return ((quadrant ^ rotation) + selector.Next()) * 0.25;
+        }
+
+        // Sum all hits on each source before spending the link budget.
+        // Keep heavy sources exactly, then sample the remaining mass once
+        // per equal interval, in surface/Morton order. No source needs two
+        // slots. A miss contributes zero, even when the row is nearly empty.
         void Compress(Hit* hits, uint32_t n, const double* support, uint32_t per_sample,
-                      Random selector, uint32_t* row)
+                      double phase, uint32_t* row)
         {
             std::fill(row, row + LINK_COUNT, 0);
-            if (!n)
-            {
-                return;
-            }
-
             std::sort(hits, hits + n, CompareHits);
-            double cdf[MAX_RAYS + 1] = {};
-            uint32_t runs = 1;
+            double mass[MAX_RAYS];
+            uint32_t runs = 0;
+            double remaining = 0;
             for (uint32_t i = 0; i < n; ++i)
             {
-                runs += i && hits[i].source != hits[i - 1].source;
-                cdf[i + 1] = cdf[i] + support[hits[i].sample] / per_sample;
+                if (!runs || hits[i].source != hits[runs - 1].source)
+                {
+                    hits[runs].source = hits[i].source;
+                    mass[runs++] = 0;
+                }
+                double weight = support[hits[i].sample] / per_sample;
+                mass[runs - 1] += weight;
+                remaining += weight;
             }
-
             if (runs <= LINK_COUNT)
             {
-                uint32_t start = 0;
-                for (uint32_t i = 1; i <= n; ++i)
+                for (uint32_t i = 0; i < runs; ++i)
                 {
-                    if (i == n || hits[i].source != hits[start].source)
-                    {
-                        *row++ = Link(hits[start].source, cdf[i] - cdf[start]);
-                        start = i;
-                    }
+                    row[i] = Link(hits[i].source, mass[i]);
                 }
-
                 return;
             }
 
-            bool uniform = true;
-            for (uint32_t i = 1; i < SAMPLE_COUNT; ++i)
+            uint32_t used = 0;
+            uint32_t previous;
+            do
             {
-                uniform &= support[i] == support[0];
-            }
-
-            // Keep missed or back-facing rays out of the total mass.
-            for (uint32_t i = 0, index = 0; i < LINK_COUNT; ++i)
-            {
-                double jitter = selector.Next();
-                if (uniform)
+                previous = used;
+                double interval = remaining / (LINK_COUNT - used);
+                for (uint32_t i = 0; i < runs; ++i)
                 {
-                    uint32_t first = n * i / LINK_COUNT;
-                    uint32_t width = n * (i + 1) / LINK_COUNT - first;
-                    index = first + uint32_t(jitter * width);
-                    row[i] = Link(hits[index].source, double(width) / (per_sample * SAMPLE_COUNT));
-                }
-                else
-                {
-                    double target = (i + jitter) * cdf[n] / LINK_COUNT;
-                    while (index + 1 < n && cdf[index + 1] < target)
+                    if (mass[i] >= interval)
                     {
-                        ++index;
+                        row[used++] = Link(hits[i].source, mass[i]);
+                        remaining -= mass[i];
+                        mass[i] = 0;
                     }
+                }
+            } while (used != previous);
 
-                    row[i] = Link(hits[index].source, cdf[n] / LINK_COUNT);
+            double interval = remaining / (LINK_COUNT - used);
+            double target = phase * interval;
+            for (uint32_t i = 0; i < runs && used < LINK_COUNT; ++i)
+            {
+                target -= mass[i];
+                if (target < 0)
+                {
+                    row[used++] = Link(hits[i].source, interval);
+                    target += interval;
                 }
             }
         }
@@ -719,7 +891,8 @@ namespace lightbaker::transfer
                 value = float(value / total);
             }
 
-            Compress(hits, count, support, per_sample, seq.selector, work.output + id * LINK_COUNT);
+            Compress(hits, count, support, per_sample, LinkPhase(graph.patches[id].key, seq.selector),
+                     work.output + id * LINK_COUNT);
             return 0;
         }
 
@@ -770,7 +943,7 @@ namespace lightbaker::transfer
     }
 
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, Error* error)
+              const char* lighting, bool authored, const char* bindings, bool smooth_curves, Error* error)
     {
         Geometry geometry;
         Rig rig;
@@ -807,6 +980,10 @@ namespace lightbaker::transfer
             return false;
         }
 
+        if (smooth_curves)
+        {
+            SmoothCurves(geometry, faces, graph);
+        }
         Solve(tracer, faces, graph, rays);
         Lighting result;
         if ((authored || lighting) && !BakeLighting(geometry.scene, graph, tracer, rig, result, error))
@@ -814,7 +991,7 @@ namespace lightbaker::transfer
             return false;
         }
 
-        return WritePackage(graph, (authored || lighting) ? &result : nullptr, output, error);
+        return WritePackage(graph, (authored || lighting) ? &result : nullptr, output, bindings, error);
     }
 
 }

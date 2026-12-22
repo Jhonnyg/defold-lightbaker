@@ -147,6 +147,8 @@ public final class TransferPackageVerifier {
             check(!fixture && !contact && g.get(31) == 0 && g.get(15) == 0, "unexpected lighting flags");
         }
         boolean[] seen = new boolean[n];
+        // Older packages can have repeated links. Check newly compressed rows on request.
+        int[] lastRow = args.length == 2 && args[1].equals("--distinct") ? new int[n] : null;
         double sum = 0;
         for (int i = 0; i < n; ++i) {
             int id = g.get(ids+i);
@@ -159,6 +161,10 @@ public final class TransferPackageVerifier {
                 if ((word >>> 16) != 0) {
                     int start = g.get(32+group*2);
                     check(start >= 0 && start < n && g.get(33+group*2) == start+1, "source span");
+                    if (lastRow != null) {
+                        check(lastRow[start] != i + 1, "duplicate source in transfer row");
+                        lastRow[start] = i + 1;
+                    }
                     mass += probability(word >>> 16);
                 }
             }

@@ -71,6 +71,11 @@ namespace lightbaker::transfer
     constexpr uint32_t FINE = 8192;
     constexpr uint64_t FINE_KEY = uint64_t(FINE) << 49;
 
+    struct Binding
+    {
+        uint32_t taps[4];
+    };
+
     struct Graph
     {
         Vec3 origin, upper;
@@ -79,6 +84,8 @@ namespace lightbaker::transfer
         dmArray<Patch> patches;
         dmHashTable64<uint32_t> lookup;
         dmArray<Vertex> vertices;
+        // Optional interpolation across small triangles with varying normals.
+        dmArray<Binding> smooth;
 
         // Low 16 bits hold a patch ID, high 16 bits a binary16 weight.
         dmArray<uint32_t> links;
@@ -87,13 +94,15 @@ namespace lightbaker::transfer
     // Trace static surface links and publish a compressed package. In authored
     // mode the input request supplies spacing, rays and fixture rules. Otherwise
     // lighting is an optional rig path and zero spacing selects automatic sizing.
+    // bindings optionally names a new scratch file for Bob's per-placement UVs.
+    // smooth_curves enables the four-patch fit on small curved faces.
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, Error* error);
+              const char* lighting, bool authored, const char* bindings, bool smooth_curves, Error* error);
     struct Lighting;
 
     // Stage and publish the graph, including fixed lighting when supplied.
     // A failed write leaves the previous package in place.
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, Error* error);
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings, Error* error);
 
     // Nonnegative finite input <= 65504. Round once, including subnormals.
     inline uint32_t Half(double value)

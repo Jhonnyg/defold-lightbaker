@@ -32,6 +32,9 @@ scene="$project/build/default/room.bakescene"
 "$tool" --bake-transfer "$scene" --output "$project/b.giz" --spacing 0.3
 cmp "$project/a.giz" "$project/b.giz"
 java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/a.giz" --adaptive
+# Repeated ray hits must share a slot even when a row exceeds its 128-link budget.
+"$tool" --bake-transfer "$scene" --output "$project/dense.giz" --spacing 0.3 --rays 1024
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/dense.giz" --distinct
 # A failed bake must retain the previous valid output.
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.000001; then exit 1; fi
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --rays 3; then exit 1; fi
@@ -323,3 +326,65 @@ sed 's/SURFACE_LIGHT_STATIC/SURFACE_LIGHT_MIXED/' "$project/valid" > "$desc"
 if project_gi; then exit 1; fi
 cmp "$project/fresh" "$authored"
 echo "DRP collection export and stale bake checks passed"
+
+# A reserved UV1 stays on the spatial path. Two eligible instances of
+# the same nested collection need different UVs without changing the source.
+# Bob hashes the JSON spelling of escaped names. Exercise the multi-node
+# path with two named instances of the same mesh, including Unicode escapes.
+sed -e '/"nodes": \[/,/]/s/^        0$/        0, 1/' \
+    -e 's/"name": "RoomSphereAndBox"/"name": "Room\\u2022A"/g' \
+    -e 's/"mesh": 0$/"mesh": 0 }, { "name": "Room\\u2022B", "translation": [0, 0, 6], "mesh": 0/' \
+    "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+cp "$project/room.gltf" "$project/original.gltf"
+echo 'mesh: "/room.gltf"' > "$project/room.model"
+echo 'components { id: "model" component: "/room.model" }' > "$project/placed.go"
+echo 'name: "wing" instances { id: "room" prototype: "/placed.go" }' > "$project/wing.collection"
+cat > "$project/placed.collection" <<'COLLECTION'
+name: "placements"
+collection_instances { id: "west" collection: "/wing.collection" position { x: -8 } }
+collection_instances { id: "protected" collection: "/wing.collection" }
+collection_instances { id: "east" collection: "/wing.collection" position { x: 8 }
+  rotation { y: 0.70710678 w: 0.70710678 } scale3 { x: 1.5 y: 1 z: 0.75 } }
+COLLECTION
+cat > "$desc" <<'PROFILE'
+format_version: 1
+collection: "/placed.collection"
+spacing: 0.45
+transfer_rays: 128
+fixed_rays: 64
+PROFILE
+cat > "$project/game.project" <<'PROJECT'
+[project]
+title = Receiver placement test
+[drp]
+gi_source = /gi/test.surfacegi
+gi_prebind = 1
+gi_smooth_curves = 1
+gi_prebind_uv1 = /west/room#model,/east/room#model
+PROJECT
+project_gi > "$project/placements.log"
+grep -q '2 prebound, 1 spatial' "$project/placements.log"
+grep -q 'collection: "/wing.collection"' "$runtime/main.collection"
+grep -q 'TEXCOORD_1' "$runtime/receiver0.gltf"
+grep -Fq 'Room\u2022A' "$runtime/receiver0.gltf"
+grep -Fq 'Room\u2022B' "$runtime/receiver0.gltf"
+if cmp -s "$runtime/receiver0.gltf" "$runtime/receiver1.gltf"; then exit 1; fi
+cmp "$project/original.gltf" "$project/room.gltf"
+project_gi --check
+# A normal Bob import must accept both generated assets.
+java -jar "$bob" --root "$project" --build-input /gi/test_gi/receiver0.gltf --build-input /gi/test_gi/receiver1.gltf build
+# Generated artifacts participate in freshness, even if the request hasn't changed.
+printf ' ' >> "$runtime/receiver1.gltf"
+if project_gi --check; then exit 1; fi
+# Disabling prebinding regenerates the original hierarchy and identical lighting.
+cp "$authored" "$project/bound.giz"
+sed 's/gi_prebind = 1/gi_prebind = 0/' "$project/game.project" > "$project/spatial"
+cp "$project/spatial" "$project/game.project"
+project_gi
+cmp "$project/bound.giz" "$authored"
+test "$(grep -c 'collection: "/wing.collection"' "$runtime/main.collection")" = 3
+project_gi --check
+# Curve fitting is a bake setting, including for a spatial-only package.
+sed 's/gi_smooth_curves = 1/gi_smooth_curves = 0/' "$project/spatial" > "$project/game.project"
+if project_gi --check; then exit 1; fi
+echo "Surface receiver placement and fallback checks passed"

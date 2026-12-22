@@ -20,6 +20,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -82,7 +83,7 @@ public final class SurfaceGIBake {
                 throw new IOException("Install DRP and fetch libraries before enabling Surface GI.");
             }
             if (enable || path.equals(configured)) {
-                ((SurfaceGIBuilder) request.getBuilder()).prepareRuntime(request.firstInput(),
+                ((SurfaceGIBuilder) request.getBuilder()).prepareRuntime(request,
                         path.substring(1, path.length() - ".surfacegi".length()), runtime);
             } else if (check) {
                 throw new IOException("Set drp.gi_source to " + path + " before checking the DRP bake.");
@@ -130,10 +131,27 @@ public final class SurfaceGIBake {
         Path request = root.resolve("build/surfacegi").resolve(stem + ".surfacegirequest");
         runtime.validateOutput(root);
         if (check) return runtime.finish(root, request, destination, true);
-        Exec.Result result = Exec.execResult(host.getAbsolutePath(), "--bake-surface",
-                request.toString(), "--output", destination.toString());
-        String log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
-        if (result.ret != 0) throw new IOException("Surface GI bake failed: " + log);
+        Path scratch = runtime.hasBindings() ? Files.createTempDirectory(request.getParent(), "receivers-") : null;
+        Path bindings = scratch == null ? null : scratch.resolve("vertices.bin");
+        String log;
+        try {
+            var args = new ArrayList<>(Arrays.asList(host.getAbsolutePath(), "--bake-surface",
+                    request.toString(), "--output", destination.toString()));
+            if (bindings != null) {
+                args.add("--receiver-bindings");
+                args.add(bindings.toString());
+            }
+            if (runtime.smoothCurves) args.add("--smooth-curves");
+            Exec.Result result = Exec.execResult(args.toArray(new String[0]));
+            log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
+            if (result.ret != 0) throw new IOException("Surface GI bake failed: " + log);
+            if (bindings != null) runtime.generateBindings(bindings);
+        } finally {
+            if (scratch != null) {
+                Files.deleteIfExists(bindings);
+                Files.deleteIfExists(scratch);
+            }
+        }
         String report = log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, destination, false);
         return enable ? report + settings.enable(runtime.settings()) : report;
     }

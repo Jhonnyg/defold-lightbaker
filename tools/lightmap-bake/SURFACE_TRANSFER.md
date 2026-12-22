@@ -111,6 +111,43 @@ The integrated mode supports one bootstrap collection and rejects Mixed
 fixtures because DRP cannot yet separate their live direct light from bounce.
 For manual setup, leave `gi_source` unset and use the light rules below.
 
+## Prebind static receivers (experimental)
+
+To let DRP read a surface binding directly from each vertex, add this setting
+to `game.project` and run **Bake and Enable Surface GI in DRP** again.
+Use matching builds of the Lightbaker plugin, host baker and DRP.
+
+```ini
+[drp]
+gi_prebind = 1
+```
+
+Lightbaker writes generated glTF copies under `<name>_gi/` for eligible static
+`.gltf` and `.glb` models. Each placement gets its own vertex data, including
+instances in nested collections. The authored meshes stay intact. The bake
+report counts prebound and spatial placements. Use `--check` to verify the
+generated files after a change.
+
+The stream uses the second UV set (`TEXCOORD_1`). Models with an existing
+second UV set use spatial lookup by default. If you have checked that the
+material and shader do not use that channel, you can list exact component
+paths in the same section, for example `gi_prebind_uv1 = /gallery#model`.
+Separate multiple paths with commas. A glTF material that explicitly selects
+UV1 still prevents replacement. Animated and unsupported meshes keep their
+original asset.
+
+Rebake after changing geometry or transforms. The GI package retains the
+spatial index for unbound or stale vertices. Generated meshes can increase
+build size, especially for repeated models. To restore the original model
+references, turn off `gi_prebind` and bake again.
+
+For small triangles on curved objects such as the Gallery ring,
+`gi_smooth_curves = 1` in the same section enables an optional fit to up to
+four neighboring patches. It follows connected triangles and weights nearby
+patches by distance and normal alignment. It works with either lookup mode.
+Changing this setting requires a rebake. After the 65,536-row limit, further
+vertices use their original single patch.
+
 ## Adaptive receivers in DRP
 
 New native bakes automatically mark dense static surfaces where DRP can
@@ -159,6 +196,7 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" --build-input /level.transferscene b
 Use the host directory for your platform. If the scene already exists, you can rerun the second command with another output name, ray count or spacing. Use the resulting file with the DRP collection GI renderer, include it in custom resources and set `drp.gi_path` to `/level.giz`. Existing lightmap and probe commands are independent.
 
 * Each receiver has eight surface samples. `--rays` selects 128, 256, 512 (default) or 1024 cosine-weighted rays per patch. They are compressed into 128 link slots regardless of ray count. Misses preserve the loss of energy to open space.
+* In the experimental baker each source patch uses at most one slot per receiver. When more than 128 distinct sources are visible, strong connections keep their full weight. The remaining slots sample equal portions of the remaining weight. A 2×2 tile of receivers staggers its choices across quarters of each portion. The layout stays the same, but rebaking changes the selected links. Regenerate prebound receivers and reflection data together with the bake.
 * The default cell spacing is derived from total surface area and scene extent. Use `--spacing` in world units to override it. With automatic spacing, the solver can widen the cells in 30% steps to stay within the package limit of 65,535 patches. This retains the initial sampling density. Increase the spacing explicitly if the scene requires more than 12 million initial area samples or exceeds the grid limit at a fixed spacing.
 * The importer targets static model components with indexed triangles and normals. Bind textures explicitly in the Defold model and use UV0. The transfer pass uses nearest texel sampling with the material's wrap modes. Lightmaps and probes retain their existing filters.
 * The diffuse coefficient is linear base color times `1 − metallicFactor × metallicTexture.b`, divided by π. A missing map defaults to white when the source has no metallic texture. Bind packed maps as `PbrMetallicRoughness_metallicRoughnessTexture`. Bob stores the linear blue channel in R8.
