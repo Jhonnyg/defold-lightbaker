@@ -86,6 +86,30 @@ file has changed. **Bake Surface GI** refreshes both files without changing
 the sky, switching reflection modes or turning reflections off. Turning them
 off keeps your boxes for later and removes the unmodified generated probe file.
 
+### Place probes in the collection
+
+With **Bake Reflections** on, open the original collection. Right-click in
+the Scene or Outline and choose **Surface GI → Reflection Probes**. Pick a
+numbered probe or choose **Add at Editor Camera**. In an orthographic view
+the new capture starts at the camera's focus point. Use **Frame Selected
+Probe** to see its box.
+
+- Click a diamond to select a capture. Drag it in the view or use an arrow
+  to move along one axis. Hold **Shift** as you start dragging to move the
+  capture, projection box and influence area together.
+- Drag a square on the gold box to move that face. To match a room model,
+  select the model and choose **Fit Box to Selection**. The capture stays
+  inside the box. Check that it sits in open space.
+- The cyan shading shows the influence area in X and Z. Adjust its fade
+  widths or custom bounds in the `.surfacegi` file.
+- **Show Last Bake** draws purple rings at the last baked positions, including
+  any extra probes. These are read-only. Turn off **Refine Capture Positions**
+  if you want the baker to keep the exact positions you placed.
+
+Press **Esc** to cancel a drag or finish editing. You can undo each edit.
+Save the `.surfacegi` file and bake again to update the game. The collection
+itself stays unchanged.
+
 ### Adjust the reflections
 
 - **Add Screen Space Reflections** combines details visible to the camera

@@ -22,6 +22,7 @@
             [editor.dialogs :as dialogs]
             [editor.disk :as disk]
             [editor.disk-availability :as disk-availability]
+            [editor.form :as form]
             [editor.game-object :as game-object]
             [editor.handler :as handler]
             [editor.localization :as localization]
@@ -145,7 +146,7 @@
          :type :table-2panel
          :full-width true
          :label "Reflection Probes"
-         :help "Leave empty for a single box around the scene. For multiple rooms, add a box per room with a capture point inside it. All positions are in world units."
+         :help "Leave empty for a single box around the scene. To place boxes visually, right-click in the collection and choose Surface GI → Reflection Probes. All positions are in world units."
          :panel-key {:path [:name] :type :string :label "Name" :default "Room" :pref-width 125}
          :summary-columns capture-position
          :panel-form-fn probe-form}])}))
@@ -459,6 +460,32 @@
           (coll/any? rules-by-path paths)
           (conj (edit-option "Remove Light Rules" node-id {:action :light :paths paths})))))))
 
+(defn- probe-options [node-id descriptor]
+  (let [rows (:reflection-probes descriptor)
+
+        defaults
+        (form/two-panel-defaults (last (:fields (reflection-section descriptor))))
+
+        option
+        (fn option [label action index]
+          {:label label
+           :command :reflection-probes/edit
+           :user-data {:node-id node-id :action action :index index :defaults defaults :baking baking}})
+
+        choices
+        (mapv (fn [index row]
+                (option (str (inc (long index)) "  " (:name row)) :select index))
+              (range (count rows)) rows)]
+    {:label "Reflection Probes"
+     :children
+     (cond-> choices
+       (< (count rows) 8) (conj (option "Add at Editor Camera" :add nil))
+       (coll/not-empty rows) (conj (option "Frame Selected Probe" :frame nil)
+                                   (option "Fit Box to Selection" :fit nil)
+                                   (option "Delete Selected Probe" :delete nil))
+       true (conj (option "Show Last Bake" :baked nil)
+                  (option "Finish Editing Probes" :finish nil)))}))
+
 (defn- setup-options [path node-id components evaluation-context]
   (let [descriptor (g/node-value node-id :descriptor evaluation-context)
         paths (coll/keys components)
@@ -467,11 +494,16 @@
     (cond-> []
       (coll/not-empty models) (into (model-options node-id descriptor models))
       (coll/not-empty lights) (into (light-options node-id descriptor components lights))
+      (:bake-reflections descriptor) (conj (probe-options node-id descriptor))
       true (conj (edit-option (str "Open " path) node-id {:action :open})))))
 
 (handler/defhandler ::configure :workbench
-  (active? [selection active-resource evaluation-context]
-    (coll/not-empty (selected-components selection active-resource evaluation-context)))
+  (active? [selection active-resource project evaluation-context]
+    (and (= "collection" (some-> active-resource resource/ext))
+         (or (coll/not-empty (selected-components selection active-resource evaluation-context))
+             (coll/any? (fn [[_ node-id]]
+                          (:bake-reflections (g/node-value node-id :descriptor evaluation-context)))
+                        (matching-setups project active-resource evaluation-context)))))
   (options [selection active-resource project evaluation-context]
     (let [components
           (selected-components selection active-resource evaluation-context)

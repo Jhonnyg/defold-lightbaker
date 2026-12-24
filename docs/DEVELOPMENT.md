@@ -80,7 +80,9 @@ describes the local bake command, lighting groups and package format.
 To check the Surface GI menus, run the following in a Defold editor
 development REPL with the editor tests on the classpath. Use an absolute
 path to this checkout. The test edits the Cornell room in memory and checks
-both menus, model filters, light groups, wildcard rules and undo.
+both menus, model filters, light groups, wildcard rules and undo. It also
+stages a temporary Gallery project to check reflection probe editing and
+restoration of the normal scene controls.
 
 ```clojure
 (load-file "/path/to/defold-lightbaker/utils/editor_plugin/verify_surface_gi.clj.test")

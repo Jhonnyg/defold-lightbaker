@@ -15,14 +15,17 @@
 package com.defold.extension.pipeline;
 
 import com.defold.lightbaker.proto.LightbakerDDF.SurfaceGIDesc;
+import com.defold.lightbaker.proto.LightbakerDDF.SurfaceReflectionProbe;
 import com.dynamo.bob.CompileExceptionError;
 import com.dynamo.bob.fs.IResource;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Validate authored reflection settings before exporting geometry and pair the two native outputs. */
-final class SurfaceGIReflections {
+public final class SurfaceGIReflections {
     private SurfaceGIReflections() {}
 
     static void validate(IResource input, SurfaceGIDesc settings) throws CompileExceptionError {
@@ -74,16 +77,63 @@ final class SurfaceGIReflections {
                 gi.seek(gi.getFilePointer() + length - 4);
                 tag = tag * 65599 + length + word(gi);
             }
-            int magic = word(probes);
-            if (magic == 0x354c5052 || magic == 0x374c5052 || magic == 0x384c5052) {
-                int bounds = word(probes);
-                if (bounds < 0 || bounds > 256) throw new IOException("Invalid reflection bounds.");
-                probes.seek(8 + 24L * bounds);
-                magic = word(probes);
-            }
-            int count = word(probes);
-            if (magic != 0x344c5052 || count < 1 || count > 8 || word(probes) != 16 || word(probes) != tag)
+            header(probes);
+            if (word(probes) != tag)
                 throw new IOException("Reflection probes do not match the surface bake. Bake Surface GI again.");
+        }
+    }
+
+    // RPL5/7/8 wrap the same RPL4 layout. Leave the file positioned at the surface tag.
+    private static int header(RandomAccessFile probes) throws IOException {
+        int magic = word(probes);
+        if (magic == 0x354c5052 || magic == 0x374c5052 || magic == 0x384c5052) {
+            int bounds = word(probes);
+            if (bounds < 0 || bounds > 256) throw new IOException("Invalid reflection bounds.");
+            probes.seek(8 + 24L * bounds);
+            magic = word(probes);
+        }
+        int count = word(probes);
+        if (magic != 0x344c5052 || count < 1 || count > 8 || word(probes) != 16)
+            throw new IOException("Invalid reflection layout. Bake Surface GI again.");
+        return count;
+    }
+
+    private static float coordinate(RandomAccessFile file) throws IOException {
+        float value = Float.intBitsToFloat(word(file));
+        if (!Float.isFinite(value)) throw new IOException("Invalid reflection coordinate.");
+        return value;
+    }
+
+    /**
+     * Read the last published captures for the editor overlay, including fitted
+     * positions and any added coverage. Only the probe rows are populated.
+     * This snapshot is independent of unsaved edits and never used as input.
+     */
+    public static List<SurfaceReflectionProbe> readLayout(String source) throws IOException {
+        String stem = source.substring(0, source.length() - ".surfacegi".length());
+        Path path = Path.of(new SurfaceGIProject(stem).reflectionPath());
+        try (var file = new RandomAccessFile(path.toFile(), "r")) {
+            int count = header(file);
+            // Skip the tag and three 128-float BRDF tables. Each 64-byte
+            // probe is followed by 3 roughness levels of 6 padded faces,
+            // each texel storing 64 unsigned short patch indices.
+            final long links = 3L * 6 * 18 * 18 * 64 * 2;
+            file.seek(file.getFilePointer() + 4 + 3 * 128 * 4);
+            if (file.length() - file.getFilePointer() < count * (64 + links))
+                throw new IOException("Truncated reflection layout.");
+            var layout = new ArrayList<SurfaceReflectionProbe>(count);
+            for (int i = 0; i < count; ++i) {
+                var probe = SurfaceReflectionProbe.newBuilder();
+                probe.setX(coordinate(file)).setY(coordinate(file)).setZ(coordinate(file)).setMask(word(file));
+                probe.setMinX(coordinate(file)).setMinY(coordinate(file)).setMinZ(coordinate(file));
+                probe.setCustomInfluence(true).setLeft(coordinate(file));
+                probe.setMaxX(coordinate(file)).setMaxY(coordinate(file)).setMaxZ(coordinate(file));
+                probe.setRight(coordinate(file)).setNearZ(coordinate(file)).setFarZ(coordinate(file));
+                probe.setFadeX(coordinate(file)).setFadeZ(coordinate(file));
+                layout.add(probe.build());
+                file.seek(file.getFilePointer() + links);
+            }
+            return layout;
         }
     }
 }
