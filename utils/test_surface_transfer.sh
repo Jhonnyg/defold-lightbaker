@@ -229,6 +229,38 @@ java "$verifier" "$authored" --groups
 cmp "$desc" "$project/before-preview"
 cp "$request" "$project/v1.request"
 cp "$authored" "$project/v1.giz"
+# Optional reflection links share the exact surface fingerprint and must
+# leave existing resources untouched if validation or publication fails.
+layout="$project/boxes.txt"
+cat > "$layout" <<'BOXES'
+probes 1
+probe 3 0 1 0
+box -4 -1 -4 4 4 4
+influence -4 4 -4 4 1 1
+BOXES
+reflection_bake() {
+    "$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$layout" "$@"
+}
+reflection_bake --reflection-output "$project/rough.rpl"
+reflection_bake --reflection-output "$project/sharp.rpl" --polished-side 32
+cmp "$authored" "$project/v1.giz"
+java "$verifier" --reflections "$authored" "$project/rough.rpl" "$project/sharp.rpl"
+reflection_bake --reflection-output "$project/repeat.rpl" --polished-side 32
+cmp "$project/sharp.rpl" "$project/repeat.rpl"
+if reflection_bake --reflection-output "$project/sharp.rpl"; then exit 1; fi
+cmp "$project/sharp.rpl" "$project/repeat.rpl"
+if reflection_bake; then exit 1; fi
+if reflection_bake --reflection-output "$authored"; then exit 1; fi
+if reflection_bake --reflection-output "$project/bad.rpl" --polished-side 16; then exit 1; fi
+for bad in 'probe 3 4 1 0' 'probe 0 0 1 0' 'probe 2 nan 1 0' 'probe 3 0 1 0 extra'; do
+    sed "s/^probe .*/$bad/" "$layout" > "$project/bad.txt"
+    if "$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/bad.txt" \
+        --reflection-output "$project/bad.rpl"; then exit 1; fi
+done
+test ! -e "$project/bad.rpl"
+cmp "$authored" "$project/v1.giz"
+echo "Relightable reflection links passed"
+
 sed -e 's/format_version: 1/format_version: 2/' -e '/^transfer_rays:/d' -e '/^fixed_rays:/d' \
     "$project/before-preview" > "$desc"
 cat >> "$desc" <<'OPTIONS'

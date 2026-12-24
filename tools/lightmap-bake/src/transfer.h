@@ -95,18 +95,23 @@ namespace lightbaker::transfer
         dmArray<uint32_t> links;
     };
 
+    struct Reflections;
+
     // Trace static surface links and publish a compressed package. In authored
     // mode the input request supplies spacing, rays and fixture rules. Otherwise
     // lighting is an optional rig path and zero spacing selects automatic sizing.
     // bindings optionally names a new scratch file for Bob's per-placement UVs.
     // smooth_curves enables the four-patch fit on small curved faces.
+    // reflections optionally requests a new sidecar from the same scene.
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, const char* bindings, bool smooth_curves, Error* error);
+              const char* lighting, bool authored, const char* bindings, bool smooth_curves,
+              Reflections* reflections, Error* error);
     struct Lighting;
 
     // Stage and publish the graph, including fixed lighting when supplied.
     // A failed write leaves the previous package in place.
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings, Error* error);
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings,
+                      Reflections* reflections, Error* error);
 
     // Nonnegative finite input <= 65504. Round once, including subnormals.
     inline uint32_t Half(double value)

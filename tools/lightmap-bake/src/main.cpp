@@ -14,7 +14,7 @@
 
 #include "baker.h"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
-#include "transfer.h"
+#include "reflection.h"
 #include <filesystem>
 #endif
 #include "denoiser.h"
@@ -56,6 +56,7 @@ namespace
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
             << "  " << TOOL_NAME << " --bake-surface <level.surfacegirequest> --output <level.giz> [--receiver-bindings <new-file>] [--smooth-curves]\n"
+            << "      [--reflection-layout <probes.txt> --reflection-output <new.rpl> [--polished-side 32]]\n"
             << "  " << TOOL_NAME << " --bake-transfer <scene.bakescene> --output <scene.giz> [--rays 128|256|512|1024] [--spacing F] [--lighting rig.json]\n"
 #endif
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
@@ -865,12 +866,8 @@ int main(int argc, char** argv)
         const bool authored = strcmp(command, "--bake-surface") == 0;
         const bool smooth_curves = authored && argc >= 6 && strcmp(argv[argc-1], "--smooth-curves") == 0;
         const int end = smooth_curves ? argc - 1 : argc;
-        if (authored && ((end != 5 && end != 7) || strcmp(argv[3], "--output") != 0 ||
-                         (end == 7 && strcmp(argv[5], "--receiver-bindings") != 0)))
-        {
-            PrintUsage(std::cerr);
-            return 2;
-        }
+        const char* layout = nullptr;
+        lightbaker::transfer::Reflections reflections;
         const char* output = nullptr;
         const char* lighting = nullptr;
         const char* bindings = nullptr;
@@ -884,10 +881,23 @@ int main(int argc, char** argv)
                 PrintUsage(std::cerr);
                 return 2;
             }
-            if (strcmp(flag, "--output") == 0)
-                output = argv[i+1];
-            else if (authored && strcmp(flag, "--receiver-bindings") == 0 && *argv[i+1])
-                bindings = argv[i+1];
+            const char* value = argv[i+1];
+            if (!*value) return 2;
+            if (strcmp(flag, "--output") == 0 && !output)
+                output = value;
+            else if (authored && strcmp(flag, "--receiver-bindings") == 0 && !bindings)
+                bindings = value;
+            else if (authored && strcmp(flag, "--reflection-layout") == 0 && !layout)
+                layout = value;
+            else if (authored && strcmp(flag, "--reflection-output") == 0 && !reflections.output)
+                reflections.output = value;
+            else if (authored && strcmp(flag, "--polished-side") == 0 && !reflections.polished && strcmp(value, "32") == 0)
+                reflections.polished = true;
+            else if (authored)
+            {
+                PrintUsage(std::cerr);
+                return 2;
+            }
             else if (strcmp(flag, "--lighting") == 0 && !lighting && *argv[i+1])
                 lighting = argv[i+1];
             else if (strcmp(flag, "--rays") == 0 && ParseUnsigned(argv[i+1], &rays))
@@ -901,8 +911,14 @@ int main(int argc, char** argv)
             }
         }
         std::error_code ec;
-        if (!output || !*output || std::filesystem::equivalent(output, argv[2], ec) ||
-            (bindings && std::filesystem::absolute(bindings).lexically_normal() == std::filesystem::absolute(output).lexically_normal()) ||
+        auto same_path = [](const char* a, const char* b) {
+            std::error_code ec;
+            return a && b && (std::filesystem::equivalent(a, b, ec) ||
+                std::filesystem::absolute(a).lexically_normal() == std::filesystem::absolute(b).lexically_normal());
+        };
+        if (end < 5 || !output || same_path(output, argv[2]) || same_path(output, bindings) ||
+            bool(layout) != bool(reflections.output) || (reflections.polished && !layout) ||
+            same_path(output, layout) || same_path(output, reflections.output) || same_path(bindings, reflections.output) ||
             (lighting && std::filesystem::equivalent(output, lighting, ec)) ||
             (rays != 128 && rays != 256 && rays != 512 && rays != 1024))
         {
@@ -910,7 +926,9 @@ int main(int argc, char** argv)
             return 2;
         }
         lightbaker::Error error = {};
-        if (!lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, bindings, smooth_curves, &error))
+        if ((layout && !lightbaker::transfer::ReadReflectionLayout(layout, reflections, &error)) ||
+            !lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, bindings,
+                                       smooth_curves, layout ? &reflections : nullptr, &error))
         {
             std::cerr << error << "\n";
             return 1;

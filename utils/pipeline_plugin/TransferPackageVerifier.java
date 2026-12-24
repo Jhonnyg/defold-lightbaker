@@ -48,6 +48,71 @@ public final class TransferPackageVerifier {
         return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
     }
 
+    // Read the same DGZ1 block checksums as the runtime. Two identically
+    // sized bakes can assign different IDs to the same surface.
+    private static void verifyReflections(Path bake, Path file, boolean polished) throws Exception {
+        ByteBuffer compressed = ByteBuffer.wrap(Files.readAllBytes(bake)).order(ByteOrder.LITTLE_ENDIAN);
+        int tag = compressed.getInt(4);
+        compressed.position(8);
+        while (compressed.hasRemaining()) {
+            int length = compressed.getInt();
+            compressed.position(compressed.position() + length);
+            tag = tag * 65599 + length + compressed.getInt(compressed.position() - 4);
+        }
+        int receivers = unpack(bake).getInt(32);
+        ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN);
+        if (polished) {
+            check(data.getInt() == 0x374c5052 && data.getInt() == 1, "RPL7 envelope");
+            data.position(32);
+        }
+        check(data.getInt() == 0x344c5052 && data.getInt() == 1 && data.getInt() == 16, "RPL4 header");
+        check(data.getInt() == tag, "reflection links belong to a different bake");
+        for (int i = 0; i < 384; ++i) check(Float.isFinite(data.getFloat()), "BRDF");
+        check(data.getFloat() == 0 && data.getFloat() == 1 && data.getFloat() == 0 &&
+              data.getInt() == 3, "reflection probe");
+        data.position(data.position() + 48);
+        int depth = 6*18*18;
+        int linked = 0;
+        int[] misses = new int[3*depth];
+        for (int i = 0; i < misses.length; ++i) {
+            for (int k = 0; k < 64; ++k) {
+                int id = data.getShort() & 65535;
+                if (id == 65535) ++misses[i];
+                else {
+                    check(id < receivers, "reflection patch ID");
+                    ++linked;
+                }
+            }
+        }
+        check(linked > 0, "empty reflections");
+        for (int count : misses) check((data.get() & 255) <= count, "reflection sky");
+        int flags = data.getInt();
+        check((flags & ~1) == (polished ? 8194 : 0), "reflection flags");
+        boolean emission = (flags & 1) != 0;
+        data.position(data.position() + depth * (emission ? 24 : 4));
+        if (polished) {
+            int pixels = 2*6*34*34;
+            int sky = data.position();
+            data.position(sky + pixels*(emission ? 5 : 1));
+            int offsets = data.position();
+            data.position(offsets + 4*(pixels+1));
+            int previous = 0;
+            check(data.getInt(offsets) == 0, "first offset");
+            for (int i = 0; i < pixels; ++i) {
+                int end = data.getInt(offsets + 4*(i+1));
+                check(end >= previous && end - previous <= 64, "polished offsets");
+                int total = data.get(sky+i) & 255;
+                for (; previous < end; ++previous) {
+                    int word = data.getInt();
+                    check((word & 65535) < receivers && (word >>> 16) > 0, "polished reference");
+                    total += word >>> 16;
+                }
+                check(total <= 64, "polished weight");
+            }
+        }
+        check(!data.hasRemaining(), "trailing reflection data");
+    }
+
     private static double probability(int half) {
         check(half <= 0x3c00, "link weight");
         int exponent = half >>> 10;
@@ -203,6 +268,11 @@ public final class TransferPackageVerifier {
 
     // Verify a complete multi-surface bake, including actual nonzero transport.
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("--reflections")) {
+            verifyReflections(Path.of(args[1]), Path.of(args[2]), false);
+            verifyReflections(Path.of(args[1]), Path.of(args[3]), true);
+            return;
+        }
         if (args[0].equals("--fixture")) {
             // Different RGB values detect channel swaps and unwanted sRGB decoding.
             BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);

@@ -13,6 +13,7 @@
 // specific language governing permissions and limitations under the License.
 
 #include "transfer_lighting.h"
+#include "reflection.h"
 #include "lightbaker_ddf.pb.h"
 #include "integrator.h"
 #include "bake_jobs.h"
@@ -958,7 +959,8 @@ namespace lightbaker::transfer
     }
 
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
-              const char* lighting, bool authored, const char* bindings, bool smooth_curves, Error* error)
+              const char* lighting, bool authored, const char* bindings, bool smooth_curves,
+              Reflections* reflections, Error* error)
     {
         Geometry geometry;
         Rig rig;
@@ -1007,7 +1009,11 @@ namespace lightbaker::transfer
             return false;
         }
 
-        return WritePackage(graph, (authored || lighting) ? &result : nullptr, output, bindings, error);
+        if (reflections)
+        {
+            CaptureReflections(graph, geometry.scene, tracer, *reflections);
+        }
+        return WritePackage(graph, (authored || lighting) ? &result : nullptr, output, bindings, reflections, error);
     }
 
 }

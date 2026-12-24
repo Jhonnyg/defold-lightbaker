@@ -209,6 +209,53 @@ relocation distance and variance in four panels.
 These commands exercise the host directly. To generate game resources,
 bake the collection through the [editor](../lightbaker/README.md).
 
+### Bake relightable reflection probes from a surface request
+
+The experimental DRP MVP2 renderer can relight reflections when lights
+change. This is separate from the diffuse `.probevol` workflow. It uses
+the same static triangles and surface patch IDs as the diffuse bake.
+
+Start with a `.surfacegirequest` from Bob. For one room, save the
+following as `probes.txt` in the project directory.
+
+```text
+probes 1
+probe 3 0 1.65 0
+box -4 0 -5 4 4 5
+influence -5 5 -6 6 1 1
+```
+
+Use one to eight groups of three lines. The mask selects room probes
+(1), local probes (2) or both (3). The next three numbers give the eye
+position in world space. The box gives its minimum and maximum XYZ
+corners. Keep the eye strictly inside it. Influence lists the X range,
+the Z range and two positive fade widths. The older layout's optional
+leading sun line is ignored because DRP supplies live lighting.
+
+Use fresh output paths for this command. Pass the same curve and receiver
+binding options used for the scene. The example uses a Gallery export.
+
+```sh
+"$TOOL" --bake-surface build/surfacegi/gallery/gallery.surfacegirequest \
+    --output build/gallery.giz --reflection-layout probes.txt \
+    --reflection-output build/gallery.rpl --polished-side 32 --smooth-curves
+```
+
+Copy the matching `.giz` and `.rpl` into the project as custom resources.
+Configure `drp.gi_path` and `drp.gi_probe_path` with their resource paths.
+Enable `drp.gi_specular` and select `drp.gi_reconstruction` 5 for probes
+or 9 for hybrid reflections. If the scene uses prebound meshes, regenerate
+their bindings with the same bake. DRP checks the surface fingerprint
+before loading a reflection file.
+
+Omit `--polished-side 32` for three rough levels (RPL4). Adding it stores
+two more levels for polished surfaces (RPL7). Both versions include
+visibility, sky, depth and any visible emissive surfaces. The reflection
+output must be a new file. A regular surface bake does not update it.
+Use the command line for now. Automatic placement, material-specific
+level selection and tightly fitted glossy bounds still use the DRP
+reference baker.
+
 ## Verify all five hosts
 
 Push a branch named `ci-*` or run [Verify Lightbaker hosts](../.github/workflows/verify-hosts.yml)

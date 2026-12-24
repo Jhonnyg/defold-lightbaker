@@ -13,6 +13,7 @@
 // specific language governing permissions and limitations under the License.
 
 #include "transfer_lighting.h"
+#include "reflection.h"
 #include <algorithm>
 #include <dmsdk/dlib/time.h>
 #include <cmath>
@@ -486,7 +487,8 @@ namespace lightbaker::transfer
         }
 
         // Each stream can be inflated independently by drp/features/gi/package.lua.
-        bool Save(const dmArray<uint32_t>& words, const char* path, const Graph& graph, const char* bindings, Error* error)
+        bool Save(const dmArray<uint32_t>& words, const char* path, const Graph& graph, const char* bindings,
+                  Reflections* reflections, Error* error)
         {
             uint32_t bytes = words.Size() * 4;
             uint32_t prefix[2] = { 0x315a4744, bytes }; // DGZ1
@@ -518,7 +520,7 @@ namespace lightbaker::transfer
                 uint32_t length = uint32_t(size);
                 ok = ok && std::fwrite(&length, 4, 1, file) == 1 &&
                      std::fwrite(block.Begin(), 1, length, file) == length;
-                if (ok && bindings)
+                if (ok && (bindings || reflections))
                 {
                     // Same DGZ1 fingerprint as DRP's package reader.
                     uint32_t checksum;
@@ -536,6 +538,12 @@ namespace lightbaker::transfer
                 SetError(error, "Cannot write receiver bindings: %s", bindings);
                 return false;
             }
+            if (ok && reflections && !SaveReflections(*reflections, tag, error))
+            {
+                if (bindings) std::remove(bindings);
+                std::remove(staged);
+                return false;
+            }
             std::error_code ec;
             if (ok)
             {
@@ -544,6 +552,8 @@ namespace lightbaker::transfer
 
             if (!ok || ec)
             {
+                if (ok && reflections) std::remove(reflections->output);
+                if (ok && bindings) std::remove(bindings);
                 std::remove(staged);
                 SetError(error, "Cannot publish transfer package: %s", path);
                 return false;
@@ -554,7 +564,8 @@ namespace lightbaker::transfer
 
     }
 
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings, Error* error)
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings,
+                      Reflections* reflections, Error* error)
     {
         const uint32_t count = graph.patches.Size();
         const uint32_t endian = 1;
@@ -684,7 +695,7 @@ namespace lightbaker::transfer
         Surfaces(graph, header.m_SurfaceMask, g + header.m_SurfaceOffset);
         std::printf("%s: %u source groups, %u links per patch, %u binding rows, %u vertex records\n",
                     lighting ? "DGI4" : "DGI2", groups, LINK_COUNT, rows.Size(), vertices.Size());
-        return Save(data, output, graph, bindings, error);
+        return Save(data, output, graph, bindings, reflections, error);
     }
 
 }
