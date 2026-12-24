@@ -123,6 +123,12 @@ message BakeMaterial
     // The texture contains the linear blue channel of the glTF MR map.
     optional float metallic_factor = 11 [default = 0.0];
     optional BakeTextureBinding metallic_binding = 12;
+
+    // Reflection selection only. An older request without a roughness
+    // estimate must keep all reflection levels. A map or extra material
+    // lobe can be smoother than the scalar glTF factor.
+    optional float roughness_factor = 13 [default = 0.0];
+    optional bool variable_roughness = 14 [default = false];
 }
 
 // A single indexed triangle primitive using one material. Splitting model

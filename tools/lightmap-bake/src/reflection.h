@@ -39,7 +39,10 @@ namespace lightbaker::transfer
         const char* output = nullptr;
         uint32_t count = 0;
         ReflectionProbe probes[8] = {};
-        bool polished = false;
+        uint32_t polished_side = 0;
+        uint32_t gap_budget = 0;
+        bool fit_eyes = false;
+        bool material_aware = false;
         dmArray<uint8_t> bytes;
         uint32_t tag_offset = 0;
     };
@@ -48,8 +51,8 @@ namespace lightbaker::transfer
     bool ReadReflectionLayout(const char* path, Reflections& result, Error* error);
 
     // Reuse the surface bake's world-space geometry, visibility and samples.
-    // Produces the three rough lobes and optionally two sharp 32-pixel lobes.
-    void CaptureReflections(const Graph& graph, const Scene& scene, const SceneIntegrator& tracer, Reflections& result);
+    // Produces the three rough lobes and optionally two sharp lobes per probe.
+    void CaptureReflections(const Graph& graph, const Geometry& geometry, const SceneIntegrator& tracer, Reflections& result);
 
     // Finish the link header and write a new file without replacing an old bake.
     bool SaveReflections(Reflections& result, uint32_t tag, Error* error);

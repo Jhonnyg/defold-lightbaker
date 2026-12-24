@@ -166,7 +166,7 @@ static double CubeArea(int x, int y)
 }
 
 static void CaptureEmission(const Capture& ctx, const dmArray<uint32_t>& faces,
-                            const uint16_t* sharp_lookup, Emission& out)
+                            const uint16_t* sharp_lookup, uint32_t sharp_count, Emission& out)
 {
     Integration work = {ctx, {}, {}, {}};
     // Limit temporary storage even for scenes with many emissive triangles.
@@ -222,7 +222,7 @@ static void CaptureEmission(const Capture& ctx, const dmArray<uint32_t>& faces,
         for (uint32_t face = 0; face < FACES; ++face)
             work.cube[(face*CAPTURE+y)*CAPTURE+x] = work.cube[(face*CAPTURE+y)*CAPTURE+x] / float(area);
     }
-    for (uint32_t i = 0; i < SHARP_COUNT; ++i)
+    for (uint32_t i = 0; i < sharp_count; ++i)
     {
         Vec3 rgb;
         for (uint32_t j = 0; j < TAPS; ++j)

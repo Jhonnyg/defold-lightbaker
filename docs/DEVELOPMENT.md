@@ -238,7 +238,8 @@ binding options used for the scene. The example uses a Gallery export.
 ```sh
 "$TOOL" --bake-surface build/surfacegi/gallery/gallery.surfacegirequest \
     --output build/gallery.giz --reflection-layout probes.txt \
-    --reflection-output build/gallery.rpl --polished-side 32 --smooth-curves
+    --reflection-output build/gallery.rpl --smooth-curves \
+    --material-aware --fit-eyes --cover-gaps 1
 ```
 
 Copy the matching `.giz` and `.rpl` into the project as custom resources.
@@ -248,13 +249,31 @@ or 9 for hybrid reflections. If the scene uses prebound meshes, regenerate
 their bindings with the same bake. DRP checks the surface fingerprint
 before loading a reflection file.
 
-Omit `--polished-side 32` for three rough levels (RPL4). Adding it stores
-two more levels for polished surfaces (RPL7). Both versions include
-visibility, sky, depth and any visible emissive surfaces. The reflection
-output must be a new file. A regular surface bake does not update it.
-Use the command line for now. Automatic placement, material-specific
-level selection and tightly fitted glossy bounds still use the DRP
-reference baker.
+The three options on the last line work independently.
+
+- `--fit-eyes` moves each capture a short distance toward visible glossy
+  surfaces in its influence area. It keeps the eye inside the projection
+  box and checks for obstructions.
+- `--cover-gaps 1` adds at most one local probe for visible surfaces
+  beyond the authored local influence areas. Use a budget from 0 to 7.
+  The total stays at eight or fewer. Rooms hidden from the original
+  probes still need their own starting points.
+- `--material-aware` exports glossy bounds for screen-space reflections
+  and chooses polished levels per probe. It reserves both polished levels
+  for roughness below 0.20 and only the 0.20 level below 0.40. Roughness
+  textures can contain polished areas even on nonmetallic materials, so
+  the baker keeps both levels for those surfaces. Use a fresh Bob export
+  to include the material information.
+
+Every probe has three rough levels, sky visibility, depth and links to
+the surface bake. With material selection, the file has bounds only
+(RPL5), both polished levels everywhere (RPL7), or a subset (RPL8).
+Polished faces default to 32 pixels. Pass `--polished-side 64` for more
+detail. Without material selection, use `--polished-side 32` or `64` to
+force both levels on all probes, or omit it for the original RPL4 output.
+
+This is a command-line workflow. Write to a new reflection file each
+time. A regular surface bake does not update the reflection file.
 
 ## Verify all five hosts
 

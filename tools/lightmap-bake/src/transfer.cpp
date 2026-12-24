@@ -18,6 +18,7 @@
 #include "integrator.h"
 #include "bake_jobs.h"
 #include <dmsdk/dlib/math.h>
+#include <dmsdk/dlib/time.h>
 #include <dmsdk/dlib/vmath.h>
 
 #include <algorithm>
@@ -1011,7 +1012,10 @@ namespace lightbaker::transfer
 
         if (reflections)
         {
-            CaptureReflections(graph, geometry.scene, tracer, *reflections);
+            const uint64_t start = dmTime::GetMonotonicTime();
+            CaptureReflections(graph, geometry, tracer, *reflections);
+            printf("Reflection capture: %.3f s, %u bytes\n",
+                   (dmTime::GetMonotonicTime() - start) * 1.e-6, reflections->bytes.Size());
         }
         return WritePackage(graph, (authored || lighting) ? &result : nullptr, output, bindings, reflections, error);
     }

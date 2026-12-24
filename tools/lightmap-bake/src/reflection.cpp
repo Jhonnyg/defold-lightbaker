@@ -27,12 +27,10 @@ namespace lightbaker::transfer
     {
         constexpr uint32_t SIDE = 16;
         constexpr uint32_t CAPTURE = 64;
-        constexpr uint32_t SHARP = 32;
         constexpr uint32_t TAPS = 64;
         constexpr uint32_t FACES = 6;
         constexpr uint32_t DEPTH_COUNT = FACES * (SIDE + 2) * (SIDE + 2);
         constexpr uint32_t BASE_COUNT = 3 * DEPTH_COUNT;
-        constexpr uint32_t SHARP_COUNT = 2 * FACES * (SHARP + 2) * (SHARP + 2);
         constexpr uint16_t MISS = 0xffff;
         constexpr double GOLDEN_ANGLE = 2.399963229728653;
         constexpr double LEVELS[] = { .40, .60, .84, .05, .20 };
@@ -199,6 +197,8 @@ namespace lightbaker::transfer
             const Vec3 rays[] = { {1,y,-x}, {-1,y,x}, {x,1,-y}, {x,-1,y}, {x,y,1}, {-x,y,-1} };
             return Normalize(rays[face]);
         }
+
+#include "reflection_placement.inl"
 
         // Each job owns a 4x4 region of the high-resolution capture. Save
         // inverse-distance moments even when the surface has no patch.
@@ -381,8 +381,12 @@ namespace lightbaker::transfer
         return valid;
     }
 
-    void CaptureReflections(const Graph& graph, const Scene& scene, const SceneIntegrator& tracer, Reflections& result)
+    void CaptureReflections(const Graph& graph, const Geometry& geometry, const SceneIntegrator& tracer, Reflections& result)
     {
+        const Scene& scene = geometry.scene;
+        PlaceProbes(scene, tracer, result);
+        ReceiverLayout receivers;
+        SelectLevels(geometry, result, receivers);
         dmArray<Site> sites;
         sites.EnsureSize(graph.receiver_count * SAMPLE_COUNT);
         for (uint32_t i = 0; i < sites.Size(); ++i)
@@ -390,16 +394,31 @@ namespace lightbaker::transfer
         Partition(sites.Begin(), sites.End(), 0);
 
         dmArray<uint8_t>& bytes = result.bytes;
-        const uint32_t sharp = result.polished ? SHARP_COUNT : 0;
-        const uint32_t pixels = BASE_COUNT + sharp;
-        bytes.SetCapacity(2048 + result.count * (BASE_COUNT * (2*TAPS+1) + DEPTH_COUNT * 4 + 64));
-        if (result.polished)
+        const uint32_t side = result.polished_side ? result.polished_side : 32;
+        const uint32_t level_pixels = FACES * (side + 2) * (side + 2);
+        const bool sparse = receivers.mask && receivers.mask != (1u << (2*result.count)) - 1;
+        uint32_t levels[MAX_PROBES] = {};
+        uint32_t max_levels = 0, sharp_pixels = 0;
+        for (uint32_t i = 0; i < result.count; ++i)
         {
-            // The current surface request lacks per-material roughness. Use
-            // one conservative bound so a glossy draw can never be culled.
-            const uint32_t envelope[] = { 0x374c5052, 1 }; // RPL7
+            uint32_t bits = (receivers.mask >> (2*i)) & 3;
+            levels[i] = (bits & 1) + (bits >> 1);
+            max_levels = std::max(max_levels, levels[i]);
+            sharp_pixels += levels[i] * level_pixels;
+        }
+
+        bytes.SetCapacity(2048 + 24*receivers.count + result.count * (BASE_COUNT * (2*TAPS+1) + DEPTH_COUNT * 4 + 64));
+        if (result.material_aware || sharp_pixels)
+        {
+            // RPL5 carries glossy bounds, RPL7 adds all polished levels,
+            // RPL8 selects a subset with two bits per probe.
+            uint32_t magic = sparse ? 0x384c5052 : sharp_pixels ? 0x374c5052 : 0x354c5052;
+            const uint32_t envelope[] = {magic, receivers.count};
             Append(bytes, envelope, 2);
-            const Vec3 lo = scene.bounds_min, hi = scene.bounds_max;
+        }
+        for (uint32_t j = 0; j < receivers.count; ++j)
+        {
+            const Vec3 lo = receivers.bounds[j].lower, hi = receivers.bounds[j].upper;
             const float bounds[] = { lo.x, lo.y, lo.z, hi.x, hi.y, hi.z };
             for (uint32_t i = 0; i < 6; ++i)
             {
@@ -415,29 +434,32 @@ namespace lightbaker::transfer
         dmArray<uint16_t> lookup, ids, depth;
         dmArray<uint8_t> sky, sky_count, sharp_sky;
         dmArray<uint32_t> offsets, refs;
-        lookup.EnsureSize(pixels * TAPS);
+        lookup.EnsureSize((BASE_COUNT + level_pixels*max_levels) * TAPS);
         ids.EnsureSize(FACES * CAPTURE * CAPTURE);
         sky.EnsureSize(ids.Size());
         depth.EnsureSize(result.count * DEPTH_COUNT * 2);
         sky_count.SetCapacity(result.count * BASE_COUNT);
-        if (sharp)
+        if (sharp_pixels)
         {
-            sharp_sky.SetCapacity(result.count * sharp);
-            offsets.SetCapacity(result.count * sharp + 1);
+            sharp_sky.SetCapacity(sharp_pixels);
+            offsets.SetCapacity(sharp_pixels + 1);
         }
 
         uint16_t* next = lookup.Begin();
-        for (uint32_t i = 0; i < (sharp ? 5u : 3u); ++i)
+        for (uint32_t i = 0; i < 3; ++i)
         {
-            uint32_t side = i < 3 ? SIDE : SHARP;
-            if (i < 3)
-            {
-                float table[128];
-                IntegrateBRDF(LEVELS[i], table);
-                Append(bytes, table, 128);
-            }
+            float table[128];
+            IntegrateBRDF(LEVELS[i], table);
+            Append(bytes, table, 128);
+            Prefilter(LEVELS[i], SIDE, next);
+            next += DEPTH_COUNT * TAPS;
+        }
+        // Keep the .20 kernel last. A single-level probe skips the .05
+        // kernel, including when another probe in this file needs both.
+        for (uint32_t i = 5-max_levels; i < 5; ++i)
+        {
             Prefilter(LEVELS[i], side, next);
-            next += FACES * (side+2) * (side+2) * TAPS;
+            next += level_pixels * TAPS;
         }
 
         dmArray<uint32_t> emitters;
@@ -453,7 +475,7 @@ namespace lightbaker::transfer
         {
             emission.base.SetCapacity(result.count * BASE_COUNT);
             emission.sources.SetCapacity(result.count * DEPTH_COUNT * 4);
-            emission.sharp.SetCapacity(result.count * sharp);
+            emission.sharp.SetCapacity(sharp_pixels);
         }
 
         for (uint32_t p = 0; p < result.count; ++p)
@@ -467,17 +489,21 @@ namespace lightbaker::transfer
                 escaped += sky[i];
                 matched += ids[i] != MISS;
             }
-            printf("Reflection probe %u: matched %u of %u hits, %u sky\n", p+1, matched, ids.Size()-escaped, escaped);
+            printf("Reflection probe %u: eye %.7g %.7g %.7g, %u polished levels, matched %u of %u hits, %u sky\n",
+                   p+1, probe.eye.x, probe.eye.y, probe.eye.z, levels[p], matched, ids.Size()-escaped, escaped);
+            uint32_t sharp = levels[p] * level_pixels;
+            const uint16_t* kernel = sharp ? lookup.End() - sharp*TAPS : nullptr;
             if (emitters.Size())
-                CaptureEmission(ctx, emitters, sharp ? lookup.Begin() + BASE_COUNT*TAPS : nullptr, emission);
+                CaptureEmission(ctx, emitters, kernel, sharp, emission);
             Append(bytes, &probe, 1);
-            for (uint32_t i = 0; i < pixels; ++i)
+            for (uint32_t i = 0; i < BASE_COUNT + sharp; ++i)
             {
+                const uint16_t* filter = i < BASE_COUNT ? lookup.Begin() + i*TAPS : kernel + (i-BASE_COUNT)*TAPS;
                 uint16_t row[TAPS];
                 uint8_t count = 0;
                 for (uint32_t j = 0; j < TAPS; ++j)
                 {
-                    uint16_t pixel = lookup[i*TAPS + j];
+                    uint16_t pixel = filter[j];
                     row[j] = ids[pixel];
                     count += sky[pixel];
                 }
@@ -496,13 +522,14 @@ namespace lightbaker::transfer
         }
 
         Append(bytes, sky_count.Begin(), sky_count.Size());
-        uint32_t flags = sharp ? 2 | (SHARP << 8) : 0;
+        uint32_t flags = sharp_pixels ? 2 | (side << 8) : 0;
+        if (sparse) flags |= receivers.mask << 16;
         if (emitters.Size()) flags |= 1;
         Append(bytes, &flags, 1);
         Append(bytes, depth.Begin(), depth.Size());
         Append(bytes, emission.base.Begin(), emission.base.Size());
         Append(bytes, emission.sources.Begin(), emission.sources.Size());
-        if (sharp)
+        if (sharp_pixels)
         {
             offsets.Push(refs.Size());
             Append(bytes, sharp_sky.Begin(), sharp_sky.Size());

@@ -40,6 +40,8 @@ namespace lightbaker::transfer
     {
         Scene scene;
         dmArray<uint32_t> indices;
+        // Exclusive triangle ends for the per-instance material bounds.
+        dmArray<uint32_t> primitive_ends;
         uint32_t vertex_count = 0;
     };
 

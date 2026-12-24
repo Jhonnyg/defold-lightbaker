@@ -244,7 +244,11 @@ reflection_bake() {
 reflection_bake --reflection-output "$project/rough.rpl"
 reflection_bake --reflection-output "$project/sharp.rpl" --polished-side 32
 cmp "$authored" "$project/v1.giz"
-java "$verifier" --reflections "$authored" "$project/rough.rpl" "$project/sharp.rpl"
+check_reflections() {
+    java "$verifier" --reflections "$authored" "$project/$1.rpl" "$2" "$3" "$4" "${5:-32}"
+}
+check_reflections rough RPL4 1 0
+check_reflections sharp RPL7 1 3
 reflection_bake --reflection-output "$project/repeat.rpl" --polished-side 32
 cmp "$project/sharp.rpl" "$project/repeat.rpl"
 if reflection_bake --reflection-output "$project/sharp.rpl"; then exit 1; fi
@@ -257,7 +261,26 @@ for bad in 'probe 3 4 1 0' 'probe 0 0 1 0' 'probe 2 nan 1 0' 'probe 3 0 1 0 extr
     if "$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/bad.txt" \
         --reflection-output "$project/bad.rpl"; then exit 1; fi
 done
+if reflection_bake --reflection-output "$project/bad.rpl" --cover-gaps 8; then exit 1; fi
+if "$tool" --bake-surface "$request" --output "$authored" --fit-eyes; then exit 1; fi
 test ! -e "$project/bad.rpl"
+# The red wall has a metallic-roughness map. Only the near probe
+# overlaps it, so the second probe must have no polished data.
+sed 's/probes 1/probes 2/' "$layout" > "$project/two.txt"
+cat >> "$project/two.txt" <<'BOXES'
+probe 2 12 1 0
+box 8 -1 -4 16 4 4
+influence 8 16 -4 4 1 1
+BOXES
+"$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/two.txt" \
+    --reflection-output "$project/sparse.rpl" --fit-eyes --material-aware
+check_reflections sparse RPL8 2 3
+# Keep the original box but deliberately leave the room outside the
+# influence range. One added capture should cover the visible gap.
+sed 's/^influence .*/influence -0.1 0.1 -0.1 0.1 1 1/' "$layout" > "$project/gap.txt"
+"$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/gap.txt" \
+    --reflection-output "$project/gap.rpl" --cover-gaps 1
+check_reflections gap RPL4 2 0
 cmp "$authored" "$project/v1.giz"
 echo "Relightable reflection links passed"
 
@@ -380,6 +403,25 @@ sed 's/SURFACE_LIGHT_STATIC/SURFACE_LIGHT_MIXED/' "$project/valid" > "$desc"
 if project_gi; then exit 1; fi
 cmp "$project/fresh" "$authored"
 echo "DRP collection export and stale bake checks passed"
+
+# A zero metallic factor must not hide a roughness map on a dielectric.
+cp "$project/before-preview" "$desc"
+cp "$root/examples/cornell/cornell.gltf" "$project/room.gltf"
+export_surface
+reflection_bake --material-aware --reflection-output "$project/mapped.rpl"
+check_reflections mapped RPL7 1 3
+
+# Removing the map leaves a matte room. A satin finish needs only the
+# .20 lobe, even if the polished resolution is increased.
+echo 'mesh: "/room.gltf"' > "$project/room.model"
+export_surface
+reflection_bake --material-aware --reflection-output "$project/matte.rpl"
+check_reflections matte RPL5 1 0
+sed 's/"roughnessFactor": 1/"roughnessFactor": 0.25/' "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+export_surface
+reflection_bake --material-aware --polished-side 64 --reflection-output "$project/satin.rpl"
+check_reflections satin RPL8 1 2 64
+echo "Material-aware reflection placement and allocation passed"
 
 # A reserved UV1 stays on the spatial path. Two eligible instances of
 # the same nested collection need different UVs without changing the source.

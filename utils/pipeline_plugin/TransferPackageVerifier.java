@@ -50,7 +50,8 @@ public final class TransferPackageVerifier {
 
     // Read the same DGZ1 block checksums as the runtime. Two identically
     // sized bakes can assign different IDs to the same surface.
-    private static void verifyReflections(Path bake, Path file, boolean polished) throws Exception {
+    private static void verifyReflections(Path bake, Path file, String format, int probeCount, int mask,
+                                          int polishedSide) throws Exception {
         ByteBuffer compressed = ByteBuffer.wrap(Files.readAllBytes(bake)).order(ByteOrder.LITTLE_ENDIAN);
         int tag = compressed.getInt(4);
         compressed.position(8);
@@ -61,37 +62,52 @@ public final class TransferPackageVerifier {
         }
         int receivers = unpack(bake).getInt(32);
         ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(file)).order(ByteOrder.LITTLE_ENDIAN);
-        if (polished) {
-            check(data.getInt() == 0x374c5052 && data.getInt() == 1, "RPL7 envelope");
-            data.position(32);
+        if (!format.equals("RPL4")) {
+            for (int i = 0; i < 4; ++i) check(data.get() == format.charAt(i), "reflection envelope");
+            int boxes = data.getInt();
+            check(boxes >= 0 && boxes <= 256, "reflection bounds");
+            if (format.equals("RPL5")) check(boxes == 0, "matte fixture");
+            else check(boxes == (mask == 2 ? 4 : 1), "glossy fixture");
+            data.position(8 + 24*boxes);
         }
-        check(data.getInt() == 0x344c5052 && data.getInt() == 1 && data.getInt() == 16, "RPL4 header");
+        check(data.getInt() == 0x344c5052 && data.getInt() == probeCount && data.getInt() == 16, "RPL4 header");
         check(data.getInt() == tag, "reflection links belong to a different bake");
         for (int i = 0; i < 384; ++i) check(Float.isFinite(data.getFloat()), "BRDF");
-        check(data.getFloat() == 0 && data.getFloat() == 1 && data.getFloat() == 0 &&
-              data.getInt() == 3, "reflection probe");
-        data.position(data.position() + 48);
         int depth = 6*18*18;
         int linked = 0;
-        int[] misses = new int[3*depth];
-        for (int i = 0; i < misses.length; ++i) {
-            for (int k = 0; k < 64; ++k) {
-                int id = data.getShort() & 65535;
-                if (id == 65535) ++misses[i];
-                else {
-                    check(id < receivers, "reflection patch ID");
-                    ++linked;
+        int[] misses = new int[probeCount*3*depth];
+        for (int probe = 0; probe < probeCount; ++probe) {
+            float x = data.getFloat(), y = data.getFloat(), z = data.getFloat();
+            check(data.getInt() == (probe == 0 ? 3 : 2), "reflection probe mask");
+            if (probeCount == 1) check(x == 0 && y == 1 && z == 0, "authored position");
+            if (format.equals("RPL8") && probeCount == 2 && probe == 0)
+                check(x < 0, "eye should move toward the red wall");
+            check(x > data.getFloat() && y > data.getFloat() && z > data.getFloat(), "eye lower bounds");
+            data.getFloat();
+            check(x < data.getFloat() && y < data.getFloat() && z < data.getFloat(), "eye upper bounds");
+            data.position(data.position() + 20);
+            for (int i = 0; i < 3*depth; ++i) {
+                for (int k = 0; k < 64; ++k) {
+                    int id = data.getShort() & 65535;
+                    if (id == 65535) ++misses[probe*3*depth+i];
+                    else {
+                        check(id < receivers, "reflection patch ID");
+                        ++linked;
+                    }
                 }
             }
         }
         check(linked > 0, "empty reflections");
         for (int count : misses) check((data.get() & 255) <= count, "reflection sky");
         int flags = data.getInt();
-        check((flags & ~1) == (polished ? 8194 : 0), "reflection flags");
+        int packed = format.equals("RPL8") ? mask << 16 : 0;
+        int expectedFlags = mask == 0 ? 0 : packed | (polishedSide << 8) | 2;
+        check((flags & ~1) == expectedFlags, "reflection flags");
         boolean emission = (flags & 1) != 0;
-        data.position(data.position() + depth * (emission ? 24 : 4));
-        if (polished) {
-            int pixels = 2*6*34*34;
+        data.position(data.position() + probeCount * depth * (emission ? 24 : 4));
+        if (mask != 0) {
+            int side = polishedSide + 2;
+            int pixels = Integer.bitCount(mask)*6*side*side;
             int sky = data.position();
             data.position(sky + pixels*(emission ? 5 : 1));
             int offsets = data.position();
@@ -269,8 +285,8 @@ public final class TransferPackageVerifier {
     // Verify a complete multi-surface bake, including actual nonzero transport.
     public static void main(String[] args) throws Exception {
         if (args[0].equals("--reflections")) {
-            verifyReflections(Path.of(args[1]), Path.of(args[2]), false);
-            verifyReflections(Path.of(args[1]), Path.of(args[3]), true);
+            verifyReflections(Path.of(args[1]), Path.of(args[2]), args[3],
+                    Integer.parseInt(args[4]), Integer.parseInt(args[5]), Integer.parseInt(args[6]));
             return;
         }
         if (args[0].equals("--fixture")) {

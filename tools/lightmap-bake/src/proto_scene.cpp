@@ -314,6 +314,14 @@ namespace lightbaker
                     ? dmHashBuffer64(first + 1, (uint32_t)(last - first - 1)) : dmHashString64(id);
             }
 #endif
+            float roughness = source_material.roughness_factor();
+            if (!(roughness >= 0 && roughness <= 1))
+            {
+                SetError(error, "Invalid roughness factor: %s", source_material.id().c_str());
+                return false;
+            }
+            material.minimum_roughness = source_material.variable_roughness() ||
+                source_material.has_metallic_binding() ? 0.f : roughness;
             material.metallic_factor = source_material.metallic_factor();
             if (!(material.metallic_factor >= 0 && material.metallic_factor <= 1) ||
                 !(material.alpha_cutoff >= 0 && std::isfinite(material.alpha_cutoff)) ||
@@ -631,12 +639,14 @@ namespace lightbaker
             material.metallic_texture.nearest = true;
         }
         geometry->indices.SetCapacity(static_cast<uint32_t>(indices));
+        geometry->primitive_ends.SetCapacity(source.mesh_instances_size());
         for (const auto& instance : source.mesh_instances())
         {
             const auto& mesh = source.meshes(instance.mesh_index());
             for (uint32_t index : mesh.indices())
                 geometry->indices.Push(geometry->vertex_count + index);
             geometry->vertex_count += mesh.positions_size() / 3;
+            geometry->primitive_ends.Push(geometry->indices.Size() / 3);
         }
         return true;
     }
