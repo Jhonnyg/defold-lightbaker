@@ -78,14 +78,19 @@ public final class SurfaceGIBake {
                 for (IResource output : task.getOutputs()) producers.put(output, task);
             }
             build(request, producers);
+            runtime.descriptor = SurfaceGIBuilder.descriptor(request.firstInput());
             String configured = project.getProjectProperties().getStringValue("drp", "gi_source", "");
             if (enable && !project.getResource("/drp/drp.render").exists()) {
                 throw new IOException("Install DRP and fetch libraries before enabling Surface GI.");
             }
+            if (enable && runtime.descriptor.getBakeReflections()
+                    && !project.getResource("/drp/features/gi/relight.compute").exists()) {
+                throw new IOException("Install a DRP version with relightable reflection probes or disable Bake Reflections.");
+            }
             if (enable || path.equals(configured)) {
                 ((SurfaceGIBuilder) request.getBuilder()).prepareRuntime(request,
                         path.substring(1, path.length() - ".surfacegi".length()), runtime);
-            } else if (check) {
+            } else if (check && !runtime.descriptor.getBakeReflections()) {
                 throw new IOException("Set drp.gi_source to " + path + " before checking the DRP bake.");
             }
             return host;
@@ -122,7 +127,7 @@ public final class SurfaceGIBake {
                 return SurfaceGIPreview.describe(project, project.getResource("/" + stem + ".surfacegi"));
             }
         }
-        SurfaceGISettings settings = enable || restore ? new SurfaceGISettings(root, stem) : null;
+        SurfaceGISettings settings = new SurfaceGISettings(root, stem);
         if (restore) return settings.restore();
         if (enable) settings.validateEnable();
         Path destination = root.resolve(stem + ".giz");
@@ -130,30 +135,30 @@ public final class SurfaceGIBake {
         File host = export(root, "/" + stem + ".surfacegi", runtime, check, enable);
         Path request = root.resolve("build/surfacegi").resolve(stem + ".surfacegirequest");
         runtime.validateOutput(root);
-        if (check) return runtime.finish(root, request, destination, true);
-        Path scratch = runtime.hasBindings() ? Files.createTempDirectory(request.getParent(), "receivers-") : null;
-        Path bindings = scratch == null ? null : scratch.resolve("vertices.bin");
-        String log;
-        try {
+        if (!enable && runtime.settings() != null) settings.checkReflections(runtime.settings());
+        if (check) return runtime.finish(root, request, destination, null);
+        try (SurfaceGIPublication publication = new SurfaceGIPublication(request.getParent())) {
+            Path artifact = publication.stage(destination);
             var args = new ArrayList<>(Arrays.asList(host.getAbsolutePath(), "--bake-surface",
-                    request.toString(), "--output", destination.toString()));
-            if (bindings != null) {
+                    request.toString(), "--output", artifact.toString()));
+            if (runtime.hasBindings()) {
                 args.add("--receiver-bindings");
-                args.add(bindings.toString());
+                args.add(publication.bindings().toString());
+            }
+            if (runtime.descriptor.getBakeReflections()) {
+                args.add("--reflection-output");
+                args.add(publication.stage(root.resolve(runtime.reflectionPath())).toString());
             }
             if (runtime.smoothCurves) args.add("--smooth-curves");
             Exec.Result result = Exec.execResult(args.toArray(new String[0]));
-            log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
+            String log = new String(result.stdOutErr, StandardCharsets.UTF_8).trim();
             if (result.ret != 0) throw new IOException("Surface GI bake failed: " + log);
-            if (bindings != null) runtime.generateBindings(bindings);
-        } finally {
-            if (scratch != null) {
-                Files.deleteIfExists(bindings);
-                Files.deleteIfExists(scratch);
-            }
+            if (runtime.hasBindings()) runtime.generateBindings(publication.bindings());
+            String report = log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, artifact, publication);
+            if (enable) report += settings.enable(runtime.settings(), publication);
+            publication.publish();
+            return report;
         }
-        String report = log + "\nPublished /" + stem + ".giz" + runtime.finish(root, request, destination, false);
-        return enable ? report + settings.enable(runtime.settings()) : report;
     }
 
     public static void main(String[] args) throws Exception {

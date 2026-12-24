@@ -56,8 +56,9 @@ namespace
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
             << "  " << TOOL_NAME << " --bake-surface <level.surfacegirequest> --output <level.giz> [--receiver-bindings <new-file>] [--smooth-curves]\n"
-            << "      [--reflection-layout <probes.txt> --reflection-output <new.rpl> [--polished-side 32|64]\n"
-            << "       [--material-aware] [--fit-eyes] [--cover-gaps 0..7]]\n"
+            << "      [--reflection-output <new.rpl>] (uses the reflection settings in the request)\n"
+            << "      Or supply --reflection-output <new.rpl> --reflection-layout <probes.txt> [--polished-side 32|64]\n"
+            << "       [--material-aware] [--fit-eyes] [--cover-gaps 0..7]\n"
             << "  " << TOOL_NAME << " --bake-transfer <scene.bakescene> --output <scene.giz> [--rays 128|256|512|1024] [--spacing F] [--lighting rig.json]\n"
 #endif
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
@@ -938,7 +939,7 @@ int main(int argc, char** argv)
                 std::filesystem::absolute(a).lexically_normal() == std::filesystem::absolute(b).lexically_normal());
         };
         if (argc < 5 || !output || same_path(output, argv[2]) || same_path(output, bindings) ||
-            bool(layout) != bool(reflections.output) ||
+            (layout && !reflections.output) ||
             (!layout && (reflections.polished_side || reflections.fit_eyes || reflections.material_aware || cover_gaps)) ||
             same_path(output, layout) || same_path(output, reflections.output) || same_path(bindings, reflections.output) ||
             (lighting && std::filesystem::equivalent(output, lighting, ec)) ||
@@ -950,7 +951,7 @@ int main(int argc, char** argv)
         lightbaker::Error error = {};
         if ((layout && !lightbaker::transfer::ReadReflectionLayout(layout, reflections, &error)) ||
             !lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, bindings,
-                                       smooth_curves, layout ? &reflections : nullptr, &error))
+                                       smooth_curves, reflections.output ? &reflections : nullptr, &error))
         {
             std::cerr << error << "\n";
             return 1;

@@ -71,7 +71,86 @@
           value)]
     (g/update-property node-id :descriptor assoc-in path stored-value)))
 
-(defn- sections [{:keys [base-name group-a-name group-b-name]}]
+(def ^:private capture-position
+  [{:path [:x] :type :number :label "Capture X" :default 0.0}
+   {:path [:y] :type :number :label "Capture Y" :default 1.65}
+   {:path [:z] :type :number :label "Capture Z" :default 0.0}])
+
+(defn- probe-form [probe]
+  (let [fields
+        (into capture-position
+              [{:path [:mask]
+                :type :choicebox
+                :label "Coverage"
+                :default 3
+                :options [[3 "Room and local"] [1 "Room only"] [2 "Local only"]]}
+               {:path [:min-x] :type :number :label "Box Minimum X" :default -4.0}
+               {:path [:min-y] :type :number :label "Box Minimum Y" :default 0.0}
+               {:path [:min-z] :type :number :label "Box Minimum Z" :default -4.0}
+               {:path [:max-x] :type :number :label "Box Maximum X" :default 4.0}
+               {:path [:max-y] :type :number :label "Box Maximum Y" :default 4.0}
+               {:path [:max-z] :type :number :label "Box Maximum Z" :default 4.0}
+               {:path [:fade-x] :type :number :label "Fade Width X" :default 1.0}
+               {:path [:fade-z] :type :number :label "Fade Width Z" :default 1.0}
+               {:path [:custom-influence]
+                :type :boolean
+                :label "Custom Influence Area"
+                :default false
+                :help "By default the projection box extends by one fade width on each side for blending. Enable to set the outer limits yourself."}])]
+    {:sections
+     [{:fields
+       ;; The form requests all defaults with a nil row when adding a probe.
+       (cond-> fields
+         (or (nil? probe) (:custom-influence probe))
+         (into [{:path [:left] :type :number :label "Influence Minimum X" :default -5.0}
+                {:path [:right] :type :number :label "Influence Maximum X" :default 5.0}
+                {:path [:near-z] :type :number :label "Influence Minimum Z" :default -5.0}
+                {:path [:far-z] :type :number :label "Influence Maximum Z" :default 5.0}]))}]}))
+
+(defn- reflection-section [{:keys [bake-reflections]}]
+  (let [toggle
+        {:path [:bake-reflections]
+         :type :boolean
+         :label "Bake Reflections"
+         :help "Requires DRP with relightable reflections. Save and run Bake and Enable Surface GI in DRP after changing this setting."}]
+    {:title "Reflections"
+     :fields
+     (if-not bake-reflections
+       [toggle]
+       [toggle
+        {:path [:hybrid-reflections]
+         :type :boolean
+         :label "Add Screen Space Reflections"
+         :help "Combine visible details with probes. Disable for probes alone."}
+        {:path [:reflection-resolution]
+         :type :choicebox
+         :label "Polished Face Size"
+         :options [[32 "32 pixels"] [64 "64 pixels"]]
+         :help "Higher resolutions preserve more detail on polished surfaces and use more memory."}
+        {:path [:material-aware-reflections]
+         :type :boolean
+         :label "Use Material Roughness"
+         :help "Skip sharp reflection levels where no nearby materials need them."}
+        {:path [:fit-reflection-probes]
+         :type :boolean
+         :label "Refine Capture Positions"
+         :help "Allow the baker to move captures inside their boxes to improve coverage."}
+        {:path [:reflection-gap-budget]
+         :type :integer
+         :minimum 0
+         :maximum 7
+         :label "Extra Probes"
+         :help "Maximum probes to add for gaps in coverage. The total is capped at eight."}
+        {:path [:reflection-probes]
+         :type :table-2panel
+         :full-width true
+         :label "Reflection Probes"
+         :help "Leave empty for a single box around the scene. For multiple rooms, add a box per room with a capture point inside it. All positions are in world units."
+         :panel-key {:path [:name] :type :string :label "Name" :default "Room" :pref-width 125}
+         :summary-columns capture-position
+         :panel-form-fn probe-form}])}))
+
+(defn- sections [{:keys [base-name group-a-name group-b-name] :as descriptor}]
   [{:title "Surface GI"
     :fields [{:path [:collection]
               :type :resource
@@ -103,6 +182,7 @@
               :type :boolean
               :label "Separate Distant Bounce"
               :help "Requires at least 64 fixed lighting rays."}]}
+   (reflection-section descriptor)
    {:title "Sky"
     :fields [{:path [:sky-red] :type :number :minimum 0.0 :label "Linear Red"}
              {:path [:sky-green] :type :number :minimum 0.0 :label "Linear Green"}
@@ -190,7 +270,7 @@
   (output save-value g/Any :cached
           (g/fnk [descriptor]
             (protobuf/clear-defaults @descriptor-class descriptor)))
-  ;; The runtime consumes only the published .giz via custom resources.
+  ;; The runtime consumes the published GI files via custom resources.
   (output build-targets g/Any (g/constantly [])))
 
 (defn- load-surface-gi [_load-opts {self :node-id descriptor :source-value}]

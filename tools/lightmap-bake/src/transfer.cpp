@@ -957,6 +957,62 @@ namespace lightbaker::transfer
             RunBakeJobs("Transfer", TracePatch, &work, count, BATCH);
         }
 
+        // The editor embeds the layout in the request. The CLI can still
+        // supply an explicit layout file for independent experiments.
+        bool ConfigureReflections(const dmLightbakerDDF::SurfaceGIDesc& settings,
+                                  const Scene& scene, Reflections& result, Error* error)
+        {
+            if (!settings.bake_reflections() || settings.reflection_probes_size() > 8 ||
+                settings.reflection_gap_budget() > 7 ||
+                (settings.reflection_resolution() != 32 && settings.reflection_resolution() != 64))
+            {
+                SetError(error, "Expected enabled reflections, up to 8 probes, 0-7 extra probes and 32 or 64 pixels");
+                return false;
+            }
+            result.polished_side = settings.reflection_resolution();
+            result.fit_eyes = settings.fit_reflection_probes();
+            result.material_aware = settings.material_aware_reflections();
+            result.gap_budget = settings.reflection_gap_budget();
+
+            for (const auto& source : settings.reflection_probes())
+            {
+                ReflectionProbe& p = result.probes[result.count++];
+                p = {{source.x(), source.y(), source.z()}, source.mask(),
+                     {source.min_x(), source.min_y(), source.min_z()}, source.left(),
+                     {source.max_x(), source.max_y(), source.max_z()}, source.right(),
+                     source.near_z(), source.far_z(), source.fade_x(), source.fade_z()};
+                if (!source.custom_influence())
+                {
+                    p.min_x = p.lower.x - p.fade_x;
+                    p.max_x = p.upper.x + p.fade_x;
+                    p.min_z = p.lower.z - p.fade_z;
+                    p.max_z = p.upper.z + p.fade_z;
+                }
+            }
+
+            // A single room needs no authored boxes. Pad flat geometry and
+            // place the initial eye at standing height in a tall room.
+            if (!result.count)
+            {
+                Vec3 padding = {.25f, .25f, .25f};
+                Vec3 lower = scene.bounds_min - padding;
+                Vec3 upper = scene.bounds_max + padding;
+                Vec3 eye = (lower + upper) * .5f;
+                eye.y = std::min(eye.y, scene.bounds_min.y + 1.65f);
+                result.probes[result.count++] = {eye, 3, lower, lower.x - 1, upper, upper.x + 1,
+                                                 lower.z - 1, upper.z + 1, 1, 1};
+            }
+            for (uint32_t i = 0; i < result.count; ++i)
+            {
+                if (!ValidReflectionProbe(result.probes[i]))
+                {
+                    SetError(error, "Invalid reflection probe %u. Check its position, box and influence", i + 1);
+                    return false;
+                }
+            }
+            return true;
+        }
+
     }
 
     bool Bake(const char* input, const char* output, uint32_t rays, double spacing,
@@ -975,6 +1031,8 @@ namespace lightbaker::transfer
         {
             rays = settings.transfer_rays();
             spacing = settings.spacing();
+            if (reflections && !reflections->count && !ConfigureReflections(settings, geometry.scene, *reflections, error))
+                return false;
         }
 
         if (rays < LINK_COUNT || rays > MAX_RAYS || (rays & (rays - 1)))

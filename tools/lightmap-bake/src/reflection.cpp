@@ -79,15 +79,11 @@ namespace lightbaker::transfer
                 float eye[4], box[6], area[6];
                 if (!ReadRow(file, "probe", eye, 4) || !ReadRow(file, "box", box, 6) ||
                     !ReadRow(file, "influence", area, 6) ||
-                    (eye[0] != 1 && eye[0] != 2 && eye[0] != 3) || area[0] >= area[1] ||
-                    area[2] >= area[3] || area[4] <= 0 || area[5] <= 0)
-                    return false;
-                for (uint32_t k = 0; k < 3; ++k)
-                    if (eye[k+1] <= box[k] || eye[k+1] >= box[k+3]) return false;
-
+                    eye[0] < 1 || eye[0] > 3 || eye[0] != floorf(eye[0])) return false;
                 result.probes[i] = { { eye[1], eye[2], eye[3] }, uint32_t(eye[0]),
                     { box[0], box[1], box[2] }, area[0], { box[3], box[4], box[5] },
                     area[1], area[2], area[3], area[4], area[5] };
+                if (!ValidReflectionProbe(result.probes[i])) return false;
             }
             return ReadRow(file, nullptr, nullptr, 0);
         }
@@ -370,6 +366,15 @@ namespace lightbaker::transfer
                 first = end;
             }
         }
+    }
+
+    bool ValidReflectionProbe(const ReflectionProbe& p)
+    {
+        return p.mask >= 1 && p.mask <= 3 && Inside(p, p.eye) &&
+               std::isfinite(p.upper.x - p.lower.x) && std::isfinite(p.upper.y - p.lower.y) &&
+               std::isfinite(p.upper.z - p.lower.z) && p.min_x < p.max_x && p.min_z < p.max_z &&
+               std::isfinite(p.max_x - p.min_x) && std::isfinite(p.max_z - p.min_z) &&
+               p.fade_x > 0 && p.fade_z > 0 && std::isfinite(p.fade_x) && std::isfinite(p.fade_z);
     }
 
     bool ReadReflectionLayout(const char* path, Reflections& result, Error* error)

@@ -19,7 +19,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -28,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.defold.lightbaker.proto.LightbakerDDF.SurfaceGIDesc;
 import com.dynamo.bob.Project;
 import com.dynamo.bob.pipeline.ProtoUtil;
 import com.dynamo.gameobject.proto.GameObject.CollectionDesc;
@@ -50,6 +50,11 @@ final class SurfaceGIProject {
     private int vertices;
     private int skipped;
     boolean smoothCurves;
+    SurfaceGIDesc descriptor;
+
+    String reflectionPath() {
+        return folder + "reflections.rpl";
+    }
 
     // The host iterates every instance, including meshes we cannot rewrite.
     // Always advance the offset, including on the fallback path.
@@ -184,16 +189,31 @@ final class SurfaceGIProject {
         }
         String artifact = "/" + stem + ".giz";
         if (!paths.contains(artifact)) paths.add(artifact);
+        String reflection = "/" + reflectionPath();
+        paths.removeIf(reflection::equals);
+        String options = "";
+        if (descriptor.getBakeReflections()) {
+            paths.add(reflection);
+            options = "gi_probe_path = " + reflection + "\ngi_specular = 1\n"
+                    + "gi_reconstruction = " + (descriptor.getHybridReflections() ? 9 : 5) + "\n"
+                    + "gi_specular_gain = 1\n"
+                    + "gi_reflection_sky_red = " + descriptor.getSkyRed() + "\n"
+                    + "gi_reflection_sky_green = " + descriptor.getSkyGreen() + "\n"
+                    + "gi_reflection_sky_blue = " + descriptor.getSkyBlue() + "\n"
+                    + "gi_reflection_sky_gain = " + descriptor.getSkyIntensity() + "\n";
+        }
         files.put(folder + "drp.settings", "[bootstrap]\nmain_collection = " + main + "c\nrender = /drp/drp.renderc\n"
                 + "\n[project]\ncustom_resources = " + String.join(",", paths)
-                + "\n\n[drp]\ngi_path = " + artifact + "\n");
+                + "\n\n[drp]\ngi_path = " + artifact + "\n" + options);
     }
 
     // Never claim an author's existing collection directory on the first bake.
     void validateOutput(Path root) throws IOException {
-        if (files.isEmpty()) return;
         Path dir = root.resolve(folder);
+        if (files.isEmpty() && !descriptor.getBakeReflections() && !Files.exists(dir.resolve("bake.sha256")))
+            return;
         if (!dir.getParent().toRealPath().startsWith(root) || Files.isSymbolicLink(dir)
+                || Files.isSymbolicLink(dir.resolve("bake.sha256"))
                 || (Files.exists(dir) && !Files.isRegularFile(dir.resolve("bake.sha256")))) {
             throw new IOException("Reserved DRP output directory is already in use: " + dir);
         }
@@ -214,32 +234,41 @@ final class SurfaceGIProject {
         return text.toString();
     }
 
+    private static boolean ownsReflection(Path stamp, Path reflection) throws Exception {
+        return Files.isRegularFile(stamp) && !Files.isSymbolicLink(reflection) && Files.isRegularFile(reflection)
+                && Files.readString(stamp).contains("\nreflections " + hash(reflection) + "\n");
+    }
+
     String settings() {
         return files.get(folder + "drp.settings");
     }
 
-    static void write(Path path, String content) throws IOException {
-        if (Files.exists(path) && Files.readString(path).equals(content)) return;
-        Path temp = Files.createTempFile(path.getParent(), "surface-", ".tmp");
-        try {
-            Files.writeString(temp, content);
-            if (Files.exists(path) && Files.getFileStore(path).supportsFileAttributeView("posix")) {
-                Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(path));
-            }
-            Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } finally {
-            Files.deleteIfExists(temp);
-        }
-    }
-
-    String finish(Path root, Path request, Path artifact, boolean check) throws Exception {
-        if (files.isEmpty()) return "";
+    String finish(Path root, Path request, Path artifact, SurfaceGIPublication publication) throws Exception {
+        boolean check = publication == null;
         Path dir = root.resolve(folder);
         Path stamp = dir.resolve("bake.sha256");
+        Path reflection = root.resolve(reflectionPath());
+        if (files.isEmpty() && !descriptor.getBakeReflections()) {
+            // A standalone bake has no DRP settings or receiver files to check.
+            if (!check && !Files.exists(dir.resolve("drp.settings")) && ownsReflection(stamp, reflection)) {
+                publication.remove(reflection);
+                publication.write(stamp, hash(request) + "\n" + hash(artifact) + "\n");
+            }
+            return "";
+        }
         if (!Files.isRegularFile(artifact)) throw new IOException("Missing surface GI package: " + artifact);
         String signature = hash(request) + "\n" + hash(artifact) + "\n";
         if (smoothCurves) signature += "smooth-curves\n";
-        if (!check) Files.createDirectories(dir);
+        if (descriptor.getBakeReflections()) {
+            Path probes = check ? reflection : publication.stage(reflection);
+            if (!Files.isRegularFile(probes) || Files.isSymbolicLink(probes))
+                throw new IOException("Missing reflection data. Bake Surface GI again: " + reflection);
+            SurfaceGIReflections.verify(artifact, probes);
+            signature += "reflections " + hash(probes) + "\n";
+        } else if (!check && ownsReflection(stamp, reflection)) {
+            // Remove only an unmodified file published by the preceding bake.
+            publication.remove(reflection);
+        }
         for (var entry : files.entrySet()) {
             Path path = root.resolve(entry.getKey());
             if (check) {
@@ -247,7 +276,7 @@ final class SurfaceGIProject {
                     throw new IOException("Missing or stale DRP output: " + path + ". Bake again.");
                 }
             } else {
-                write(path, entry.getValue());
+                publication.write(path, entry.getValue());
             }
         }
         if (hasBindings()) {
@@ -257,6 +286,7 @@ final class SurfaceGIProject {
             }
             for (String name : meshes.keySet()) {
                 Path path = root.resolve(name);
+                if (!check) path = publication.stagedOrOriginal(path);
                 if (!Files.isRegularFile(path) || Files.isSymbolicLink(path))
                     throw new IOException("Missing or stale surface GI bake. Bake again: " + name);
                 manifest.append(hash(path)).append(" ").append(name).append("\n");
@@ -266,8 +296,9 @@ final class SurfaceGIProject {
         if (check && (!Files.isRegularFile(stamp) || !signature.equals(Files.readString(stamp)))) {
             throw new IOException("Missing or stale surface GI bake. Bake the .surfacegi resource again.");
         }
-        if (!check) write(stamp, signature);
-        return (check ? "Verified " : "\nGenerated ") + folder + "drp.settings"
+        if (!check) publication.write(stamp, signature);
+        return (check ? "Verified " : "\nGenerated ") + (files.isEmpty() ? "surface bake" : folder + "drp.settings")
+                + (descriptor.getBakeReflections() ? "\nReflection data /" + reflectionPath() : "")
                 + (vertices == 0 ? "" : "\nSurface GI placements: " + meshes.size() + " prebound, " + skipped + " spatial");
     }
 }

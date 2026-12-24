@@ -50,6 +50,7 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
         if (base.isEmpty() || a.isEmpty() || b.isEmpty() || base.equals(a) || base.equals(b) || a.equals(b)) {
             throw new CompileExceptionError(input, 0, "Surface GI group names must be distinct and nonempty");
         }
+        SurfaceGIReflections.validate(input, settings);
         return settings;
     }
 
@@ -108,7 +109,7 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
     // Use the same path expansion and validation as the native request.
     void prepareRuntime(Task task, String stem, SurfaceGIProject runtime) throws Exception {
         IResource input = task.firstInput();
-        SurfaceGIDesc settings = descriptor(input);
+        SurfaceGIDesc settings = runtime.descriptor;
         SceneDiscovery.Result scene = scan(input, settings);
         int[] rules = assignments(input, settings, scene.getLights());
         for (int i = 0; i < rules.length; ++i) {

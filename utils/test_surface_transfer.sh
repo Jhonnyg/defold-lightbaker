@@ -378,8 +378,63 @@ grep -qx 'default_profile = medium' "$project/game.project"
 grep -qx 'gi_source = /gi/test.surfacegi' "$project/game.project"
 grep -qx 'custom_resources = /music,/gi/test.giz' "$project/game.project"
 cp "$project/game.project" "$project/enabled"
+# Older backups used the editor's reserved .settings extension.
+mv "$runtime/previous.tsv" "$runtime/previous.settings"
 project_gi --enable
+test -s "$runtime/previous.tsv"
+test ! -e "$runtime/previous.settings"
 cmp "$project/enabled" "$project/game.project"
+# Start diffuse-only, enable automatic reflections, then switch to an
+# authored box. The two resources and the active settings must move together.
+probes="$runtime/reflections.rpl"
+test ! -e "$probes"
+echo 'bake_reflections: true' >> "$desc"
+if project_gi --enable; then exit 1; fi # old DRP
+mkdir -p "$project/drp/features/gi"
+touch "$project/drp/features/gi/relight.compute"
+if project_gi; then exit 1; fi # plain bake cannot change game.project
+project_gi --enable
+project_gi --check
+test -s "$probes"
+project_gi --inspect > "$project/preview"
+grep -Fq 'one automatic box' "$project/preview"
+grep -qx 'custom_resources = /music,/gi/test.giz,/gi/test_gi/reflections.rpl' "$project/game.project"
+grep -qx 'gi_probe_path = /gi/test_gi/reflections.rpl' "$project/game.project"
+grep -qx 'gi_reconstruction = 9' "$project/game.project"
+mv "$probes" "$project/automatic.rpl"
+if project_gi --check; then exit 1; fi
+cp "$project/automatic.rpl" "$probes"
+printf 'corrupt' >> "$probes"
+if project_gi --check; then exit 1; fi
+cp "$project/automatic.rpl" "$probes"
+cp "$authored" "$project/automatic.giz"
+# A change in the surface fingerprint must reject the pair itself.
+bytes=$(wc -c < "$authored")
+printf 'bad!' | dd of="$authored" bs=1 seek=$((bytes - 4)) conv=notrunc 2>/dev/null
+if project_gi --check > "$project/mismatch.log" 2>&1; then exit 1; fi
+grep -Fq 'do not match the surface bake' "$project/mismatch.log"
+cp "$project/automatic.giz" "$authored"
+echo 'reflection_probes { name: "Outside" x: 8 }' >> "$desc"
+if project_gi --enable; then exit 1; fi
+cmp "$project/automatic.rpl" "$probes"
+cmp "$project/automatic.giz" "$authored"
+cp "$project/valid" "$desc"
+cat >> "$desc" <<'REFLECTIONS'
+bake_reflections: true
+hybrid_reflections: false
+reflection_gap_budget: 0
+reflection_probes { name: "Room" x: 0.1 }
+REFLECTIONS
+project_gi --enable
+project_gi --check
+grep -qx 'gi_reconstruction = 5' "$project/game.project"
+cp "$project/valid" "$desc"
+if project_gi --check; then exit 1; fi
+project_gi --enable
+project_gi --check
+test ! -e "$probes"
+cmp "$project/enabled" "$project/game.project"
+echo "Optional reflection bake, integrity and restore checks passed"
 cp "$desc" "$project/gi/other.surfacegi"
 if java -cp "$classpath" \
         com.defold.extension.pipeline.SurfaceGIBake --enable "$project" /gi/other.surfacegi; then exit 1; fi
@@ -392,7 +447,18 @@ grep -qx 'custom_resources = /music' "$project/game.project"
 grep -qx 'default_profile = custom' "$project/game.project"
 grep -qx 'retain = 123' "$project/game.project"
 if grep -q '^gi_source' "$project/game.project"; then exit 1; fi
+# A standalone bake needs neither a DRP source setting nor a text layout.
+cp "$project/game.project" "$project/standalone"
+echo 'bake_reflections: true' >> "$desc"
+echo 'reflection_resolution: 64' >> "$desc"
+project_gi
+project_gi --check
+test -s "$probes"
+cmp "$project/standalone" "$project/game.project"
+cp "$project/valid" "$desc"
 cp "$project/configured" "$project/game.project"
+project_gi
+test ! -e "$probes"
 cp "$authored" "$project/fresh"
 printf 'corrupt' >> "$authored"
 if project_gi --check; then exit 1; fi

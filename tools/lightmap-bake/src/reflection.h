@@ -47,6 +47,9 @@ namespace lightbaker::transfer
         uint32_t tag_offset = 0;
     };
 
+    // Check box containment, mask and finite influence ranges for both input formats.
+    bool ValidReflectionProbe(const ReflectionProbe& probe);
+
     // Read the authored boxes and influence regions before tracing the scene.
     bool ReadReflectionLayout(const char* path, Reflections& result, Error* error);
 

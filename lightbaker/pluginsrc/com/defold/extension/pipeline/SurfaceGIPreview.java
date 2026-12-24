@@ -108,6 +108,21 @@ final class SurfaceGIPreview {
                         ? " (excluded)" : " (outside Include Models)"));
             }
         }
+        if (settings.getBakeReflections()) {
+            int count = settings.getReflectionProbesCount();
+            int extra = Math.min(8 - Math.max(count, 1), settings.getReflectionGapBudget());
+            lines.add("Reflections: " + (settings.getHybridReflections() ? "hybrid" : "probes only")
+                    + ", " + settings.getReflectionResolution() + " px, "
+                    + (count == 0 ? "one automatic box" : count + " authored boxes")
+                    + ", up to " + extra + " extra, "
+                    + (settings.getMaterialAwareReflections() ? "material-aware" : "all levels")
+                    + (settings.getFitReflectionProbes() ? ", fitted positions" : ", fixed positions"));
+            for (var probe : settings.getReflectionProbesList()) {
+                lines.add("  " + probe.getName() + " at " + probe.getX() + ", " + probe.getY() + ", " + probe.getZ());
+            }
+        } else {
+            lines.add("Reflections: off");
+        }
         lines.add("Model components");
         warnUnused(warnings, "Include Models", includePaths, includes, models);
         warnUnused(warnings, "Exclude Models", excludePaths, excludes, models);

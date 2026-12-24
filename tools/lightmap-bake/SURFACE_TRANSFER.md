@@ -14,7 +14,7 @@ before opening Defold. You do not need a lightmap UV set or probes.
 
 1. Open the **source collection** in Defold. Select a model, light or game object in the Scene or Outline. Right-click the selection and choose **Surface GI**. If this is your first bake, choose **Create Surface GI for Collection…**, save the file, then open the menu again.
 2. Choose which models to bake and which lights to keep live. You can select several objects at once. See [Configure a selection](#configure-a-selection) below.
-3. Choose **Open** in the same menu to adjust the sky, group names and patch spacing in the `.surfacegi` file. Zero spacing lets the baker choose. Transfer Rays controls sampling quality. Each patch keeps up to 128 links.
+3. Choose **Open** in the same menu to adjust the sky, group names and patch spacing in the `.surfacegi` file. Zero spacing lets the baker choose. Transfer Rays controls sampling quality. Each patch keeps up to 128 links. For glossy materials, you can also [bake reflections](#optional-reflections).
 4. Right-click the `.surfacegi` file in Assets and choose **Preview Surface GI Setup**. This saves pending edits and lists the included models, skipped models and light groups in the Console. Check the list before baking.
 5. With a compatible DRP installed, right-click the file and choose **Bake and Enable Surface GI in DRP**. This saves the project, runs the native bake and connects the result to your game. Wait for the Console to confirm success, then build and play.
 
@@ -62,6 +62,43 @@ Objects created during play do not appear in the preview.
 
 Preview only reads the setup. It skips mesh import and ray tracing.
 The bake still checks material slots, geometry and the patch limit.
+
+## Optional reflections
+
+**Bake Reflections** is off by default. Existing scenes keep their diffuse
+lighting. To try reflections, use a Lightbaker host built with reflection
+support and a DRP build with relightable probes (currently the MVP2 branch).
+These probes are separate from a diffuse `.probevolume`.
+
+1. Open the `.surfacegi` file and turn on **Reflections → Bake Reflections**.
+2. In a single room, leave **Reflection Probes** empty. Lightbaker uses the
+   scene bounds. For several rooms or a street, add a box per area. Set
+   the box corners in world units and put the capture point strictly inside
+   the box, in open air. Use **Room and local** to start.
+3. Choose **Preview Surface GI Setup** to review the capture positions.
+   Run **Bake and Enable Surface GI in DRP** and build your game.
+
+For `main/room.surfacegi`, the bake produces `main/room.giz` and
+`main/room_gi/reflections.rpl`. Keep the files together. **Check Surface GI
+Bake** checks that the probes belong to that surface bake and that neither
+file has changed. **Bake Surface GI** refreshes both files without changing
+`game.project`. Use **Bake and Enable Surface GI in DRP** again after changing
+the sky, switching reflection modes or turning reflections off. Turning them
+off keeps your boxes for later and removes the unmodified generated probe file.
+
+### Adjust the reflections
+
+- **Add Screen Space Reflections** combines details visible to the camera
+  with the probes. Turn it off to see just the probes.
+- **Polished Face Size** defaults to 32 pixels. Try 64 if a polished surface
+  needs more detail. **Use Material Roughness** saves space by skipping
+  sharp levels where nearby materials do not need them.
+- **Refine Capture Positions** lets the baker adjust each capture inside its
+  box. **Extra Probes** lets it fill visible gaps, up to eight probes total.
+  A closed room that other probes cannot see needs its own box.
+- The projection box approximates walls, floors and ceilings. **Fade Width**
+  controls the blend at each edge in X and Z. **Custom Influence Area**
+  lets you change the blend region without moving the walls of the box.
 
 ## Connect a collection to DRP
 

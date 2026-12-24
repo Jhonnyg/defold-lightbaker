@@ -215,7 +215,15 @@ The experimental DRP MVP2 renderer can relight reflections when lights
 change. This is separate from the diffuse `.probevol` workflow. It uses
 the same static triangles and surface patch IDs as the diffuse bake.
 
-Start with a `.surfacegirequest` from Bob. For one room, save the
+For the [editor workflow](../tools/lightmap-bake/SURFACE_TRANSFER.md#optional-reflections),
+enable **Bake Reflections** in `.surfacegi`. The plugin passes the settings
+and boxes in the same `.surfacegirequest` as the geometry. The host reads
+them when invoked with `--reflection-output` alone. The editor and
+`SurfaceGIBake` CLI stage the surface package, reflection file and receiver
+bindings together and check the surface fingerprint before publishing.
+
+For a separate layout override, start with a `.surfacegirequest` from Bob.
+For one room, save the
 following as `probes.txt` in the project directory.
 
 ```text
@@ -272,8 +280,9 @@ Polished faces default to 32 pixels. Pass `--polished-side 64` for more
 detail. Without material selection, use `--polished-side 32` or `64` to
 force both levels on all probes, or omit it for the original RPL4 output.
 
-This is a command-line workflow. Write to a new reflection file each
-time. A regular surface bake does not update the reflection file.
+The low-level host expects a new reflection file each time. If you omit
+`--reflection-output`, it writes only the diffuse bake. The editor supplies
+a fresh path for each enabled bake.
 
 ## Verify all five hosts
 
