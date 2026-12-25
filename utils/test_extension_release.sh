@@ -57,3 +57,37 @@ test -s "${out}_lightmap.texturec"
 test -s "$out.probevolumec"
 grep -Fq '"overlap_texels":0' "${out}_lightmap_diagnostics.json"
 echo "The assembled extension baked Cornell lightmaps and probes"
+
+# Run the editor's bake and freshness check with the JAR and native tool
+# from the fetched ZIP. The standalone bake does not need a DRP checkout.
+cp -R "$root/examples/gallery" "$game/examples/"
+gallery="$game/examples/gallery"
+cp "$root/utils/testdata/gallery.surfacegi" "$gallery/gallery.surfacegi"
+plugin="$game/lightbaker/plugins/share/pluginLightbakerExt.jar"
+gallery_gi() {
+    java -cp "$bob:$plugin" com.defold.extension.pipeline.SurfaceGIBake \
+        "$1" "$game" /examples/gallery/gallery.surfacegi
+}
+gallery_gi --bake | tee "$project/gallery.log"
+surface="$gallery/gallery.giz"
+reflections="$gallery/gallery_gi/reflections.rpl"
+test -s "$surface"
+test -s "$reflections"
+# This Gallery uses matte materials. Force the polished data in the first
+# bake so we also exercise its two high-resolution levels on each probe.
+test "$(grep -c '^Reflection probe [0-9].*2 polished levels, matched [1-9]' "$project/gallery.log")" -eq 4
+gallery_gi --check
+
+# A valid reflection file from a different surface bake must be rejected.
+cp "$reflections" "$project/original.rpl"
+sed -e 's/^spacing: .*/spacing: 0.32/' -e '/^material_aware_reflections:/d' \
+    "$root/utils/testdata/gallery.surfacegi" > "$gallery/gallery.surfacegi"
+gallery_gi --bake
+gallery_gi --check
+cp "$project/original.rpl" "$reflections"
+if gallery_gi --check > "$project/mismatch.log" 2>&1; then
+    echo "The checker accepted Gallery reflections from a different bake" >&2
+    exit 1
+fi
+grep -Fq 'Reflection probes do not match the surface bake' "$project/mismatch.log"
+echo "The assembled extension baked Gallery with four reflection probes and rejected a mismatched pair"

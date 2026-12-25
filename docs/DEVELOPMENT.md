@@ -300,11 +300,14 @@ Verification does not publish binaries. Use the release workflow below for packa
 
 ## Prepare a release
 
-Push to `master` or run [Package Lightbaker](../.github/workflows/release-host-tools.yml)
-from Actions to build a candidate. It reuses the five-host verification workflow
+Push a `package-*` branch or run [Package Lightbaker](../.github/workflows/release-host-tools.yml)
+from Actions to build a candidate. Pushes to `master` also run this workflow.
+It reuses the five-host verification workflow
 and downloads the pinned SDK and Bob automatically. Each runner extracts and
 tests its own package. Linux x86-64 then checks the hashes, combines all five
-hosts with the new Bob plugin and bakes Cornell using the assembled ZIP.
+hosts with the new Bob plugin and fetches the assembled ZIP in a clean project.
+It bakes Cornell lightmaps and probes, then bakes Gallery surface lighting and
+reflections and checks that the two files belong together.
 
 Download the `defold-lightbaker-release` artifact and extract it. The game
 dependency is `defold-lightbaker-<version>.zip`. The other ZIPs contain the

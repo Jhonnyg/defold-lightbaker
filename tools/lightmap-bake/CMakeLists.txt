@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(lightmap_bake VERSION 0.2.0 LANGUAGES CXX)
+project(lightmap_bake VERSION 0.3.0 LANGUAGES CXX)
 
 include(FetchContent)
 

@@ -1,0 +1,40 @@
+format_version: 1
+collection: "/examples/gallery/gallery.collection"
+include_component_paths: "/gallery#model"
+spacing: 0.16
+transfer_rays: 512
+fixed_rays: 256
+contact_range: 6
+sky_red: 0.14
+sky_green: 0.19
+sky_blue: 0.27
+base_name: "Sky"
+group_a_name: "Skylight"
+group_b_name: "Art lights"
+lights { component: "/skylight#light" mode: SURFACE_LIGHT_STATIC group: 1 }
+lights { component: "/print_light#light" mode: SURFACE_LIGHT_STATIC group: 2 }
+lights { component: "/plinth_light#light" mode: SURFACE_LIGHT_STATIC group: 2 }
+lights { component: "/sun#light" mode: SURFACE_LIGHT_DYNAMIC }
+bake_reflections: true
+reflection_gap_budget: 0
+material_aware_reflections: false
+reflection_probes {
+  name: "Entrance" mask: 1 x: 0 y: 1.65 z: 2.9
+  min_x: -4.2 min_y: 0 min_z: 0.23 max_x: 4.2 max_y: 4.45 max_z: 5.8
+  custom_influence: true left: -5 right: 5 near_z: -0.6 far_z: 6.5 fade_x: 0.5 fade_z: 1.2
+}
+reflection_probes {
+  name: "Entrance west" mask: 2 x: -2.1 y: 1.65 z: 2.9
+  min_x: -4.2 min_y: 0 min_z: 0.23 max_x: 4.2 max_y: 4.45 max_z: 5.8
+  custom_influence: true left: -5 right: 1.4 near_z: -0.6 far_z: 6.5 fade_x: 2.8 fade_z: 1.2
+}
+reflection_probes {
+  name: "Entrance east" mask: 2 x: 2.1 y: 1.65 z: 2.9
+  min_x: -4.2 min_y: 0 min_z: 0.23 max_x: 4.2 max_y: 4.45 max_z: 5.8
+  custom_influence: true left: -1.4 right: 5 near_z: -0.6 far_z: 6.5 fade_x: 2.8 fade_z: 1.2
+}
+reflection_probes {
+  name: "Back gallery" mask: 3 x: 0 y: 1.65 z: -2.9
+  min_x: -4.2 min_y: 0 min_z: -5.8 max_x: 4.2 max_y: 4.45 max_z: -0.23
+  custom_influence: true left: -5 right: 5 near_z: -6.5 far_z: 0.6 fade_x: 0.5 fade_z: 1.2
+}

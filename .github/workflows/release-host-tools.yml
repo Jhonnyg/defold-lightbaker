@@ -3,7 +3,7 @@ name: Package Lightbaker
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, 'package-*']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
@@ -52,7 +52,7 @@ jobs:
           path: build/downloads
           key: sdk-x86_64-linux-${{ hashFiles('utils/provision_host_sdk.sh') }}
 
-      - name: Fetch the assembled ZIP as a dependency and bake Cornell
+      - name: Fetch the assembled ZIP and bake Cornell and Gallery reflections
         run: |
           export DYNAMO_HOME="$PWD/build/defold-sdk"
           ./utils/provision_host_sdk.sh x86_64-linux "$DYNAMO_HOME"
