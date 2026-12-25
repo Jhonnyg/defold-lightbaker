@@ -14,7 +14,7 @@
 
 #include "baker.h"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
-#include "transfer.h"
+#include "reflection.h"
 #include <filesystem>
 #endif
 #include "denoiser.h"
@@ -55,7 +55,10 @@ namespace
             << "      --output <volume.probevol> --preview <slices.png> [--diagnostics <report.json>] [options]\n"
             << "  " << TOOL_NAME << " --inspect-probe-volume <volume.probevol>\n"
 #ifdef LIGHTBAKER_SURFACE_TRANSFER
-            << "  " << TOOL_NAME << " --bake-surface <level.surfacegirequest> --output <level.giz>\n"
+            << "  " << TOOL_NAME << " --bake-surface <level.surfacegirequest> --output <level.giz> [--receiver-bindings <new-file>] [--smooth-curves]\n"
+            << "      [--reflection-output <new.rpl>] (uses the reflection settings in the request)\n"
+            << "      Or supply --reflection-output <new.rpl> --reflection-layout <probes.txt> [--polished-side 32|64]\n"
+            << "       [--material-aware] [--fit-eyes] [--cover-gaps 0..7]\n"
             << "  " << TOOL_NAME << " --bake-transfer <scene.bakescene> --output <scene.giz> [--rays 128|256|512|1024] [--spacing F] [--lighting rig.json]\n"
 #endif
             << "  " << TOOL_NAME << " --bake-scene <scene.pb> --output <atlas.hdr> --preview <atlas.png>\n"
@@ -863,30 +866,65 @@ int main(int argc, char** argv)
     if (strcmp(command, "--bake-transfer") == 0 || strcmp(command, "--bake-surface") == 0)
     {
         const bool authored = strcmp(command, "--bake-surface") == 0;
-        if (authored && (argc != 5 || strcmp(argv[3], "--output") != 0))
-        {
-            PrintUsage(std::cerr);
-            return 2;
-        }
+        bool smooth_curves = false;
+        bool cover_gaps = false;
+        const char* layout = nullptr;
+        lightbaker::transfer::Reflections reflections;
         const char* output = nullptr;
         const char* lighting = nullptr;
+        const char* bindings = nullptr;
         uint32_t rays = 512;
         float spacing = 0;
-        for (int i = 3; i < argc; i += 2)
+        for (int i = 3; i < argc; ++i)
         {
             const char* flag = argv[i];
+            if (authored && strcmp(flag, "--smooth-curves") == 0 && !smooth_curves)
+            {
+                smooth_curves = true;
+                continue;
+            }
+            if (authored && strcmp(flag, "--fit-eyes") == 0 && !reflections.fit_eyes)
+            {
+                reflections.fit_eyes = true;
+                continue;
+            }
+            if (authored && strcmp(flag, "--material-aware") == 0 && !reflections.material_aware)
+            {
+                reflections.material_aware = true;
+                continue;
+            }
             if (i + 1 >= argc)
             {
                 PrintUsage(std::cerr);
                 return 2;
             }
-            if (strcmp(flag, "--output") == 0)
-                output = argv[i+1];
-            else if (strcmp(flag, "--lighting") == 0 && !lighting && *argv[i+1])
-                lighting = argv[i+1];
-            else if (strcmp(flag, "--rays") == 0 && ParseUnsigned(argv[i+1], &rays))
+            const char* value = argv[++i];
+            if (!*value) return 2;
+            if (strcmp(flag, "--output") == 0 && !output)
+                output = value;
+            else if (authored && strcmp(flag, "--receiver-bindings") == 0 && !bindings)
+                bindings = value;
+            else if (authored && strcmp(flag, "--reflection-layout") == 0 && !layout)
+                layout = value;
+            else if (authored && strcmp(flag, "--reflection-output") == 0 && !reflections.output)
+                reflections.output = value;
+            else if (authored && strcmp(flag, "--polished-side") == 0 && !reflections.polished_side &&
+                     ParseUnsigned(value, &reflections.polished_side) &&
+                     (reflections.polished_side == 32 || reflections.polished_side == 64))
                 continue;
-            else if (strcmp(flag, "--spacing") == 0 && ParseFloat(argv[i+1], &spacing) && spacing > 0)
+            else if (authored && strcmp(flag, "--cover-gaps") == 0 && !cover_gaps &&
+                     ParseUnsigned(value, &reflections.gap_budget) && reflections.gap_budget <= 7)
+                cover_gaps = true;
+            else if (authored)
+            {
+                PrintUsage(std::cerr);
+                return 2;
+            }
+            else if (strcmp(flag, "--lighting") == 0 && !lighting)
+                lighting = value;
+            else if (strcmp(flag, "--rays") == 0 && ParseUnsigned(value, &rays))
+                continue;
+            else if (strcmp(flag, "--spacing") == 0 && ParseFloat(value, &spacing) && spacing > 0)
                 continue;
             else
             {
@@ -895,7 +933,15 @@ int main(int argc, char** argv)
             }
         }
         std::error_code ec;
-        if (!output || !*output || std::filesystem::equivalent(output, argv[2], ec) ||
+        auto same_path = [](const char* a, const char* b) {
+            std::error_code ec;
+            return a && b && (std::filesystem::equivalent(a, b, ec) ||
+                std::filesystem::absolute(a).lexically_normal() == std::filesystem::absolute(b).lexically_normal());
+        };
+        if (argc < 5 || !output || same_path(output, argv[2]) || same_path(output, bindings) ||
+            (layout && !reflections.output) ||
+            (!layout && (reflections.polished_side || reflections.fit_eyes || reflections.material_aware || cover_gaps)) ||
+            same_path(output, layout) || same_path(output, reflections.output) || same_path(bindings, reflections.output) ||
             (lighting && std::filesystem::equivalent(output, lighting, ec)) ||
             (rays != 128 && rays != 256 && rays != 512 && rays != 1024))
         {
@@ -903,7 +949,9 @@ int main(int argc, char** argv)
             return 2;
         }
         lightbaker::Error error = {};
-        if (!lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, &error))
+        if ((layout && !lightbaker::transfer::ReadReflectionLayout(layout, reflections, &error)) ||
+            !lightbaker::transfer::Bake(argv[2], output, rays, spacing, lighting, authored, bindings,
+                                       smooth_curves, reflections.output ? &reflections : nullptr, &error))
         {
             std::cerr << error << "\n";
             return 1;

@@ -13,6 +13,7 @@
 // specific language governing permissions and limitations under the License.
 
 #include "transfer_lighting.h"
+#include "reflection.h"
 #include <algorithm>
 #include <dmsdk/dlib/time.h>
 #include <cmath>
@@ -134,7 +135,7 @@ namespace lightbaker::transfer
             return std::memcmp(&a, &b, 4) < 0;
         }
 
-        void BindVertices(const Graph& graph, TransferHeader& header, dmArray<uint32_t>& rows, dmArray<Record>& records)
+        void BindVertices(const Graph& graph, TransferHeader& header, dmArray<Binding>& rows, dmArray<Record>& records)
         {
             Vec3 diagonal = graph.upper - graph.origin;
             Vec3 center = (graph.upper + graph.origin) * .5f;
@@ -153,14 +154,20 @@ namespace lightbaker::transfer
             header.m_CenterY = Bits(center.y);
             header.m_CenterZ = Bits(center.z);
             header.m_Radius = Bits(Length(diagonal) * .51f);
-            rows.SetCapacity(graph.vertices.Size());
+            dmArray<uint32_t> anchors;
+            anchors.SetCapacity(graph.vertices.Size());
             for (const Vertex* v = graph.vertices.Begin(); v != graph.vertices.End(); ++v)
             {
-                rows.Push(v->patch == INVALID ? 0 : (0xffff0000u | v->patch));
+                anchors.Push(v->patch == INVALID ? 0 : (0xffff0000u | v->patch));
             }
 
-            std::sort(rows.Begin(), rows.End(), ByteOrder);
-            rows.SetSize(uint32_t(std::unique(rows.Begin(), rows.End()) - rows.Begin()));
+            std::sort(anchors.Begin(), anchors.End(), ByteOrder);
+            anchors.SetSize(uint32_t(std::unique(anchors.Begin(), anchors.End()) - anchors.Begin()));
+            rows.SetCapacity(anchors.Size() + std::min(graph.smooth.Size(), 65536u - anchors.Size()));
+            for (const uint32_t* anchor = anchors.Begin(); anchor != anchors.End(); ++anchor)
+            {
+                rows.Push({ { *anchor, 0, 0, 0 } });
+            }
 
             records.SetCapacity(graph.vertices.Size());
             for (const Vertex* v = graph.vertices.Begin(); v != graph.vertices.End(); ++v)
@@ -170,8 +177,8 @@ namespace lightbaker::transfer
                     continue;
                 }
 
-                const uint32_t* match = std::lower_bound(rows.Begin(), rows.End(), 0xffff0000u | v->patch, ByteOrder);
-                uint32_t row = uint32_t(match - rows.Begin());
+                const uint32_t* match = std::lower_bound(anchors.Begin(), anchors.End(), 0xffff0000u | v->patch, ByteOrder);
+                uint32_t row = uint32_t(match - anchors.Begin());
                 Vec3 p = (v->position - origin) * scale;
                 // Encode the maximum edge in 1/32-cell steps in the spare
                 // normal byte. 128..254 are tagged, zero keeps the full path.
@@ -179,6 +186,21 @@ namespace lightbaker::transfer
                 if (v->span > 0.f && v->span <= 127.f / 32.f)
                 {
                     hint = 255u - uint32_t(std::ceil(v->span * 32.f));
+                }
+                // 127 marks a curved vertex. At the 16-bit row limit keep
+                // the existing single patch binding for the remaining vertices.
+                if (graph.smooth.Size() && !rows.Full())
+                {
+                    const Binding& binding = graph.smooth[uint32_t(v - graph.vertices.Begin())];
+                    if (binding.taps[0])
+                    {
+                        hint = 127;
+                        if (binding.taps[1] || (binding.taps[0] & 65535u) != v->patch)
+                        {
+                            row = rows.Size();
+                            rows.Push(binding);
+                        }
+                    }
                 }
                 uint32_t normal = PackNormal(v->normal) | (hint << 24);
                 // Include adjacent cells around quantization boundaries.
@@ -301,6 +323,10 @@ namespace lightbaker::transfer
                 row[1] = xyz[2];
                 row[2] = label;
                 row[3] = PackNormal(p.normal);
+                // Bit 24 marks the original receiver of two source children.
+                // Exclude it from area sums that already include the children.
+                if (i < graph.receiver_only.Size() && graph.receiver_only[i])
+                    row[3] |= 0x01000000u;
                 row[4] = Bits(float((p.center[0] - xyz[0]) * RoundedAxis(p.normal.x) +
                                     (p.center[1] - xyz[1]) * RoundedAxis(p.normal.y) +
                                     (p.center[2] - xyz[2]) * RoundedAxis(p.normal.z)));
@@ -369,11 +395,104 @@ namespace lightbaker::transfer
             }
         }
 
+        struct ReceiverUV
+        {
+            float row_hint;
+            float signature;
+        };
+        static_assert(sizeof(ReceiverUV) == 8, "DBR1 uses two floats per vertex");
+
+        // Resolve duplicates in the same order as gi_find_row. In particular a
+        // crease can have several records at one position with different hints.
+        ReceiverUV Receiver(const Vertex& vertex, const uint32_t* g, uint32_t tag)
+        {
+            if (vertex.patch == INVALID)
+            {
+                return {};
+            }
+
+            float grid[4];
+            memcpy(grid, g + 19, sizeof(grid));
+            Vec3 p = (vertex.position - Vec3{ grid[1], grid[2], grid[3] }) * grid[0];
+            uint32_t xy = uint32_t(p.x) | (uint32_t(p.y) << 16);
+            uint32_t z = uint32_t(p.z);
+            uint32_t bucket = g[16] + Bucket(xy, z, g[18]);
+            const uint32_t* best = nullptr;
+            float score = .65f;
+            for (uint32_t j = g[bucket]; j < g[bucket + 1]; ++j)
+            {
+                const uint32_t* record = g + g[17] + j * 3;
+                if (record[0] != xy || (record[1] & 65535) != z)
+                {
+                    continue;
+                }
+
+                uint32_t packed = record[2];
+                Vec3 normal = { int8_t(packed) / 127.f, int8_t(packed >> 8) / 127.f, int8_t(packed >> 16) / 127.f };
+                float candidate = Dot(normal, vertex.normal);
+                if (candidate > score)
+                {
+                    best = record;
+                    score = candidate;
+                }
+            }
+
+            if (!best)
+            {
+                return {};
+            }
+
+            // Match receiver_vertex.glsl. Both integers fit exactly in a float.
+            // A changed pose or a different graph must take the spatial path.
+            uint32_t code = ((best[1] >> 16) << 8) | (best[2] >> 24);
+            uint32_t key = Bucket(xy ^ PackNormal(vertex.normal), z ^ code ^ (tag & 0x7fffff), 0x3fffff);
+            return { code / 256.f, -float(0x400000 + key) };
+        }
+
+        // Scratch stream in BakeScene mesh-instance order. Bob alone owns the
+        // generated assets. Never overwrite another request or authored file.
+        bool SaveBindings(const Graph& graph, const uint32_t* g, uint32_t tag, const char* path)
+        {
+            FILE* file = std::fopen(path, "wbx");
+            if (!file)
+            {
+                return false;
+            }
+
+            uint32_t header[] = { 0x31524244, graph.vertices.Size(), tag }; // DBR1
+            bool ok = std::fwrite(header, sizeof(header), 1, file) == 1;
+            const uint32_t batch = 1024;
+            ReceiverUV values[batch];
+            uint32_t bound = 0;
+            for (uint32_t i = 0; ok && i < graph.vertices.Size(); i += batch)
+            {
+                uint32_t count = std::min(batch, graph.vertices.Size() - i);
+                for (uint32_t j = 0; j < count; ++j)
+                {
+                    values[j] = Receiver(graph.vertices[i + j], g, tag);
+                    bound += values[j].signature != 0;
+                }
+                ok = std::fwrite(values, sizeof(ReceiverUV), count, file) == count;
+            }
+
+            if (std::fclose(file) != 0 || !ok)
+            {
+                std::remove(path);
+                return false;
+            }
+
+            std::printf("Surface GI binding candidates: %u of %u vertices, %u spatial fallbacks\n",
+                        bound, graph.vertices.Size(), graph.vertices.Size() - bound);
+            return true;
+        }
+
         // Each stream can be inflated independently by drp/features/gi/package.lua.
-        bool Save(const dmArray<uint32_t>& words, const char* path, Error* error)
+        bool Save(const dmArray<uint32_t>& words, const char* path, const Graph& graph, const char* bindings,
+                  Reflections* reflections, Error* error)
         {
             uint32_t bytes = words.Size() * 4;
             uint32_t prefix[2] = { 0x315a4744, bytes }; // DGZ1
+            uint32_t tag = bytes;
             const uint64_t stamp = dmTime::GetTime();
             char staged[sizeof(ResourcePath) + 32];
             int path_length = snprintf(staged, sizeof(staged), "%s.%llu.tmp", path, (unsigned long long)stamp);
@@ -401,11 +520,30 @@ namespace lightbaker::transfer
                 uint32_t length = uint32_t(size);
                 ok = ok && std::fwrite(&length, 4, 1, file) == 1 &&
                      std::fwrite(block.Begin(), 1, length, file) == length;
+                if (ok && (bindings || reflections))
+                {
+                    // Same DGZ1 fingerprint as DRP's package reader.
+                    uint32_t checksum;
+                    memcpy(&checksum, block.Begin() + length - 4, sizeof(checksum));
+                    tag = tag * 65599u + length + checksum;
+                }
                 bytes -= n;
                 src += n;
             }
 
             ok = std::fclose(file) == 0 && ok;
+            if (ok && bindings && !SaveBindings(graph, words.Begin() + 4, tag, bindings))
+            {
+                std::remove(staged);
+                SetError(error, "Cannot write receiver bindings: %s", bindings);
+                return false;
+            }
+            if (ok && reflections && !SaveReflections(*reflections, tag, error))
+            {
+                if (bindings) std::remove(bindings);
+                std::remove(staged);
+                return false;
+            }
             std::error_code ec;
             if (ok)
             {
@@ -414,6 +552,8 @@ namespace lightbaker::transfer
 
             if (!ok || ec)
             {
+                if (ok && reflections) std::remove(reflections->output);
+                if (ok && bindings) std::remove(bindings);
                 std::remove(staged);
                 SetError(error, "Cannot publish transfer package: %s", path);
                 return false;
@@ -424,7 +564,8 @@ namespace lightbaker::transfer
 
     }
 
-    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, Error* error)
+    bool WritePackage(const Graph& graph, const Lighting* lighting, const char* output, const char* bindings,
+                      Reflections* reflections, Error* error)
     {
         const uint32_t count = graph.patches.Size();
         const uint32_t endian = 1;
@@ -458,11 +599,12 @@ namespace lightbaker::transfer
         }
 
         TransferHeader header = {};
-        dmArray<uint32_t> rows;
+        dmArray<Binding> rows;
         dmArray<Record> vertices;
         BindVertices(graph, header, rows, vertices);
         header.m_Magic = 0x33305453; // ST03
-        header.m_PatchCount = header.m_SiteCount = count;
+        header.m_PatchCount = count;
+        header.m_SiteCount = graph.receiver_count;
         header.m_GroupCount = groups;
         header.m_GroupOffset = HEADER_WORDS;
         header.m_LinkOffset = header.m_GroupOffset + 2 * groups;
@@ -477,7 +619,7 @@ namespace lightbaker::transfer
         header.m_VertexCount = vertices.Size();
         header.m_SurfaceOffset = header.m_VertexOffset + 3 * vertices.Size();
         header.m_SurfaceMask = Mask(2 * count);
-        header.m_SurfaceVersion = 1;
+        header.m_SurfaceVersion = count == graph.receiver_count ? 1 : 2;
         uint32_t words = header.m_SurfaceOffset + 4 + header.m_SurfaceMask + 2 + count * (STENCIL_WORDS + 1);
         if (graph.detail.scale)
         {
@@ -546,14 +688,14 @@ namespace lightbaker::transfer
 
         for (uint32_t i = 0; i < rows.Size(); ++i)
         {
-            g[header.m_RowOffset + 4 * i] = rows[i];
+            std::memcpy(g + header.m_RowOffset + 4 * i, rows[i].taps, sizeof(rows[i].taps));
         }
 
         IndexVertices(g + header.m_VertexIndexOffset, header.m_VertexMask, g + header.m_VertexOffset, vertices);
         Surfaces(graph, header.m_SurfaceMask, g + header.m_SurfaceOffset);
         std::printf("%s: %u source groups, %u links per patch, %u binding rows, %u vertex records\n",
                     lighting ? "DGI4" : "DGI2", groups, LINK_COUNT, rows.Size(), vertices.Size());
-        return Save(data, output, error);
+        return Save(data, output, graph, bindings, reflections, error);
     }
 
 }

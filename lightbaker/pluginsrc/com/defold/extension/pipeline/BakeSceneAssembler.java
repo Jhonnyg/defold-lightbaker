@@ -208,7 +208,9 @@ public final class BakeSceneAssembler {
                 }
                 if (transfer) {
                     addTransferMaterial(owner, model, material, textures, output);
-                } else {
+                }
+                if (!transfer || (source.getEmissiveStrength() > 0 &&
+                        source.getEmissiveColorList().stream().anyMatch(value -> value > 0))) {
                     BakeTextureBinding emissive = textures.add(model, material.getEmissiveTexture());
                     if (emissive != null) {
                         output.setEmissiveBinding(emissive);
@@ -268,8 +270,19 @@ public final class BakeSceneAssembler {
         }
         Rig.PbrMetallicRoughness pbr = imported.getPbrMetallicRoughness();
         output.setMetallicFactor(pbr.getMetallicFactor());
+        output.setRoughnessFactor(pbr.getRoughnessFactor());
+        ModelExtractor.MaterialData.TextureData map = ModelExtractor.metallicTexture(model, slot.getSlot());
+        // A metallic factor of zero still allows a roughness map. Keep
+        // narrow lobes available without exporting an extra texture channel.
+        if (map != null || pbr.getMetallicRoughnessTexture().hasTexture()
+                || imported.hasPbrSpecularGlossiness() || imported.hasClearcoat()
+                || imported.hasIor() || imported.hasSpecular() || imported.hasSheen()
+                || imported.hasTransmission() || imported.hasVolume() || imported.hasIridescence()
+                || imported.getUnlit()) {
+            output.setVariableRoughness(true);
+        }
         if (pbr.getMetallicFactor() > 0) {
-            BakeTextureBinding binding = textures.addMetallic(ModelExtractor.metallicTexture(model, slot.getSlot()));
+            BakeTextureBinding binding = textures.addMetallic(map);
             if (binding != null) {
                 output.setMetallicBinding(binding);
             } else if (pbr.getMetallicRoughnessTexture().hasTexture()) {

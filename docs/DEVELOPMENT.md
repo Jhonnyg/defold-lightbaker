@@ -80,7 +80,9 @@ describes the local bake command, lighting groups and package format.
 To check the Surface GI menus, run the following in a Defold editor
 development REPL with the editor tests on the classpath. Use an absolute
 path to this checkout. The test edits the Cornell room in memory and checks
-both menus, model filters, light groups, wildcard rules and undo.
+both menus, model filters, light groups, wildcard rules and undo. It also
+stages a temporary Gallery project to check reflection probe editing and
+restoration of the normal scene controls.
 
 ```clojure
 (load-file "/path/to/defold-lightbaker/utils/editor_plugin/verify_surface_gi.clj.test")
@@ -209,6 +211,83 @@ relocation distance and variance in four panels.
 These commands exercise the host directly. To generate game resources,
 bake the collection through the [editor](../lightbaker/README.md).
 
+### Bake relightable reflection probes from a surface request
+
+The experimental DRP MVP2 renderer can relight reflections when lights
+change. This is separate from the diffuse `.probevol` workflow. It uses
+the same static triangles and surface patch IDs as the diffuse bake.
+
+For the [editor workflow](../tools/lightmap-bake/SURFACE_TRANSFER.md#optional-reflections),
+enable **Bake Reflections** in `.surfacegi`. The plugin passes the settings
+and boxes in the same `.surfacegirequest` as the geometry. The host reads
+them when invoked with `--reflection-output` alone. The editor and
+`SurfaceGIBake` CLI stage the surface package, reflection file and receiver
+bindings together and check the surface fingerprint before publishing.
+
+For a separate layout override, start with a `.surfacegirequest` from Bob.
+For one room, save the
+following as `probes.txt` in the project directory.
+
+```text
+probes 1
+probe 3 0 1.65 0
+box -4 0 -5 4 4 5
+influence -5 5 -6 6 1 1
+```
+
+Use one to eight groups of three lines. The mask selects room probes
+(1), local probes (2) or both (3). The next three numbers give the eye
+position in world space. The box gives its minimum and maximum XYZ
+corners. Keep the eye strictly inside it. Influence lists the X range,
+the Z range and two positive fade widths. The older layout's optional
+leading sun line is ignored because DRP supplies live lighting.
+
+Use fresh output paths for this command. Pass the same curve and receiver
+binding options used for the scene. The example uses a Gallery export.
+
+```sh
+"$TOOL" --bake-surface build/surfacegi/gallery/gallery.surfacegirequest \
+    --output build/gallery.giz --reflection-layout probes.txt \
+    --reflection-output build/gallery.rpl --smooth-curves \
+    --material-aware --fit-eyes --cover-gaps 1
+```
+
+Copy the matching `.giz` and `.rpl` into the project as custom resources.
+Configure `drp.gi_path` and `drp.gi_probe_path` with their resource paths.
+Set `drp.gi_reflections` to `auto` to follow the GI quality profile,
+`probes` for probes alone or `hybrid` to add screen-space detail.
+Use `off` to compare diffuse lighting alone without removing the file.
+If the scene uses prebound meshes, regenerate
+their bindings with the same bake. DRP checks the surface fingerprint
+before loading a reflection file.
+
+The three options on the last line work independently.
+
+- `--fit-eyes` moves each capture a short distance toward visible glossy
+  surfaces in its influence area. It keeps the eye inside the projection
+  box and checks for obstructions.
+- `--cover-gaps 1` adds at most one local probe for visible surfaces
+  beyond the authored local influence areas. Use a budget from 0 to 7.
+  The total stays at eight or fewer. Rooms hidden from the original
+  probes still need their own starting points.
+- `--material-aware` exports glossy bounds for screen-space reflections
+  and chooses polished levels per probe. It reserves both polished levels
+  for roughness below 0.20 and only the 0.20 level below 0.40. Roughness
+  textures can contain polished areas even on nonmetallic materials, so
+  the baker keeps both levels for those surfaces. Use a fresh Bob export
+  to include the material information.
+
+Every probe has three rough levels, sky visibility, depth and links to
+the surface bake. With material selection, the file has bounds only
+(RPL5), both polished levels everywhere (RPL7), or a subset (RPL8).
+Polished faces default to 32 pixels. Pass `--polished-side 64` for more
+detail. Without material selection, use `--polished-side 32` or `64` to
+force both levels on all probes, or omit it for the original RPL4 output.
+
+The low-level host expects a new reflection file each time. If you omit
+`--reflection-output`, it writes only the diffuse bake. The editor supplies
+a fresh path for each enabled bake.
+
 ## Verify all five hosts
 
 Push a branch named `ci-*` or run [Verify Lightbaker hosts](../.github/workflows/verify-hosts.yml)
@@ -221,11 +300,14 @@ Verification does not publish binaries. Use the release workflow below for packa
 
 ## Prepare a release
 
-Push to `master` or run [Package Lightbaker](../.github/workflows/release-host-tools.yml)
-from Actions to build a candidate. It reuses the five-host verification workflow
+Push a `package-*` branch or run [Package Lightbaker](../.github/workflows/release-host-tools.yml)
+from Actions to build a candidate. Pushes to `master` also run this workflow.
+It reuses the five-host verification workflow
 and downloads the pinned SDK and Bob automatically. Each runner extracts and
 tests its own package. Linux x86-64 then checks the hashes, combines all five
-hosts with the new Bob plugin and bakes Cornell using the assembled ZIP.
+hosts with the new Bob plugin and fetches the assembled ZIP in a clean project.
+It bakes Cornell lightmaps and probes, then bakes Gallery surface lighting and
+reflections and checks that the two files belong together.
 
 Download the `defold-lightbaker-release` artifact and extract it. The game
 dependency is `defold-lightbaker-<version>.zip`. The other ZIPs contain the

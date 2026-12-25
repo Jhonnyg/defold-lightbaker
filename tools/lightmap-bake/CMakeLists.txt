@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(lightmap_bake VERSION 0.2.0 LANGUAGES CXX)
+project(lightmap_bake VERSION 0.3.0 LANGUAGES CXX)
 
 include(FetchContent)
 
@@ -247,11 +247,11 @@ endif()
 
 if(LIGHTBAKER_SURFACE_TRANSFER)
     find_package(ZLIB REQUIRED)
-    target_sources(lightmap-bake PRIVATE src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp src/transfer_rig.cpp)
+    target_sources(lightmap-bake PRIVATE src/transfer.cpp src/reflection.cpp src/transfer_package.cpp src/transfer_lighting.cpp src/transfer_rig.cpp)
     target_compile_definitions(lightmap-bake PRIVATE LIGHTBAKER_SURFACE_TRANSFER=1)
     target_link_libraries(lightmap-bake PRIVATE ZLIB::ZLIB)
     if(NOT MSVC)
-        set_source_files_properties(src/transfer.cpp src/transfer_package.cpp src/transfer_lighting.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+        set_source_files_properties(src/transfer.cpp src/reflection.cpp src/transfer_package.cpp src/transfer_lighting.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
     endif()
 endif()
 if(LIGHTBAKER_OIDN_SUPPORTED)

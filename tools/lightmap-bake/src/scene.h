@@ -136,6 +136,7 @@ namespace lightbaker
         TextureBinding metallic_texture;
         uint64_t slot_hash = 0;
         float metallic_factor = 0.0f;
+        float minimum_roughness = 0.0f;
         AlphaMode alpha_mode = AlphaMode::Opaque;
         float alpha_cutoff = 0.5f;
         bool double_sided = false;

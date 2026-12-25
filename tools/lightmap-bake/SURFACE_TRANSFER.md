@@ -14,7 +14,7 @@ before opening Defold. You do not need a lightmap UV set or probes.
 
 1. Open the **source collection** in Defold. Select a model, light or game object in the Scene or Outline. Right-click the selection and choose **Surface GI**. If this is your first bake, choose **Create Surface GI for Collection…**, save the file, then open the menu again.
 2. Choose which models to bake and which lights to keep live. You can select several objects at once. See [Configure a selection](#configure-a-selection) below.
-3. Choose **Open** in the same menu to adjust the sky, group names and patch spacing in the `.surfacegi` file. Zero spacing lets the baker choose. Transfer Rays controls sampling quality. Each patch keeps up to 128 links.
+3. Choose **Open** in the same menu to adjust the sky, group names and patch spacing in the `.surfacegi` file. Zero spacing lets the baker choose. Transfer Rays controls sampling quality. Each patch keeps up to 128 links. For glossy materials, you can also [bake reflections](#optional-reflections).
 4. Right-click the `.surfacegi` file in Assets and choose **Preview Surface GI Setup**. This saves pending edits and lists the included models, skipped models and light groups in the Console. Check the list before baking.
 5. With a compatible DRP installed, right-click the file and choose **Bake and Enable Surface GI in DRP**. This saves the project, runs the native bake and connects the result to your game. Wait for the Console to confirm success, then build and play.
 
@@ -63,12 +63,79 @@ Objects created during play do not appear in the preview.
 Preview only reads the setup. It skips mesh import and ray tracing.
 The bake still checks material slots, geometry and the patch limit.
 
+## Optional reflections
+
+**Bake Reflections** is off by default. Existing scenes keep their diffuse
+lighting. To try reflections, use a Lightbaker host built with reflection
+support and a DRP build with relightable probes (currently the MVP2 branch).
+These probes are separate from a diffuse `.probevolume`.
+
+1. Open the `.surfacegi` file and turn on **Reflections → Bake Reflections**.
+2. In a single room, leave **Reflection Probes** empty. Lightbaker uses the
+   scene bounds. For several rooms or a street, add a box per area. Set
+   the box corners in world units and put the capture point strictly inside
+   the box, in open air. Use **Room and local** to start.
+3. Choose **Preview Surface GI Setup** to review the capture positions.
+   Run **Bake and Enable Surface GI in DRP** and build your game.
+
+For `main/room.surfacegi`, the bake produces `main/room.giz` and
+`main/room_gi/reflections.rpl`. Keep the files together. **Check Surface GI
+Bake** checks that the probes belong to that surface bake and that neither
+file has changed. **Bake Surface GI** refreshes both files without changing
+`game.project`. Use **Bake and Enable Surface GI in DRP** again after changing
+the sky, group labels, **Follow GI Quality** or **Bake Reflections**.
+Disabling the bake keeps your boxes for later and removes the unmodified
+generated probe file. To compare modes while playing, use **F1 → Surface GI**
+in DRP. Changing quality or turning reflections off there needs no bake.
+
+### Place probes in the collection
+
+With **Bake Reflections** on, open the original collection. Right-click in
+the Scene or Outline and choose **Surface GI → Reflection Probes**. Pick a
+numbered probe or choose **Add at Editor Camera**. In an orthographic view
+the new capture starts at the camera's focus point. Use **Frame Selected
+Probe** to see its box.
+
+- Click a diamond to select a capture. Drag it in the view or use an arrow
+  to move along one axis. Hold **Shift** as you start dragging to move the
+  capture, projection box and influence area together.
+- Drag a square on the gold box to move that face. To match a room model,
+  select the model and choose **Fit Box to Selection**. The capture stays
+  inside the box. Check that it sits in open space.
+- The cyan shading shows the influence area in X and Z. Adjust its fade
+  widths or custom bounds in the `.surfacegi` file.
+- **Show Last Bake** draws purple rings at the last baked positions, including
+  any extra probes. These are read-only. Turn off **Refine Capture Positions**
+  if you want the baker to keep the exact positions you placed.
+
+Press **Esc** to cancel a drag or finish editing. You can undo each edit.
+Save the `.surfacegi` file and bake again to update the game. The collection
+itself stays unchanged.
+
+### Adjust the reflections
+
+- **Follow GI Quality** starts DRP with `gi_reflections = auto`. Standard
+  uses probes. High and Ultra add screen-space detail. Uncheck this option
+  to start with probes alone on every profile.
+- **Polished Face Size** defaults to 32 pixels. Try 64 if a polished surface
+  needs more detail. **Use Material Roughness** saves space by skipping
+  sharp levels where nearby materials do not need them.
+- **Refine Capture Positions** lets the baker adjust each capture inside its
+  box. **Extra Probes** lets it fill visible gaps, up to eight probes total.
+  A closed room that other probes cannot see needs its own box.
+- The projection box approximates walls, floors and ceilings. **Fade Width**
+  controls the blend at each edge in X and Z. **Custom Influence Area**
+  lets you change the blend region without moving the walls of the box.
+
 ## Connect a collection to DRP
 
 **Bake and Enable Surface GI in DRP** selects a playable copy of the
 collection and the DRP renderer in `game.project`. It includes the sibling
-`.giz` file in custom resources, enables surface receivers and selects the
-medium profile unless high is active. The copy keeps live lights and omits
+`.giz` file in custom resources and selects the medium renderer profile
+unless high or ultra is active. It leaves the separate `drp.gi_profile`
+choice alone. Short group names appear on the DRP sliders. Use up to
+20 letters, digits, spaces, underscores, dots or hyphens. Other names
+keep their generic slider labels. The copy keeps live lights and omits
 Static and Disabled lights, including those in nested collections.
 
 Use **Restore Previous Project Settings** on the same resource to switch
@@ -110,6 +177,43 @@ uses **Bake and Enable Surface GI in DRP**.
 The integrated mode supports one bootstrap collection and rejects Mixed
 fixtures because DRP cannot yet separate their live direct light from bounce.
 For manual setup, leave `gi_source` unset and use the light rules below.
+
+## Prebind static receivers (experimental)
+
+To let DRP read a surface binding directly from each vertex, add this setting
+to `game.project` and run **Bake and Enable Surface GI in DRP** again.
+Use matching builds of the Lightbaker plugin, host baker and DRP.
+
+```ini
+[drp]
+gi_prebind = 1
+```
+
+Lightbaker writes generated glTF copies under `<name>_gi/` for eligible static
+`.gltf` and `.glb` models. Each placement gets its own vertex data, including
+instances in nested collections. The authored meshes stay intact. The bake
+report counts prebound and spatial placements. Use `--check` to verify the
+generated files after a change.
+
+The stream uses the second UV set (`TEXCOORD_1`). Models with an existing
+second UV set use spatial lookup by default. If you have checked that the
+material and shader do not use that channel, you can list exact component
+paths in the same section, for example `gi_prebind_uv1 = /gallery#model`.
+Separate multiple paths with commas. A glTF material that explicitly selects
+UV1 still prevents replacement. Animated and unsupported meshes keep their
+original asset.
+
+Rebake after changing geometry or transforms. The GI package retains the
+spatial index for unbound or stale vertices. Generated meshes can increase
+build size, especially for repeated models. To restore the original model
+references, turn off `gi_prebind` and bake again.
+
+For small triangles on curved objects such as the Gallery ring,
+`gi_smooth_curves = 1` in the same section enables an optional fit to up to
+four neighboring patches. It follows connected triangles and weights nearby
+patches by distance and normal alignment. It works with either lookup mode.
+Changing this setting requires a rebake. After the 65,536-row limit, further
+vertices use their original single patch.
 
 ## Adaptive receivers in DRP
 
@@ -159,6 +263,7 @@ java -jar "$DYNAMO_HOME/share/java/bob.jar" --build-input /level.transferscene b
 Use the host directory for your platform. If the scene already exists, you can rerun the second command with another output name, ray count or spacing. Use the resulting file with the DRP collection GI renderer, include it in custom resources and set `drp.gi_path` to `/level.giz`. Existing lightmap and probe commands are independent.
 
 * Each receiver has eight surface samples. `--rays` selects 128, 256, 512 (default) or 1024 cosine-weighted rays per patch. They are compressed into 128 link slots regardless of ray count. Misses preserve the loss of energy to open space.
+* In the experimental baker each source patch uses at most one slot per receiver. When more than 128 distinct sources are visible, strong connections keep their full weight. The remaining slots sample equal portions of the remaining weight. A 2×2 tile of receivers staggers its choices across quarters of each portion. The layout stays the same, but rebaking changes the selected links. Regenerate prebound receivers and reflection data together with the bake.
 * The default cell spacing is derived from total surface area and scene extent. Use `--spacing` in world units to override it. With automatic spacing, the solver can widen the cells in 30% steps to stay within the package limit of 65,535 patches. This retains the initial sampling density. Increase the spacing explicitly if the scene requires more than 12 million initial area samples or exceeds the grid limit at a fixed spacing.
 * The importer targets static model components with indexed triangles and normals. Bind textures explicitly in the Defold model and use UV0. The transfer pass uses nearest texel sampling with the material's wrap modes. Lightmaps and probes retain their existing filters.
 * The diffuse coefficient is linear base color times `1 − metallicFactor × metallicTexture.b`, divided by π. A missing map defaults to white when the source has no metallic texture. Bind packed maps as `PbrMetallicRoughness_metallicRoughnessTexture`. Bob stores the linear blue channel in R8.

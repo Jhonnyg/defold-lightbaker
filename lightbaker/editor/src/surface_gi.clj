@@ -22,6 +22,7 @@
             [editor.dialogs :as dialogs]
             [editor.disk :as disk]
             [editor.disk-availability :as disk-availability]
+            [editor.form :as form]
             [editor.game-object :as game-object]
             [editor.handler :as handler]
             [editor.localization :as localization]
@@ -71,7 +72,86 @@
           value)]
     (g/update-property node-id :descriptor assoc-in path stored-value)))
 
-(defn- sections [{:keys [base-name group-a-name group-b-name]}]
+(def ^:private capture-position
+  [{:path [:x] :type :number :label "Capture X" :default 0.0}
+   {:path [:y] :type :number :label "Capture Y" :default 1.65}
+   {:path [:z] :type :number :label "Capture Z" :default 0.0}])
+
+(defn- probe-form [probe]
+  (let [fields
+        (into capture-position
+              [{:path [:mask]
+                :type :choicebox
+                :label "Coverage"
+                :default 3
+                :options [[3 "Room and local"] [1 "Room only"] [2 "Local only"]]}
+               {:path [:min-x] :type :number :label "Box Minimum X" :default -4.0}
+               {:path [:min-y] :type :number :label "Box Minimum Y" :default 0.0}
+               {:path [:min-z] :type :number :label "Box Minimum Z" :default -4.0}
+               {:path [:max-x] :type :number :label "Box Maximum X" :default 4.0}
+               {:path [:max-y] :type :number :label "Box Maximum Y" :default 4.0}
+               {:path [:max-z] :type :number :label "Box Maximum Z" :default 4.0}
+               {:path [:fade-x] :type :number :label "Fade Width X" :default 1.0}
+               {:path [:fade-z] :type :number :label "Fade Width Z" :default 1.0}
+               {:path [:custom-influence]
+                :type :boolean
+                :label "Custom Influence Area"
+                :default false
+                :help "By default the projection box extends by one fade width on each side for blending. Enable to set the outer limits yourself."}])]
+    {:sections
+     [{:fields
+       ;; The form requests all defaults with a nil row when adding a probe.
+       (cond-> fields
+         (or (nil? probe) (:custom-influence probe))
+         (into [{:path [:left] :type :number :label "Influence Minimum X" :default -5.0}
+                {:path [:right] :type :number :label "Influence Maximum X" :default 5.0}
+                {:path [:near-z] :type :number :label "Influence Minimum Z" :default -5.0}
+                {:path [:far-z] :type :number :label "Influence Maximum Z" :default 5.0}]))}]}))
+
+(defn- reflection-section [{:keys [bake-reflections]}]
+  (let [toggle
+        {:path [:bake-reflections]
+         :type :boolean
+         :label "Bake Reflections"
+         :help "Requires DRP with relightable reflections. Save and run Bake and Enable Surface GI in DRP after changing this setting."}]
+    {:title "Reflections"
+     :fields
+     (if-not bake-reflections
+       [toggle]
+       [toggle
+        {:path [:hybrid-reflections]
+         :type :boolean
+         :label "Follow GI Quality"
+         :help "Standard uses probes. High and Ultra add screen space reflections. Uncheck to start with probes only."}
+        {:path [:reflection-resolution]
+         :type :choicebox
+         :label "Polished Face Size"
+         :options [[32 "32 pixels"] [64 "64 pixels"]]
+         :help "Higher resolutions preserve more detail on polished surfaces and use more memory."}
+        {:path [:material-aware-reflections]
+         :type :boolean
+         :label "Use Material Roughness"
+         :help "Skip sharp reflection levels where no nearby materials need them."}
+        {:path [:fit-reflection-probes]
+         :type :boolean
+         :label "Refine Capture Positions"
+         :help "Allow the baker to move captures inside their boxes to improve coverage."}
+        {:path [:reflection-gap-budget]
+         :type :integer
+         :minimum 0
+         :maximum 7
+         :label "Extra Probes"
+         :help "Maximum probes to add for gaps in coverage. The total is capped at eight."}
+        {:path [:reflection-probes]
+         :type :table-2panel
+         :full-width true
+         :label "Reflection Probes"
+         :help "Leave empty for a single box around the scene. To place boxes visually, right-click in the collection and choose Surface GI → Reflection Probes. All positions are in world units."
+         :panel-key {:path [:name] :type :string :label "Name" :default "Room" :pref-width 125}
+         :summary-columns capture-position
+         :panel-form-fn probe-form}])}))
+
+(defn- sections [{:keys [base-name group-a-name group-b-name] :as descriptor}]
   [{:title "Surface GI"
     :fields [{:path [:collection]
               :type :resource
@@ -103,6 +183,7 @@
               :type :boolean
               :label "Separate Distant Bounce"
               :help "Requires at least 64 fixed lighting rays."}]}
+   (reflection-section descriptor)
    {:title "Sky"
     :fields [{:path [:sky-red] :type :number :minimum 0.0 :label "Linear Red"}
              {:path [:sky-green] :type :number :minimum 0.0 :label "Linear Green"}
@@ -190,7 +271,7 @@
   (output save-value g/Any :cached
           (g/fnk [descriptor]
             (protobuf/clear-defaults @descriptor-class descriptor)))
-  ;; The runtime consumes only the published .giz via custom resources.
+  ;; The runtime consumes the published GI files via custom resources.
   (output build-targets g/Any (g/constantly [])))
 
 (defn- load-surface-gi [_load-opts {self :node-id descriptor :source-value}]
@@ -379,6 +460,32 @@
           (coll/any? rules-by-path paths)
           (conj (edit-option "Remove Light Rules" node-id {:action :light :paths paths})))))))
 
+(defn- probe-options [node-id descriptor]
+  (let [rows (:reflection-probes descriptor)
+
+        defaults
+        (form/two-panel-defaults (last (:fields (reflection-section descriptor))))
+
+        option
+        (fn option [label action index]
+          {:label label
+           :command :reflection-probes/edit
+           :user-data {:node-id node-id :action action :index index :defaults defaults :baking baking}})
+
+        choices
+        (mapv (fn [index row]
+                (option (str (inc (long index)) "  " (:name row)) :select index))
+              (range (count rows)) rows)]
+    {:label "Reflection Probes"
+     :children
+     (cond-> choices
+       (< (count rows) 8) (conj (option "Add at Editor Camera" :add nil))
+       (coll/not-empty rows) (conj (option "Frame Selected Probe" :frame nil)
+                                   (option "Fit Box to Selection" :fit nil)
+                                   (option "Delete Selected Probe" :delete nil))
+       true (conj (option "Show Last Bake" :baked nil)
+                  (option "Finish Editing Probes" :finish nil)))}))
+
 (defn- setup-options [path node-id components evaluation-context]
   (let [descriptor (g/node-value node-id :descriptor evaluation-context)
         paths (coll/keys components)
@@ -387,11 +494,16 @@
     (cond-> []
       (coll/not-empty models) (into (model-options node-id descriptor models))
       (coll/not-empty lights) (into (light-options node-id descriptor components lights))
+      (:bake-reflections descriptor) (conj (probe-options node-id descriptor))
       true (conj (edit-option (str "Open " path) node-id {:action :open})))))
 
 (handler/defhandler ::configure :workbench
-  (active? [selection active-resource evaluation-context]
-    (coll/not-empty (selected-components selection active-resource evaluation-context)))
+  (active? [selection active-resource project evaluation-context]
+    (and (= "collection" (some-> active-resource resource/ext))
+         (or (coll/not-empty (selected-components selection active-resource evaluation-context))
+             (coll/any? (fn [[_ node-id]]
+                          (:bake-reflections (g/node-value node-id :descriptor evaluation-context)))
+                        (matching-setups project active-resource evaluation-context)))))
   (options [selection active-resource project evaluation-context]
     (let [components
           (selected-components selection active-resource evaluation-context)

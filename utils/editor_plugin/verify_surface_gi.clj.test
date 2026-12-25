@@ -15,11 +15,14 @@
 (ns verify-surface-gi
   (:require [clojure.test :refer [deftest is use-fixtures]]
             [dynamo.graph :as g]
+            [editor.camera :as camera]
             [editor.fs :as fs]
             [editor.handler :as handler]
             [editor.outline-view :as outline-view]
             [editor.resource :as resource]
+            [editor.scene :as scene]
             [editor.scene-selection :as scene-selection]
+            [editor.types :as types]
             [integration.test-util :as test-util]
             [support.test-support :as test-support]
             [util.coll :as coll])
@@ -51,7 +54,9 @@
     (is (handler/enabled? item))
     (handler/run item)))
 
-(use-fixtures :once
+(set! *warn-on-reflection* true)
+
+(use-fixtures :each
   (fn run-in-test-system [run-tests!]
     (test-support/with-clean-system {}
       (run-tests!))))
@@ -168,3 +173,91 @@
     (g/transact (g/set-property setup :descriptor (assoc-in original [:lights 0 :component] "/*#light")))
     (is (contains? (selection-options light) "Edit Shared Light Rule /*#light…"))
     (is (not (contains? (selection-options light) "Disable Lights")))))
+
+;; Dispatch a known pick through a collection tab without requiring a GPU.
+;; Only the descriptor should change, and each drag must be one undo step.
+(deftest visual-reflection-probes
+  (let [directory (make-test-project!)
+        path "/examples/gallery/gallery.surfacegi"
+        source "/examples/gallery/gallery.collection"
+
+        _ (spit (File. ^String directory (subs path 1))
+                (str "format_version: 2 collection: \"" source "\" "
+                     "settings { fields { key: \"bake_reflections\" value { bool: true } } }"))
+
+        workspace (test-util/setup-workspace! directory)
+        project (test-util/setup-project! workspace)
+        app-view (test-util/setup-app-view! project)
+        collection (test-util/resource-node project source)
+        setup (test-util/resource-node project path)
+
+        contexts
+        [(handler/->context :workbench {:selection []
+                                        :active-resource (g/node-value collection :resource)
+                                        :app-view app-view
+                                        :project project
+                                        :localization nil})]
+
+        choose-probe!
+        (fn choose-probe! [action]
+          (let [items
+                (get-in (selection-options contexts) ["Reflection Probes" :children])
+
+                item
+                (coll/first-where #(= action (get-in % [:user-data :action])) items)
+
+                command
+                (handler/active (:command item) contexts (:user-data item))]
+            (is (handler/enabled? command))
+            (handler/run command)))
+
+        view
+        (first
+          (g/tx-nodes-added
+            (g/transact
+              {:undoable false}
+              (g/make-node scene/SceneView
+                :app-view app-view
+                :viewport (types/->Region 0 800 0 600)))))
+
+        rows (fn rows [] (:reflection-probes (g/node-value setup :descriptor)))
+        controller (fn controller [] (g/node-value view :tool-controller-id))]
+    (g/transact
+      {:undoable false}
+      [(scene/setup-view view collection
+                         {:app-view app-view
+                          :project project
+                          :prefs (test-util/make-build-stage-test-prefs)
+                          :camera (camera/make-camera :orthographic identity {:fov-x 16.0 :fov-y 12.0})
+                          :manual-refresh? true
+                          :axis-gizmo false})
+       (g/set-property app-view :active-view view)])
+    (let [original (controller)]
+      (choose-probe! :add)
+      (is (= [0.0 0.0 0.0] (mapv (first (rows)) [:x :y :z])))
+      (let [tool (controller)
+            before (rows)
+            handlers (g/inputs (g/now) view :input-handlers)
+
+            dispatch!
+            (fn dispatch! [type x]
+              (let [action
+                    (scene/augment-action view {:type type :button :primary :x x :y 300.0})]
+                (scene/dispatch-input handlers nil action {tool [[0 :x]]})))]
+        (dispatch! :mouse-pressed 400.0)
+        (dispatch! :mouse-moved 450.0)
+        (is (= before (rows)))
+        (is (pos? (get-in (g/node-value tool :layout) [:probe :x])))
+        (dispatch! :mouse-released 500.0)
+        (is (= 2.0 (:x (first (rows)))))
+        (is (= #{path} (set (test-util/dirty-proj-paths project))))
+        (g/undo! :undo/global)
+        (is (= before (rows)))
+        (choose-probe! :delete)
+        (is (coll/empty? (rows)))
+        (g/undo! :undo/global)
+        (is (= before (rows)))
+        (choose-probe! :finish)
+        (is (= original (controller)))
+        (is (not (g/node-exists? tool))))
+      (g/transact {:undoable false} (g/delete-node view)))))

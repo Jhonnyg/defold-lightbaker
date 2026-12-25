@@ -17,6 +17,7 @@ package com.defold.extension.pipeline;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collections;
 import java.util.regex.Pattern;
 
 import com.defold.lightbaker.proto.LightbakerDDF.BakeScene;
@@ -49,6 +50,7 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
         if (base.isEmpty() || a.isEmpty() || b.isEmpty() || base.equals(a) || base.equals(b) || a.equals(b)) {
             throw new CompileExceptionError(input, 0, "Surface GI group names must be distinct and nonempty");
         }
+        SurfaceGIReflections.validate(input, settings);
         return settings;
     }
 
@@ -105,8 +107,9 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
     }
 
     // Use the same path expansion and validation as the native request.
-    void prepareRuntime(IResource input, String stem, SurfaceGIProject runtime) throws Exception {
-        SurfaceGIDesc settings = descriptor(input);
+    void prepareRuntime(Task task, String stem, SurfaceGIProject runtime) throws Exception {
+        IResource input = task.firstInput();
+        SurfaceGIDesc settings = runtime.descriptor;
         SceneDiscovery.Result scene = scan(input, settings);
         int[] rules = assignments(input, settings, scene.getLights());
         for (int i = 0; i < rules.length; ++i) {
@@ -117,6 +120,10 @@ public final class SurfaceGIBuilder extends TransferSceneBuilder {
                 throw new IOException("DRP does not support mixed direct-only fixtures: " + path);
             }
             if (mode != SurfaceLightMode.SURFACE_LIGHT_DYNAMIC) runtime.omit(path);
+        }
+        runtime.smoothCurves = project.getProjectProperties().getStringValue("drp", "gi_smooth_curves", "0").equals("1");
+        if (project.getProjectProperties().getStringValue("drp", "gi_prebind", "0").equals("1")) {
+            runtime.bind(project, ModelExtractor.extract(project, input, Collections.emptyList(), scene, task));
         }
         runtime.prepare(project, settings.getCollection(), stem);
     }

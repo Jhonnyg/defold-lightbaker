@@ -203,6 +203,17 @@ public final class AuthoringVerifier {
         check(!minimal.hasSettings(), "Omitted controls must stay absent");
         check(legacy.equals(BakeAuthoring.forBake(null, minimal)), "Changed Cornell defaults or rules");
 
+        check(!legacy.getBakeReflections() && legacy.getReflectionProbesCount() == 0,
+                "Old projects must remain diffuse only");
+        SurfaceGIDesc.Builder reflections = legacy.toBuilder().setBakeReflections(true)
+                .setReflectionResolution(64).setReflectionGapBudget(0).setFitReflectionProbes(false)
+                .setHybridReflections(false).setMaterialAwareReflections(false);
+        reflections.addReflectionProbesBuilder().setName("East").setX(1.0f).setMask(2);
+        SurfaceGIDesc roundTrip = saveAndReload(reflections.build());
+        check(roundTrip.getSettings().getFieldsCount() == 6 && !roundTrip.hasBakeReflections(),
+                "Expected reflection controls in the dynamic settings");
+        check(reflections.build().equals(BakeAuthoring.forBake(null, roundTrip)), "Changed reflection settings");
+
         SurfaceGIDesc explicit = legacy.toBuilder().setTransferRays(1024).setFixedRays(0)
                 .setSmoothFalloff(false).setExposedReceivers(true).setDistantBounce(false).build();
         SurfaceGIDesc dynamic = saveAndReload(explicit);

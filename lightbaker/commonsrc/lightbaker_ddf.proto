@@ -123,6 +123,12 @@ message BakeMaterial
     // The texture contains the linear blue channel of the glTF MR map.
     optional float metallic_factor = 11 [default = 0.0];
     optional BakeTextureBinding metallic_binding = 12;
+
+    // Reflection selection only. An older request without a roughness
+    // estimate must keep all reflection levels. A map or extra material
+    // lobe can be smoother than the scalar glTF factor.
+    optional float roughness_factor = 13 [default = 0.0];
+    optional bool variable_roughness = 14 [default = false];
 }
 
 // A single indexed triangle primitive using one material. Splitting model
@@ -183,6 +189,30 @@ message SurfaceLightRule
     optional float near_clip = 4 [default = 0.01];
 }
 
+// A capture position and projection box in world space. An omitted XZ
+// influence area uses the box footprint expanded by the fade widths.
+message SurfaceReflectionProbe
+{
+    optional string name = 1 [default = "Room"];
+    optional uint32 mask = 2 [default = 3]; // 1 room, 2 local, 3 both
+    optional float x = 3 [default = 0];
+    optional float y = 4 [default = 1.65];
+    optional float z = 5 [default = 0];
+    optional float min_x = 6 [default = -4];
+    optional float min_y = 7 [default = 0];
+    optional float min_z = 8 [default = -4];
+    optional float max_x = 9 [default = 4];
+    optional float max_y = 10 [default = 4];
+    optional float max_z = 11 [default = 4];
+    optional float fade_x = 12 [default = 1];
+    optional float fade_z = 13 [default = 1];
+    optional bool custom_influence = 14 [default = false];
+    optional float left = 15 [default = -5];
+    optional float right = 16 [default = 5];
+    optional float near_z = 17 [default = -5];
+    optional float far_z = 18 [default = 5];
+}
+
 // Authoring resource. Only explicitly selected fixtures contribute to a bake.
 message SurfaceGIDesc
 {
@@ -218,6 +248,16 @@ message SurfaceGIDesc
     // Source v2 keeps sampling and falloff options in a Defold Data struct.
     // The form and the native bake request still use the typed v1 fields.
     optional dmStructDDF.Struct settings = 28;
+
+    // As with light rules, the layout is structural. Reflection controls
+    // are stored in settings on disk in version 2.
+    repeated SurfaceReflectionProbe reflection_probes = 29;
+    optional bool bake_reflections = 30 [default = false];
+    optional uint32 reflection_resolution = 31 [default = 32];
+    optional uint32 reflection_gap_budget = 32 [default = 1];
+    optional bool fit_reflection_probes = 33 [default = true];
+    optional bool material_aware_reflections = 34 [default = true];
+    optional bool hybrid_reflections = 35 [default = true];
 }
 
 message BakeLightInstance

@@ -32,10 +32,35 @@ scene="$project/build/default/room.bakescene"
 "$tool" --bake-transfer "$scene" --output "$project/b.giz" --spacing 0.3
 cmp "$project/a.giz" "$project/b.giz"
 java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/a.giz" --adaptive
+# Repeated ray hits must share a slot even when a row exceeds its 128-link budget.
+"$tool" --bake-transfer "$scene" --output "$project/dense.giz" --spacing 0.3 --rays 1024
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/dense.giz" --distinct
 # A failed bake must retain the previous valid output.
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --spacing 0.000001; then exit 1; fi
 if "$tool" --bake-transfer "$scene" --output "$project/a.giz" --rays 3; then exit 1; fi
 cmp "$project/a.giz" "$project/b.giz"
+
+# A one-sided material must never receive a reverse patch. Splitting
+# dense receivers must be deterministic and keep the original budget.
+LIGHTBAKER_TRANSFER_EXPERIMENT=sides "$tool" --bake-transfer "$scene" --output "$project/sides.giz" --spacing 0.3
+cmp "$project/a.giz" "$project/sides.giz"
+for mode in adaptive combined; do
+    LIGHTBAKER_TRANSFER_EXPERIMENT=$mode "$tool" --bake-transfer "$scene" --output "$project/$mode.giz" --spacing 0.3
+done
+cmp "$project/adaptive.giz" "$project/combined.giz"
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/adaptive.giz" --refined "$project/a.giz"
+
+# The second room sees the outside of the first room's walls.
+cp "$project/room.collection" "$project/original.collection"
+echo 'embedded_instances { id: "room2" data: "components { id: \"model\" component: \"/room.model\" }" position { x: 4 } }' >> "$project/room.collection"
+sed 's/"pbrMetallicRoughness":/"doubleSided":true, "pbrMetallicRoughness":/' "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+java -jar "$bob" --root "$project" --build-input /room.transferscene build
+"$tool" --bake-transfer "$scene" --output "$project/rooms.giz" --spacing 0.3
+LIGHTBAKER_TRANSFER_EXPERIMENT=sides "$tool" --bake-transfer "$scene" --output "$project/reverse.giz" --spacing 0.3
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/reverse.giz" --reverse "$project/rooms.giz"
+LIGHTBAKER_TRANSFER_EXPERIMENT=transport-both "$tool" --bake-transfer "$scene" --output "$project/transport.giz" --spacing 0.3
+java "$root/utils/pipeline_plugin/TransferPackageVerifier.java" "$project/transport.giz" --transport "$project/rooms.giz"
+mv "$project/original.collection" "$project/room.collection"
 
 # A metal map on the red wall and a fully transparent mask on the green wall.
 verifier="$root/utils/pipeline_plugin/TransferPackageVerifier.java"
@@ -204,6 +229,61 @@ java "$verifier" "$authored" --groups
 cmp "$desc" "$project/before-preview"
 cp "$request" "$project/v1.request"
 cp "$authored" "$project/v1.giz"
+# Optional reflection links share the exact surface fingerprint and must
+# leave existing resources untouched if validation or publication fails.
+layout="$project/boxes.txt"
+cat > "$layout" <<'BOXES'
+probes 1
+probe 3 0 1 0
+box -4 -1 -4 4 4 4
+influence -4 4 -4 4 1 1
+BOXES
+reflection_bake() {
+    "$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$layout" "$@"
+}
+reflection_bake --reflection-output "$project/rough.rpl"
+reflection_bake --reflection-output "$project/sharp.rpl" --polished-side 32
+cmp "$authored" "$project/v1.giz"
+check_reflections() {
+    java "$verifier" --reflections "$authored" "$project/$1.rpl" "$2" "$3" "$4" "${5:-32}"
+}
+check_reflections rough RPL4 1 0
+check_reflections sharp RPL7 1 3
+reflection_bake --reflection-output "$project/repeat.rpl" --polished-side 32
+cmp "$project/sharp.rpl" "$project/repeat.rpl"
+if reflection_bake --reflection-output "$project/sharp.rpl"; then exit 1; fi
+cmp "$project/sharp.rpl" "$project/repeat.rpl"
+if reflection_bake; then exit 1; fi
+if reflection_bake --reflection-output "$authored"; then exit 1; fi
+if reflection_bake --reflection-output "$project/bad.rpl" --polished-side 16; then exit 1; fi
+for bad in 'probe 3 4 1 0' 'probe 0 0 1 0' 'probe 2 nan 1 0' 'probe 3 0 1 0 extra'; do
+    sed "s/^probe .*/$bad/" "$layout" > "$project/bad.txt"
+    if "$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/bad.txt" \
+        --reflection-output "$project/bad.rpl"; then exit 1; fi
+done
+if reflection_bake --reflection-output "$project/bad.rpl" --cover-gaps 8; then exit 1; fi
+if "$tool" --bake-surface "$request" --output "$authored" --fit-eyes; then exit 1; fi
+test ! -e "$project/bad.rpl"
+# The red wall has a metallic-roughness map. Only the near probe
+# overlaps it, so the second probe must have no polished data.
+sed 's/probes 1/probes 2/' "$layout" > "$project/two.txt"
+cat >> "$project/two.txt" <<'BOXES'
+probe 2 12 1 0
+box 8 -1 -4 16 4 4
+influence 8 16 -4 4 1 1
+BOXES
+"$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/two.txt" \
+    --reflection-output "$project/sparse.rpl" --fit-eyes --material-aware
+check_reflections sparse RPL8 2 3
+# Keep the original box but deliberately leave the room outside the
+# influence range. One added capture should cover the visible gap.
+sed 's/^influence .*/influence -0.1 0.1 -0.1 0.1 1 1/' "$layout" > "$project/gap.txt"
+"$tool" --bake-surface "$request" --output "$authored" --reflection-layout "$project/gap.txt" \
+    --reflection-output "$project/gap.rpl" --cover-gaps 1
+check_reflections gap RPL4 2 0
+cmp "$authored" "$project/v1.giz"
+echo "Relightable reflection links passed"
+
 sed -e 's/format_version: 1/format_version: 2/' -e '/^transfer_rays:/d' -e '/^fixed_rays:/d' \
     "$project/before-preview" > "$desc"
 cat >> "$desc" <<'OPTIONS'
@@ -278,6 +358,9 @@ grep -q 'main_collection = /gi/test_gi/main.collectionc' "$runtime/drp.settings"
 # Enabling in the editor should also work from an unconfigured game.
 # Preserve other project settings and late edits when restoring.
 cp "$project/game.project" "$project/configured"
+echo 'group_a_name: "Warm lamp"' >> "$project/valid"
+echo 'group_b_name: "Long label, with a separator"' >> "$project/valid"
+cp "$project/valid" "$desc"
 mkdir -p "$project/drp"
 touch "$project/drp/drp.render"
 cat > "$project/game.project" <<'SETTINGS'
@@ -289,6 +372,7 @@ main_collection = /fixtures.collectionc
 render = /old.renderc
 [drp]
 default_profile = custom
+gi_profile = ultra
 SETTINGS
 project_gi --enable
 project_gi --check
@@ -296,10 +380,75 @@ grep -qx 'main_collection = /gi/test_gi/main.collectionc' "$project/game.project
 grep -qx 'render = /drp/drp.renderc' "$project/game.project"
 grep -qx 'default_profile = medium' "$project/game.project"
 grep -qx 'gi_source = /gi/test.surfacegi' "$project/game.project"
+grep -qx 'gi_group_labels = Base,Warm lamp,B' "$project/game.project"
 grep -qx 'custom_resources = /music,/gi/test.giz' "$project/game.project"
 cp "$project/game.project" "$project/enabled"
+# Older backups used the editor's reserved .settings extension.
+mv "$runtime/previous.tsv" "$runtime/previous.settings"
 project_gi --enable
+test -s "$runtime/previous.tsv"
+test ! -e "$runtime/previous.settings"
 cmp "$project/enabled" "$project/game.project"
+# Start diffuse-only, enable automatic reflections, then switch to an
+# authored box. The two resources and the active settings must move together.
+probes="$runtime/reflections.rpl"
+test ! -e "$probes"
+echo 'bake_reflections: true' >> "$desc"
+if project_gi --enable; then exit 1; fi # old DRP
+mkdir -p "$project/drp/features/gi"
+touch "$project/drp/features/gi/relight.compute"
+if project_gi; then exit 1; fi # plain bake cannot change game.project
+project_gi --enable
+project_gi --check
+test -s "$probes"
+project_gi --inspect > "$project/preview"
+grep -Fq 'one automatic box' "$project/preview"
+grep -Fq 'follow GI quality' "$project/preview"
+grep -qx 'custom_resources = /music,/gi/test.giz,/gi/test_gi/reflections.rpl' "$project/game.project"
+grep -qx 'gi_probe_path = /gi/test_gi/reflections.rpl' "$project/game.project"
+grep -qx 'gi_profile = ultra' "$project/game.project"
+grep -qx 'gi_reflections = auto' "$project/game.project"
+if grep -Eq '^gi_(specular|specular_gain|reconstruction|surface) =' "$project/game.project"; then exit 1; fi
+# A runtime reflection override needs neither a rebake nor another enable.
+sed 's/^gi_reflections = auto/gi_reflections = off/' "$project/game.project" > "$project/override"
+mv "$project/override" "$project/game.project"
+project_gi --check
+project_gi --enable
+grep -qx 'gi_reflections = auto' "$project/game.project"
+mv "$probes" "$project/automatic.rpl"
+if project_gi --check; then exit 1; fi
+cp "$project/automatic.rpl" "$probes"
+printf 'corrupt' >> "$probes"
+if project_gi --check; then exit 1; fi
+cp "$project/automatic.rpl" "$probes"
+cp "$authored" "$project/automatic.giz"
+# A change in the surface fingerprint must reject the pair itself.
+bytes=$(wc -c < "$authored")
+printf 'bad!' | dd of="$authored" bs=1 seek=$((bytes - 4)) conv=notrunc 2>/dev/null
+if project_gi --check > "$project/mismatch.log" 2>&1; then exit 1; fi
+grep -Fq 'do not match the surface bake' "$project/mismatch.log"
+cp "$project/automatic.giz" "$authored"
+echo 'reflection_probes { name: "Outside" x: 8 }' >> "$desc"
+if project_gi --enable; then exit 1; fi
+cmp "$project/automatic.rpl" "$probes"
+cmp "$project/automatic.giz" "$authored"
+cp "$project/valid" "$desc"
+cat >> "$desc" <<'REFLECTIONS'
+bake_reflections: true
+hybrid_reflections: false
+reflection_gap_budget: 0
+reflection_probes { name: "Room" x: 0.1 }
+REFLECTIONS
+project_gi --enable
+project_gi --check
+grep -qx 'gi_reflections = probes' "$project/game.project"
+cp "$project/valid" "$desc"
+if project_gi --check; then exit 1; fi
+project_gi --enable
+project_gi --check
+test ! -e "$probes"
+cmp "$project/enabled" "$project/game.project"
+echo "Optional reflection bake, integrity and restore checks passed"
 cp "$desc" "$project/gi/other.surfacegi"
 if java -cp "$classpath" \
         com.defold.extension.pipeline.SurfaceGIBake --enable "$project" /gi/other.surfacegi; then exit 1; fi
@@ -311,8 +460,19 @@ grep -qx 'render = /old.renderc' "$project/game.project"
 grep -qx 'custom_resources = /music' "$project/game.project"
 grep -qx 'default_profile = custom' "$project/game.project"
 grep -qx 'retain = 123' "$project/game.project"
-if grep -q '^gi_source' "$project/game.project"; then exit 1; fi
+if grep -Eq '^gi_(source|group_labels)' "$project/game.project"; then exit 1; fi
+# A standalone bake needs neither a DRP source setting nor a text layout.
+cp "$project/game.project" "$project/standalone"
+echo 'bake_reflections: true' >> "$desc"
+echo 'reflection_resolution: 64' >> "$desc"
+project_gi
+project_gi --check
+test -s "$probes"
+cmp "$project/standalone" "$project/game.project"
+cp "$project/valid" "$desc"
 cp "$project/configured" "$project/game.project"
+project_gi
+test ! -e "$probes"
 cp "$authored" "$project/fresh"
 printf 'corrupt' >> "$authored"
 if project_gi --check; then exit 1; fi
@@ -323,3 +483,84 @@ sed 's/SURFACE_LIGHT_STATIC/SURFACE_LIGHT_MIXED/' "$project/valid" > "$desc"
 if project_gi; then exit 1; fi
 cmp "$project/fresh" "$authored"
 echo "DRP collection export and stale bake checks passed"
+
+# A zero metallic factor must not hide a roughness map on a dielectric.
+cp "$project/before-preview" "$desc"
+cp "$root/examples/cornell/cornell.gltf" "$project/room.gltf"
+export_surface
+reflection_bake --material-aware --reflection-output "$project/mapped.rpl"
+check_reflections mapped RPL7 1 3
+
+# Removing the map leaves a matte room. A satin finish needs only the
+# .20 lobe, even if the polished resolution is increased.
+echo 'mesh: "/room.gltf"' > "$project/room.model"
+export_surface
+reflection_bake --material-aware --reflection-output "$project/matte.rpl"
+check_reflections matte RPL5 1 0
+sed 's/"roughnessFactor": 1/"roughnessFactor": 0.25/' "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+export_surface
+reflection_bake --material-aware --polished-side 64 --reflection-output "$project/satin.rpl"
+check_reflections satin RPL8 1 2 64
+echo "Material-aware reflection placement and allocation passed"
+
+# A reserved UV1 stays on the spatial path. Two eligible instances of
+# the same nested collection need different UVs without changing the source.
+# Bob hashes the JSON spelling of escaped names. Exercise the multi-node
+# path with two named instances of the same mesh, including Unicode escapes.
+sed -e '/"nodes": \[/,/]/s/^        0$/        0, 1/' \
+    -e 's/"name": "RoomSphereAndBox"/"name": "Room\\u2022A"/g' \
+    -e 's/"mesh": 0$/"mesh": 0 }, { "name": "Room\\u2022B", "translation": [0, 0, 6], "mesh": 0/' \
+    "$root/examples/cornell/cornell.gltf" > "$project/room.gltf"
+cp "$project/room.gltf" "$project/original.gltf"
+echo 'mesh: "/room.gltf"' > "$project/room.model"
+echo 'components { id: "model" component: "/room.model" }' > "$project/placed.go"
+echo 'name: "wing" instances { id: "room" prototype: "/placed.go" }' > "$project/wing.collection"
+cat > "$project/placed.collection" <<'COLLECTION'
+name: "placements"
+collection_instances { id: "west" collection: "/wing.collection" position { x: -8 } }
+collection_instances { id: "protected" collection: "/wing.collection" }
+collection_instances { id: "east" collection: "/wing.collection" position { x: 8 }
+  rotation { y: 0.70710678 w: 0.70710678 } scale3 { x: 1.5 y: 1 z: 0.75 } }
+COLLECTION
+cat > "$desc" <<'PROFILE'
+format_version: 1
+collection: "/placed.collection"
+spacing: 0.45
+transfer_rays: 128
+fixed_rays: 64
+PROFILE
+cat > "$project/game.project" <<'PROJECT'
+[project]
+title = Receiver placement test
+[drp]
+gi_source = /gi/test.surfacegi
+gi_prebind = 1
+gi_smooth_curves = 1
+gi_prebind_uv1 = /west/room#model,/east/room#model
+PROJECT
+project_gi > "$project/placements.log"
+grep -q '2 prebound, 1 spatial' "$project/placements.log"
+grep -q 'collection: "/wing.collection"' "$runtime/main.collection"
+grep -q 'TEXCOORD_1' "$runtime/receiver0.gltf"
+grep -Fq 'Room\u2022A' "$runtime/receiver0.gltf"
+grep -Fq 'Room\u2022B' "$runtime/receiver0.gltf"
+if cmp -s "$runtime/receiver0.gltf" "$runtime/receiver1.gltf"; then exit 1; fi
+cmp "$project/original.gltf" "$project/room.gltf"
+project_gi --check
+# A normal Bob import must accept both generated assets.
+java -jar "$bob" --root "$project" --build-input /gi/test_gi/receiver0.gltf --build-input /gi/test_gi/receiver1.gltf build
+# Generated artifacts participate in freshness, even if the request hasn't changed.
+printf ' ' >> "$runtime/receiver1.gltf"
+if project_gi --check; then exit 1; fi
+# Disabling prebinding regenerates the original hierarchy and identical lighting.
+cp "$authored" "$project/bound.giz"
+sed 's/gi_prebind = 1/gi_prebind = 0/' "$project/game.project" > "$project/spatial"
+cp "$project/spatial" "$project/game.project"
+project_gi
+cmp "$project/bound.giz" "$authored"
+test "$(grep -c 'collection: "/wing.collection"' "$runtime/main.collection")" = 3
+project_gi --check
+# Curve fitting is a bake setting, including for a spatial-only package.
+sed 's/gi_smooth_curves = 1/gi_smooth_curves = 0/' "$project/spatial" > "$project/game.project"
+if project_gi --check; then exit 1; fi
+echo "Surface receiver placement and fallback checks passed"

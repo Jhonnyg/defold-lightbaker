@@ -53,7 +53,9 @@ public final class BakeAuthoring {
 
     private static final Format SURFACE = new Format(".surfacegi", 2, SurfaceGIDesc.getDescriptor(),
             "settings", null,
-            "transfer_rays", "fixed_rays", "smooth_falloff", "exposed_receivers", "distant_bounce");
+            "transfer_rays", "fixed_rays", "smooth_falloff", "exposed_receivers", "distant_bounce",
+            "bake_reflections", "reflection_resolution", "reflection_gap_budget",
+            "fit_reflection_probes", "material_aware_reflections", "hybrid_reflections");
 
     private static final class Format {
         final String extension;

@@ -28,11 +28,14 @@ import java.util.Set;
 final class SurfaceGISettings {
     private static final Set<String> OWNED = Set.of("bootstrap.main_collection", "bootstrap.render",
             "project.custom_resources", "drp.gi_path", "drp.gi_source", "drp.gi_enabled",
-            "drp.gi_surface", "drp.default_profile");
+            "drp.default_profile", "drp.gi_group_labels", "drp.gi_probe_path", "drp.gi_reflections", "drp.gi_reflection_sky_red",
+            "drp.gi_reflection_sky_green", "drp.gi_reflection_sky_blue", "drp.gi_reflection_sky_gain");
 
     private final Path project;
     private final String artifact;
+    private final String reflections;
     private final Path previous;
+    private final Path snapshotPath;
     private final String original;
     private final String newline;
     private final String descriptor;
@@ -40,8 +43,13 @@ final class SurfaceGISettings {
 
     SurfaceGISettings(Path root, String stem) throws IOException {
         project = root.resolve("game.project");
-        previous = root.resolve(stem + "_gi/previous.settings");
+        // The editor treats .settings as a project overlay. Older bakes
+        // used that extension for the tab-separated restore data as well.
+        snapshotPath = root.resolve(stem + "_gi/previous.tsv");
+        Path legacy = snapshotPath.resolveSibling("previous.settings");
+        previous = !Files.exists(snapshotPath) && Files.exists(legacy) ? legacy : snapshotPath;
         artifact = "/" + stem + ".giz";
+        reflections = "/" + stem + "_gi/reflections.rpl";
         descriptor = "/" + stem + ".surfacegi";
         if (Files.isSymbolicLink(project) || Files.isSymbolicLink(previous.getParent())
                 || Files.isSymbolicLink(previous) || !previous.normalize().startsWith(root)) {
@@ -92,11 +100,11 @@ final class SurfaceGISettings {
         return old;
     }
 
-    private void save() throws IOException {
+    private void save(SurfaceGIPublication publication) throws IOException {
         if (!original.equals(Files.readString(project))) {
             throw new IOException("game.project changed during the bake. Save and try again.");
         }
-        SurfaceGIProject.write(project, String.join(newline, lines));
+        publication.write(project, String.join(newline, lines));
     }
 
     private Map<String, String> desired(String overlay) throws IOException {
@@ -111,8 +119,8 @@ final class SurfaceGISettings {
         }
         result.put("drp.gi_source", descriptor);
         result.put("drp.gi_enabled", "1");
-        result.put("drp.gi_surface", "1");
-        if (!"high".equals(setting("drp.default_profile", false, null))) {
+        String profile = setting("drp.default_profile", false, null);
+        if (!"high".equals(profile) && !"ultra".equals(profile)) {
             result.put("drp.default_profile", "medium");
         }
         if (!OWNED.containsAll(result.keySet())) throw new IOException("Unexpected DRP setting.");
@@ -127,16 +135,93 @@ final class SurfaceGISettings {
         }
     }
 
-    String enable(String overlay) throws IOException {
+    private static final class Saved {
+        final String applied;
+        final String original;
+
+        Saved(String applied, String original) {
+            this.applied = applied;
+            this.original = original;
+        }
+    }
+
+    private Map<String, Saved> snapshot() throws IOException {
+        Map<String, Saved> saved = new LinkedHashMap<>();
+        if (!Files.exists(previous)) return saved;
+        for (String line : Files.readAllLines(previous)) {
+            String[] fields = line.split("\t", 3);
+            if (fields.length != 3 || !OWNED.contains(fields[0]) || saved.containsKey(fields[0])
+                    || !(fields[2].equals("-") || fields[2].startsWith("+"))) {
+                throw new IOException("Invalid previous Surface GI settings.");
+            }
+            saved.put(fields[0], new Saved(fields[1], fields[2].equals("-") ? null : fields[2].substring(1)));
+        }
+        return saved;
+    }
+
+    private static boolean contains(String paths, String path) {
+        return paths != null && Arrays.stream(paths.split(",")).anyMatch(item -> path.equals(item.trim()));
+    }
+
+    // Only the explicit enable action edits game.project. Don't leave an active
+    // project pointing at stale or removed probes after a plain bake.
+    void checkReflections(String overlay) throws IOException {
+        if (!Files.isRegularFile(previous)) return;
+        Map<String, String> desired = desired(overlay);
+        Map<String, Saved> saved = snapshot();
+        boolean enabled = desired.containsKey("drp.gi_probe_path");
+        boolean changed = enabled != saved.containsKey("drp.gi_probe_path");
+        if (enabled) {
+            changed |= !contains(setting("project.custom_resources", false, null), reflections);
+            for (var entry : desired.entrySet()) {
+                String key = entry.getKey();
+                if (key.equals("drp.gi_reflections")) {
+                    // A change in the descriptor needs enable. Runtime quality edits do not.
+                    Saved mode = saved.get(key);
+                    changed |= mode == null || !entry.getValue().equals(mode.applied);
+                } else if (key.equals("drp.gi_probe_path") || key.startsWith("drp.gi_reflection_sky_")) {
+                    changed |= !entry.getValue().equals(setting(key, false, null));
+                }
+            }
+        }
+        if (changed) {
+            throw new IOException("Reflection settings changed. Run Bake and Enable Surface GI in DRP again.");
+        }
+    }
+
+    // Keep resources added after the initial enable, including across re-enables.
+    private String beforeEnable(String key, Saved saved, String current) {
+        if (saved == null) return current;
+        if (!key.equals("project.custom_resources") || saved.applied.equals(current)) return saved.original;
+        if (current == null) return null;
+        List<String> paths = new ArrayList<>(Arrays.asList(current.split(",")));
+        for (String path : List.of(artifact, reflections)) {
+            if (contains(saved.applied, path) && !contains(saved.original, path))
+                paths.removeIf(item -> path.equals(item.trim()));
+        }
+        return paths.isEmpty() ? null : String.join(",", paths);
+    }
+
+    private void restoreSetting(String key, Saved saved) throws IOException {
+        String current = setting(key, false, null);
+        if (saved.applied.equals(current) || key.equals("project.custom_resources"))
+            setting(key, true, beforeEnable(key, saved, current));
+    }
+
+    String enable(String overlay, SurfaceGIPublication publication) throws IOException {
+        Map<String, Saved> prior = snapshot();
         StringBuilder saved = new StringBuilder();
         for (var entry : desired(overlay).entrySet()) {
             String key = entry.getKey();
-            String old = setting(key, true, entry.getValue());
+            String current = setting(key, true, entry.getValue());
+            String old = beforeEnable(key, prior.remove(key), current);
             saved.append(key).append('\t').append(entry.getValue()).append('\t')
                  .append(old == null ? "-" : "+" + old).append('\n');
         }
-        if (!Files.exists(previous)) SurfaceGIProject.write(previous, saved.toString());
-        save();
+        for (var entry : prior.entrySet()) restoreSetting(entry.getKey(), entry.getValue());
+        publication.write(snapshotPath, saved.toString());
+        if (!previous.equals(snapshotPath)) publication.remove(previous);
+        save(publication);
         return "\nEnabled Surface GI in game.project. Build normally to play.";
     }
 
@@ -144,26 +229,12 @@ final class SurfaceGISettings {
         if (!Files.isRegularFile(previous) || !descriptor.equals(setting("drp.gi_source", false, null))) {
             throw new IOException("No active Surface GI settings to restore for " + descriptor);
         }
-        for (String line : Files.readAllLines(previous)) {
-            String[] fields = line.split("\t", 3);
-            if (fields.length != 3 || !OWNED.contains(fields[0])
-                    || !(fields[2].equals("-") || fields[2].startsWith("+"))) {
-                throw new IOException("Invalid previous Surface GI settings.");
-            }
-            String old = fields[2].equals("-") ? null : fields[2].substring(1);
-            String current = setting(fields[0], false, null);
-            if (fields[1].equals(current)) {
-                setting(fields[0], true, old);
-            } else if (fields[0].equals("project.custom_resources") && current != null) {
-                List<String> paths = new ArrayList<>(Arrays.asList(current.split(",")));
-                if (old == null || !Arrays.asList(old.split(",")).contains(artifact)) {
-                    paths.removeIf(path -> path.trim().equals(artifact));
-                    setting(fields[0], true, String.join(",", paths));
-                }
-            }
+        for (var entry : snapshot().entrySet()) restoreSetting(entry.getKey(), entry.getValue());
+        try (SurfaceGIPublication publication = new SurfaceGIPublication(previous.getParent())) {
+            save(publication);
+            publication.remove(previous);
+            publication.publish();
         }
-        save();
-        Files.delete(previous);
         return "Restored project settings. The baked files remain available.";
     }
 }
