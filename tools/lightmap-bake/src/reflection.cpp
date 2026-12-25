@@ -271,7 +271,7 @@ namespace lightbaker::transfer
         // direction space. Cubic bins resolve the very narrow polished peak.
         void Prefilter(double roughness, uint32_t side, uint16_t* lookup)
         {
-            constexpr uint32_t BINS = 8192;
+            static constexpr uint32_t BINS = 8192;
             double cdf[BINS];
             bool polished = roughness < LEVELS[0];
             auto edge = [polished](uint32_t i) {
