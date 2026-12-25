@@ -1,95 +1,42 @@
-name: Package Lightbaker
-
+name: Publish verified Lightbaker 0.3.0
 on:
-  workflow_dispatch:
   push:
-    branches: [master, 'package-*']
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
-
+    branches: [publish-lightbaker-0.3.0]
 permissions:
-  contents: read
-
+  actions: read
+  contents: write
 jobs:
-  hosts:
-    uses: ./.github/workflows/verify-hosts.yml
-    with:
-      package: true
-
-  assemble:
-    needs: hosts
+  publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: refs/tags/v0.3.0
+          fetch-depth: 0
           persist-credentials: false
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: lightbaker-host-*
-          path: build/releases
-          merge-multiple: true
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: lightbaker-pipeline-plugin
-          path: lightbaker/plugins/share
-
-      - name: Verify the five host archives and assemble the extension
-        run: |
-          ./utils/generate_release_manifest.sh
-          ./utils/assemble_extension_release.sh
-          ./utils/generate_release_manifest.sh
-          (cd build/releases && sha256sum --check --strict *.sha256)
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - uses: actions/cache/restore@v5
-        with:
-          path: build/downloads
-          key: sdk-x86_64-linux-${{ hashFiles('utils/provision_host_sdk.sh') }}
-
-      - name: Fetch the assembled ZIP and bake Cornell and Gallery reflections
-        run: |
-          export DYNAMO_HOME="$PWD/build/defold-sdk"
-          ./utils/provision_host_sdk.sh x86_64-linux "$DYNAMO_HOME"
-          ./utils/test_extension_release.sh build/releases/defold-lightbaker-*.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: defold-lightbaker-release
-          path: build/releases/
-          if-no-files-found: error
-          compression-level: 0
-
-  publish:
-    needs: assemble
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: defold-lightbaker-release
-          path: release
-
-      - name: Publish only a matching version tag
-        working-directory: release
+      - name: Match the tag to the verified build and publish its original archives
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
+          test "$GH_REPO" = Jhonnyg/defold-lightbaker
+          test "$(git rev-parse HEAD)" = a64d01adde788c6317a637fae39c0c19554e9c43
+          verified=ead896d0d053075203858b04ffb4dc7ba9134016
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$verified^{tree}")"
+          gh api "repos/$GH_REPO/actions/runs/51800814963" | jq -e --arg sha "$verified" '.head_sha == $sha and .conclusion == "success"'
+          gh api "repos/$GH_REPO/actions/artifacts/17854248986/zip" > verified.zip
+          echo '293fd3a0af17e4f0f31ebb836003073cd8344fb45630136ef0f00a992be38ff2  verified.zip' | sha256sum --check --strict
+          unzip -q verified.zip -d release
+          cd release
           sha256sum --check --strict *.sha256
-          extension="defold-lightbaker-${GITHUB_REF_NAME#v}.zip"
-          if [[ ! -s "$extension" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match the Lightbaker version" >&2
-            exit 1
-          fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "Defold Lightbaker $GITHUB_REF_NAME" \
-            --notes "Add the $extension asset URL to your Defold project dependencies. The individual host ZIPs are for tool builds." \
-            "$extension" lightbaker-host-*.zip *.sha256 *.json
+          echo '20d41c0b07ca0e543a993a690a5bce797ef0386cbc274cf07d95e89006b3cc37  defold-lightbaker-0.3.0.zip' | sha256sum --check --strict
+          jq -e '.tool_version == "0.3.0" and .extension_version == "0.3.0" and (.host_artifacts | length) == 5' lightbaker-host-manifest.json
+          gh release create v0.3.0 --verify-tag --title "Defold Lightbaker v0.3.0" \
+            --notes "Bake relightable reflection probes with Surface GI. Place probes in the collection editor, fit captures to room surfaces, and bake matching diffuse and reflection files for DRP 0.2.0.
+
+          Add the [Lightbaker extension ZIP](https://github.com/Jhonnyg/defold-lightbaker/releases/download/v0.3.0/defold-lightbaker-0.3.0.zip) to your Defold project dependencies. It includes all five native host tools. Individual host archives are for source installations.
+
+          [Five-host verification and Gallery bake](https://github.com/Jhonnyg/defold-lightbaker/actions/runs/51800814963)" \
+            defold-lightbaker-0.3.0.zip lightbaker-host-*.zip *.sha256 *.json
