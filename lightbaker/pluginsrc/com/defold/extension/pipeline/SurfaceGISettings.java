@@ -28,8 +28,7 @@ import java.util.Set;
 final class SurfaceGISettings {
     private static final Set<String> OWNED = Set.of("bootstrap.main_collection", "bootstrap.render",
             "project.custom_resources", "drp.gi_path", "drp.gi_source", "drp.gi_enabled",
-            "drp.gi_surface", "drp.default_profile", "drp.gi_probe_path", "drp.gi_specular",
-            "drp.gi_reconstruction", "drp.gi_specular_gain", "drp.gi_reflection_sky_red",
+            "drp.default_profile", "drp.gi_group_labels", "drp.gi_probe_path", "drp.gi_reflections", "drp.gi_reflection_sky_red",
             "drp.gi_reflection_sky_green", "drp.gi_reflection_sky_blue", "drp.gi_reflection_sky_gain");
 
     private final Path project;
@@ -120,8 +119,8 @@ final class SurfaceGISettings {
         }
         result.put("drp.gi_source", descriptor);
         result.put("drp.gi_enabled", "1");
-        result.put("drp.gi_surface", "1");
-        if (!"high".equals(setting("drp.default_profile", false, null))) {
+        String profile = setting("drp.default_profile", false, null);
+        if (!"high".equals(profile) && !"ultra".equals(profile)) {
             result.put("drp.default_profile", "medium");
         }
         if (!OWNED.containsAll(result.keySet())) throw new IOException("Unexpected DRP setting.");
@@ -176,8 +175,11 @@ final class SurfaceGISettings {
             changed |= !contains(setting("project.custom_resources", false, null), reflections);
             for (var entry : desired.entrySet()) {
                 String key = entry.getKey();
-                if (key.equals("drp.gi_probe_path") || key.equals("drp.gi_reconstruction")
-                        || key.equals("drp.gi_specular") || key.startsWith("drp.gi_reflection_sky_")) {
+                if (key.equals("drp.gi_reflections")) {
+                    // A change in the descriptor needs enable. Runtime quality edits do not.
+                    Saved mode = saved.get(key);
+                    changed |= mode == null || !entry.getValue().equals(mode.applied);
+                } else if (key.equals("drp.gi_probe_path") || key.startsWith("drp.gi_reflection_sky_")) {
                     changed |= !entry.getValue().equals(setting(key, false, null));
                 }
             }

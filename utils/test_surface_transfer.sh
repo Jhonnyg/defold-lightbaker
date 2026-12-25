@@ -358,6 +358,9 @@ grep -q 'main_collection = /gi/test_gi/main.collectionc' "$runtime/drp.settings"
 # Enabling in the editor should also work from an unconfigured game.
 # Preserve other project settings and late edits when restoring.
 cp "$project/game.project" "$project/configured"
+echo 'group_a_name: "Warm lamp"' >> "$project/valid"
+echo 'group_b_name: "Long label, with a separator"' >> "$project/valid"
+cp "$project/valid" "$desc"
 mkdir -p "$project/drp"
 touch "$project/drp/drp.render"
 cat > "$project/game.project" <<'SETTINGS'
@@ -369,6 +372,7 @@ main_collection = /fixtures.collectionc
 render = /old.renderc
 [drp]
 default_profile = custom
+gi_profile = ultra
 SETTINGS
 project_gi --enable
 project_gi --check
@@ -376,6 +380,7 @@ grep -qx 'main_collection = /gi/test_gi/main.collectionc' "$project/game.project
 grep -qx 'render = /drp/drp.renderc' "$project/game.project"
 grep -qx 'default_profile = medium' "$project/game.project"
 grep -qx 'gi_source = /gi/test.surfacegi' "$project/game.project"
+grep -qx 'gi_group_labels = Base,Warm lamp,B' "$project/game.project"
 grep -qx 'custom_resources = /music,/gi/test.giz' "$project/game.project"
 cp "$project/game.project" "$project/enabled"
 # Older backups used the editor's reserved .settings extension.
@@ -398,9 +403,18 @@ project_gi --check
 test -s "$probes"
 project_gi --inspect > "$project/preview"
 grep -Fq 'one automatic box' "$project/preview"
+grep -Fq 'follow GI quality' "$project/preview"
 grep -qx 'custom_resources = /music,/gi/test.giz,/gi/test_gi/reflections.rpl' "$project/game.project"
 grep -qx 'gi_probe_path = /gi/test_gi/reflections.rpl' "$project/game.project"
-grep -qx 'gi_reconstruction = 9' "$project/game.project"
+grep -qx 'gi_profile = ultra' "$project/game.project"
+grep -qx 'gi_reflections = auto' "$project/game.project"
+if grep -Eq '^gi_(specular|specular_gain|reconstruction|surface) =' "$project/game.project"; then exit 1; fi
+# A runtime reflection override needs neither a rebake nor another enable.
+sed 's/^gi_reflections = auto/gi_reflections = off/' "$project/game.project" > "$project/override"
+mv "$project/override" "$project/game.project"
+project_gi --check
+project_gi --enable
+grep -qx 'gi_reflections = auto' "$project/game.project"
 mv "$probes" "$project/automatic.rpl"
 if project_gi --check; then exit 1; fi
 cp "$project/automatic.rpl" "$probes"
@@ -427,7 +441,7 @@ reflection_probes { name: "Room" x: 0.1 }
 REFLECTIONS
 project_gi --enable
 project_gi --check
-grep -qx 'gi_reconstruction = 5' "$project/game.project"
+grep -qx 'gi_reflections = probes' "$project/game.project"
 cp "$project/valid" "$desc"
 if project_gi --check; then exit 1; fi
 project_gi --enable
@@ -446,7 +460,7 @@ grep -qx 'render = /old.renderc' "$project/game.project"
 grep -qx 'custom_resources = /music' "$project/game.project"
 grep -qx 'default_profile = custom' "$project/game.project"
 grep -qx 'retain = 123' "$project/game.project"
-if grep -q '^gi_source' "$project/game.project"; then exit 1; fi
+if grep -Eq '^gi_(source|group_labels)' "$project/game.project"; then exit 1; fi
 # A standalone bake needs neither a DRP source setting nor a text layout.
 cp "$project/game.project" "$project/standalone"
 echo 'bake_reflections: true' >> "$desc"

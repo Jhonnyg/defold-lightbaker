@@ -254,8 +254,10 @@ binding options used for the scene. The example uses a Gallery export.
 
 Copy the matching `.giz` and `.rpl` into the project as custom resources.
 Configure `drp.gi_path` and `drp.gi_probe_path` with their resource paths.
-Enable `drp.gi_specular` and select `drp.gi_reconstruction` 5 for probes
-or 9 for hybrid reflections. If the scene uses prebound meshes, regenerate
+Set `drp.gi_reflections` to `auto` to follow the GI quality profile,
+`probes` for probes alone or `hybrid` to add screen-space detail.
+Use `off` to compare diffuse lighting alone without removing the file.
+If the scene uses prebound meshes, regenerate
 their bindings with the same bake. DRP checks the surface fingerprint
 before loading a reflection file.
 

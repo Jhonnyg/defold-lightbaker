@@ -178,6 +178,13 @@ final class SurfaceGIProject {
         return "/" + name;
     }
 
+    // Keep display names on one line and within the width of the DRP sliders.
+    // The full names always remain available in the authoring resource.
+    private static String label(String name, String fallback) {
+        String text = name.trim();
+        return text.matches("[\\p{L}\\p{N} _.-]{1,20}") ? text : fallback;
+    }
+
     void prepare(Project project, String source, String stem) throws Exception {
         String main = collection(project, source, "/");
         if (!models.isEmpty()) throw new IOException("Cannot place surface receivers: " + models.keySet());
@@ -191,12 +198,13 @@ final class SurfaceGIProject {
         if (!paths.contains(artifact)) paths.add(artifact);
         String reflection = "/" + reflectionPath();
         paths.removeIf(reflection::equals);
-        String options = "";
+        String labels = String.join(",", label(descriptor.getBaseName(), "Base"),
+                label(descriptor.getGroupAName(), "A"), label(descriptor.getGroupBName(), "B"));
+        String options = labels.equals("Base,A,B") ? "" : "gi_group_labels = " + labels + "\n";
         if (descriptor.getBakeReflections()) {
             paths.add(reflection);
-            options = "gi_probe_path = " + reflection + "\ngi_specular = 1\n"
-                    + "gi_reconstruction = " + (descriptor.getHybridReflections() ? 9 : 5) + "\n"
-                    + "gi_specular_gain = 1\n"
+            options += "gi_probe_path = " + reflection + "\n"
+                    + "gi_reflections = " + (descriptor.getHybridReflections() ? "auto" : "probes") + "\n"
                     + "gi_reflection_sky_red = " + descriptor.getSkyRed() + "\n"
                     + "gi_reflection_sky_green = " + descriptor.getSkyGreen() + "\n"
                     + "gi_reflection_sky_blue = " + descriptor.getSkyBlue() + "\n"

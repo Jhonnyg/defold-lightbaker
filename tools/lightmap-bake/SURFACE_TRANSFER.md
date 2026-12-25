@@ -83,8 +83,10 @@ For `main/room.surfacegi`, the bake produces `main/room.giz` and
 Bake** checks that the probes belong to that surface bake and that neither
 file has changed. **Bake Surface GI** refreshes both files without changing
 `game.project`. Use **Bake and Enable Surface GI in DRP** again after changing
-the sky, switching reflection modes or turning reflections off. Turning them
-off keeps your boxes for later and removes the unmodified generated probe file.
+the sky, group labels, **Follow GI Quality** or **Bake Reflections**.
+Disabling the bake keeps your boxes for later and removes the unmodified
+generated probe file. To compare modes while playing, use **F1 → Surface GI**
+in DRP. Changing quality or turning reflections off there needs no bake.
 
 ### Place probes in the collection
 
@@ -112,8 +114,9 @@ itself stays unchanged.
 
 ### Adjust the reflections
 
-- **Add Screen Space Reflections** combines details visible to the camera
-  with the probes. Turn it off to see just the probes.
+- **Follow GI Quality** starts DRP with `gi_reflections = auto`. Standard
+  uses probes. High and Ultra add screen-space detail. Uncheck this option
+  to start with probes alone on every profile.
 - **Polished Face Size** defaults to 32 pixels. Try 64 if a polished surface
   needs more detail. **Use Material Roughness** saves space by skipping
   sharp levels where nearby materials do not need them.
@@ -128,8 +131,11 @@ itself stays unchanged.
 
 **Bake and Enable Surface GI in DRP** selects a playable copy of the
 collection and the DRP renderer in `game.project`. It includes the sibling
-`.giz` file in custom resources, enables surface receivers and selects the
-medium profile unless high is active. The copy keeps live lights and omits
+`.giz` file in custom resources and selects the medium renderer profile
+unless high or ultra is active. It leaves the separate `drp.gi_profile`
+choice alone. Short group names appear on the DRP sliders. Use up to
+20 letters, digits, spaces, underscores, dots or hyphens. Other names
+keep their generic slider labels. The copy keeps live lights and omits
 Static and Disabled lights, including those in nested collections.
 
 Use **Restore Previous Project Settings** on the same resource to switch

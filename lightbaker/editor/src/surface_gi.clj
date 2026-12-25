@@ -121,8 +121,8 @@
        [toggle
         {:path [:hybrid-reflections]
          :type :boolean
-         :label "Add Screen Space Reflections"
-         :help "Combine visible details with probes. Disable for probes alone."}
+         :label "Follow GI Quality"
+         :help "Standard uses probes. High and Ultra add screen space reflections. Uncheck to start with probes only."}
         {:path [:reflection-resolution]
          :type :choicebox
          :label "Polished Face Size"
