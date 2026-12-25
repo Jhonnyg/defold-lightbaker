@@ -162,11 +162,11 @@ namespace lightbaker::transfer
             }
 
             std::sort(anchors.Begin(), anchors.End(), ByteOrder);
-            anchors.SetSize(std::unique(anchors.Begin(), anchors.End()) - anchors.Begin());
+            anchors.SetSize(uint32_t(std::unique(anchors.Begin(), anchors.End()) - anchors.Begin()));
             rows.SetCapacity(anchors.Size() + std::min(graph.smooth.Size(), 65536u - anchors.Size()));
-            for (const uint32_t* a = anchors.Begin(); a != anchors.End(); ++a)
+            for (const uint32_t* anchor = anchors.Begin(); anchor != anchors.End(); ++anchor)
             {
-                rows.Push({ { *a, 0, 0, 0 } });
+                rows.Push({ { *anchor, 0, 0, 0 } });
             }
 
             records.SetCapacity(graph.vertices.Size());
@@ -191,7 +191,7 @@ namespace lightbaker::transfer
                 // the existing single patch binding for the remaining vertices.
                 if (graph.smooth.Size() && !rows.Full())
                 {
-                    const Binding& binding = graph.smooth[v - graph.vertices.Begin()];
+                    const Binding& binding = graph.smooth[uint32_t(v - graph.vertices.Begin())];
                     if (binding.taps[0])
                     {
                         hint = 127;
